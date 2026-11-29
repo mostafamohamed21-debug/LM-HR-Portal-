@@ -3617,19 +3617,19 @@ async function lmAuditOpen(){
  if(!portalIsAdmin())return;
  document.getElementById('lm-audit-view')?.remove();
  const el=document.createElement('div');el.id='lm-audit-view';el.style.cssText='position:fixed;inset:0;z-index:100000;background:#020617dd;display:flex;align-items:center;justify-content:center;padding:12px;overflow:hidden;box-sizing:border-box';
- el.innerHTML=`<section dir="${currentLang==='ar'?'rtl':'ltr'}" style="background:#101d35;color:#e2e8f0;width:min(1250px,98vw);max-height:90vh;min-height:0;overflow:auto;padding:20px;border-radius:16px"><h2 class="font-bold text-xl mb-3">${hrText('سجل الرقابة الإدارية','Administrative audit')}</h2><div class="flex flex-wrap gap-2 mb-3"><input data-code class="hr-feature-input" placeholder="${hrText('كود الموظف','Employee code')}"><input data-from type="date" class="hr-feature-input"><input data-to type="date" class="hr-feature-input"><select data-type class="hr-feature-input"><option value="">${hrText('كل الحركات','All events')}</option><option value="shift">${hrText('الورديات','Shifts')}</option><option value="manual">${hrText('البصمات اليدوية','Manual punches')}</option><option value="exclude">${hrText('الاستبعاد','Exclusions')}</option><option value="leave">${hrText('الإجازات','Leave')}</option></select><button data-export class="portal-ghost-btn">CSV</button><button data-close class="portal-ghost-btn">${hrText('إغلاق','Close')}</button></div><p data-info role="status"></p><div data-table class="overflow-x-auto"></div></section>`;
+ el.innerHTML=`<section dir="${currentLang==='ar'?'rtl':'ltr'}" style="background:#101d35;color:#e2e8f0;width:min(1250px,98vw);max-height:90vh;min-height:0;overflow:auto;padding:20px;border-radius:16px"><h2 class="font-bold text-xl mb-3">${hrText('سجل الرقابة الإدارية','Administrative audit')}</h2><div class="flex flex-wrap gap-2 mb-3"><input data-code class="hr-feature-input" placeholder="${hrText('كود الموظف','Employee code')}"><input data-from type="date" class="hr-feature-input"><input data-to type="date" class="hr-feature-input"><select data-type class="hr-feature-input"><option value="">${hrText('كل الحركات','All events')}</option><option value="shift">${hrText('الورديات','Shifts')}</option><option value="decision">${hrText('القرارات الإدارية','Administrative decisions')}</option><option value="manual">${hrText('البصمات اليدوية','Manual punches')}</option><option value="exclude">${hrText('الاستبعاد','Exclusions')}</option><option value="leave">${hrText('الإجازات','Leave')}</option></select><button data-export class="portal-ghost-btn">CSV</button><button data-close class="portal-ghost-btn">${hrText('إغلاق','Close')}</button></div><p data-info role="status"></p><div data-table class="overflow-x-auto"></div></section>`;
  document.body.append(el);el.querySelector('[data-close]').onclick=()=>el.remove();
  const info=el.querySelector('[data-info]'),table=el.querySelector('[data-table]');info.textContent=hrText('جاري تحميل السجلات','Loading audit records');
  const paths=['shift_audit','manual_attendance_punches','attendance_punch_exclusions','leave_requests'],types=['shift','manual','exclude','leave'],events=[];
  const results=await Promise.allSettled(paths.map(p=>db.ref(p).once('value')));
  const add=(type,id,v,code,action,at,actor,before,after)=>events.push({type,id,code:String(code||''),action,at:Number(at)||0,actor:String(actor||''),affected:String(v.date||[v.startDate,v.endDate].filter(Boolean).join(' — ')||''),reason:String(v.reason||v.notes||''),ip:String(type==='leave'?(action==='LEAVE_REQUEST'?v.createdWorkstationIP||'':v.reviewedWorkstationIP||''):v.workstationIP||''),before,after});
- results.forEach((res,i)=>{if(res.status!=='fulfilled')return;Object.entries(res.value.val()||{}).forEach(([id,v])=>{if(!v||typeof v!=='object')return;if(i===3){Object.entries(v).forEach(([rid,l])=>{if(!l||typeof l!=='object')return;add('leave',rid,l,id,'LEAVE_REQUEST',l.createdAt||l.timestamp,l.createdByCode||l.createdBy|| (l.source==='PORTAL_HR'?'':id),null,{type:l.type,startDate:l.startDate,endDate:l.endDate,source:l.source});if(l.reviewedAt)add('leave',rid,l,id,'LEAVE_'+l.status,l.reviewedAt,l.reviewedBy,null,{status:l.status});});}else add(types[i],id,v,v.code,v.action||(i===1?'MANUAL_PUNCH':i===2?'EXCLUDE_PUNCH':'SHIFT_CHANGE'),v.at||v.createdAt,v.actorCode||v.actorUid,i===0?{plan:v.previous,exception:v.previousException}:null,i===0?v.next:v);});});
+ results.forEach((res,i)=>{if(res.status!=='fulfilled')return;Object.entries(res.value.val()||{}).forEach(([id,v])=>{if(!v||typeof v!=='object')return;if(i===3){Object.entries(v).forEach(([rid,l])=>{if(!l||typeof l!=='object')return;add('leave',rid,l,id,'LEAVE_REQUEST',l.createdAt||l.timestamp,l.createdByCode||l.createdBy|| (l.source==='PORTAL_HR'?'':id),null,{type:l.type,startDate:l.startDate,endDate:l.endDate,source:l.source});if(l.reviewedAt)add('leave',rid,l,id,'LEAVE_'+l.status,l.reviewedAt,l.reviewedBy,null,{status:l.status});});}else add(i===0&&String(v.action||'').startsWith('DECISION_')?'decision':types[i],id,v,v.code,v.action||(i===1?'MANUAL_PUNCH':i===2?'EXCLUDE_PUNCH':'SHIFT_CHANGE'),v.at||v.createdAt,v.actorCode||v.actorUid,i===0?{plan:v.previous,exception:v.previousException}:null,i===0?v.next:v);});});
  events.sort((a,b)=>b.at-a.at);let filtered=[];
  const dateKey=t=>t?new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(t)).filter(p=>p.type!=='literal').reduce((a,p)=>(a[p.type]=p.value,a),{}):null;
  const date=t=>{const p=dateKey(t);return p?p.year+'-'+p.month+'-'+p.day:'';};
  const stamp=t=>t?new Date(t).toLocaleString(currentLang==='ar'?'ar-EG':'en-GB',{timeZone:'Africa/Cairo'}):'—';
  const names=new Map(allEmployees.map(e=>[String(getEmployeeCode(e)),String(getEmployeeName(e)||'')]));
- const labels={CANCEL_TO_APPROVED_LEAVE:['تحويل إلغاء وردية إلى إجازة معتمدة','Cancelled shift converted to approved leave'],CREATE_C_ROTATION:['إنشاء دورة وردية C','Create C rotation'],REPLACE_C_ROTATION:['تعديل دورة وردية C','Replace C rotation'],ASSIGN_SCHEDULE:['تعيين وردية','Assign schedule'],REPLACE_SCHEDULE:['تعديل وردية','Replace schedule'],EXCEPTION_CANCEL:['إلغاء وردية','Cancel shift'],EXCEPTION_REST:['راحة','Rest'],EXCEPTION_RECALL:['استدعاء','Recall'],EXCEPTION_CANCEL_REST:['إلغاء راحة','Cancel rest'],EXCEPTION_CLEAR:['إزالة إجراء خاص','Clear exception'],MANUAL_PUNCH:['إضافة بصمة يدوية','Add manual punch'],EXCLUDE_PUNCH:['استبعاد بصمة','Exclude punch'],LEAVE_REQUEST:['تسجيل طلب إجازة','Register leave request'],LEAVE_Approved:['اعتماد إجازة','Approve leave'],LEAVE_Rejected:['رفض إجازة','Reject leave'],SHIFT_CHANGE:['تعديل جدول وردية','Shift schedule change']};
+ const labels={DECISION_REGISTER:['تسجيل قرار إداري','Register administrative decision'],DECISION_SEND:['إرسال قرار إداري','Send administrative decision'],DECISION_DELIVERY_CHECK:['متابعة إرسال قرار إداري','Check decision delivery'],DECISION_DELETE_TEST:['حذف قرار تجريبي','Delete test decision'],CANCEL_TO_APPROVED_LEAVE:['تحويل إلغاء وردية إلى إجازة معتمدة','Cancelled shift converted to approved leave'],CREATE_C_ROTATION:['إنشاء دورة وردية C','Create C rotation'],REPLACE_C_ROTATION:['تعديل دورة وردية C','Replace C rotation'],ASSIGN_SCHEDULE:['تعيين وردية','Assign schedule'],REPLACE_SCHEDULE:['تعديل وردية','Replace schedule'],EXCEPTION_CANCEL:['إلغاء وردية','Cancel shift'],EXCEPTION_REST:['راحة','Rest'],EXCEPTION_RECALL:['استدعاء','Recall'],EXCEPTION_CANCEL_REST:['إلغاء راحة','Cancel rest'],EXCEPTION_CLEAR:['إزالة إجراء خاص','Clear exception'],MANUAL_PUNCH:['إضافة بصمة يدوية','Add manual punch'],EXCLUDE_PUNCH:['استبعاد بصمة','Exclude punch'],LEAVE_REQUEST:['تسجيل طلب إجازة','Register leave request'],LEAVE_Approved:['اعتماد إجازة','Approve leave'],LEAVE_Rejected:['رفض إجازة','Reject leave'],SHIFT_CHANGE:['تعديل جدول وردية','Shift schedule change']};
  const actorName=e=>{const code=e.actor===PORTAL_ADMIN_UID?'778':e.actor;if(!code)return hrText('غير مسجل','Not recorded');if(names.has(code))return names.get(code)+' — '+code;if(code==='778')return hrText('مسؤول النظام','System administrator')+' — '+code;return /^[0-9]+$/.test(code)?code:hrText('هوية غير مرتبطة باسم','Unmapped identity')+' — '+code;};
  const cols=[hrText('نوع الحركة','Action'),hrText('منفذ الحركة','Actor'),hrText('كود الموظف','Employee code'),hrText('اسم الموظف','Employee name'),hrText('تاريخ التنفيذ','Event date'),hrText('الساعة','Time'),hrText('التاريخ المتأثر','Affected date'),hrText('السبب / الملاحظات','Reason / notes'),hrText('عنوان IP','IP address')];
  const values=e=>[labels[e.action]?hrText(...labels[e.action]):e.action,actorName(e),e.code,names.get(e.code)||'—',date(e.at)||'—',e.at?new Date(e.at).toLocaleTimeString(currentLang==='ar'?'ar-EG':'en-GB',{timeZone:'Africa/Cairo'}):'—',e.affected||'—',e.reason||'—',e.ip==='UNAVAILABLE'?hrText('غير متاح','Unavailable'):e.ip||hrText('غير مسجل','Not recorded')];
@@ -4862,6 +4862,10 @@ function lmDecisionPage(){
  document.getElementById('lm-dec-number').readOnly=true;document.getElementById('lm-dec-year').readOnly=true;lmDecisionToggleHoliday();lmDecisionList();lmDecisionLoad();
 }
 function lmDecisionToggleHoliday(){const el=document.getElementById('lm-dec-holiday');if(el)el.style.display=document.getElementById('lm-dec-type').value==='holiday'?'grid':'none';}
+async function lmDecisionAudit(action,key,d,ip,code=''){
+ const ref=db.ref('shift_audit').push();
+ await ref.set({action,key,code,date:d.issued||'',reason:d.number+'/'+d.year+' — '+d.title,actorUid:portalAuth.currentUser.uid,actorCode:'778',actorRole:'ADMIN',at:firebase.database.ServerValue.TIMESTAMP,workstationIP:ip,decisionId:key});
+}
 async function lmDecisionSave(){
  if(!portalIsAdmin())return;
  const t=hrText,out=document.getElementById('lm-dec-status'),d={};
@@ -4881,7 +4885,7 @@ async function lmDecisionSave(){
  for(let attempt=0;attempt<20;attempt++){
  d.number=String(++n);const key=d.year+'-'+d.number;
  const stamp=firebase.database.ServerValue.TIMESTAMP;
- const record={...d,status:'REGISTERED',revision:1,createdBy:uid,createdAt:stamp,updatedBy:uid,updatedAt:stamp};
+ const record={...d,workstationIP:await lmAuditWorkstation(),status:'REGISTERED',revision:1,createdBy:uid,createdAt:stamp,updatedBy:uid,updatedAt:stamp};
  const res=await db.ref('administrative_decisions/'+key).transaction(old=>old===null?{...record,history:{1:record}}:undefined,undefined,false);
  if(res.committed){saved={key,data:res.snapshot.val()};break;}
  }
@@ -4890,14 +4894,16 @@ async function lmDecisionSave(){
  document.getElementById('lm-dec-number').value=saved.data.number;
  if(btn)btn.dataset.registered='1';
  out.textContent=t('تم تسجيل القرار؛ جاري إرسال الإشعار','Registered; sending notification');
- try{await lmDecisionDeliver(saved.key,saved.data);out.textContent=t('تم التسجيل وإرسال الإشعار','Registered and notification sent');}catch(e){out.textContent=t('تم التسجيل؛ تعذر الإرسال. استخدم إعادة الإرسال من السجل: ','Registered; delivery failed. Retry from register: ')+(e.code||e.message);}
+ try{await lmDecisionAudit('DECISION_REGISTER',saved.key,saved.data,saved.data.workstationIP);await lmDecisionDeliver(saved.key,saved.data);out.textContent=t('تم التسجيل وإرسال الإشعار','Registered and notification sent');}catch(e){out.textContent=t('تم التسجيل؛ تعذر الإرسال. استخدم إعادة الإرسال من السجل: ','Registered; delivery failed. Retry from register: ')+(e.code||e.message);}
  }catch(e){out.textContent=t('تعذر التسجيل: ','Registration failed: ')+(e.code||e.message);}
  finally{if(btn&&!btn.dataset.registered)btn.disabled=false;}
 }
 async function lmDecisionDeliver(key,d){
  if(!portalIsAdmin()||d.status!=='REGISTERED')throw Error('UNAUTHORIZED');
  const ref=db.ref('notifications/2/decision-'+key);
- await ref.transaction(old=>old===null?{title:'قرار إداري '+d.number+'/'+d.year+' — '+d.title,body:[d.recitals,d.body,d.type==='holiday'?d.from+' — '+d.to:''].filter(Boolean).join('\n'),requiresAcknowledgement:true,createdAt:firebase.database.ServerValue.TIMESTAMP,senderUid:portalAuth.currentUser.uid,portalSenderUid:portalAuth.currentUser.uid,batchId:'decision-'+key,decisionId:key,testMode:d.testMode===true}:undefined,undefined,false);
+ const ip=await lmAuditWorkstation();
+ const result=await ref.transaction(old=>old===null?{title:'قرار إداري '+d.number+'/'+d.year+' — '+d.title,body:[d.recitals,d.body,d.type==='holiday'?d.from+' — '+d.to:''].filter(Boolean).join('\n'),requiresAcknowledgement:true,createdAt:firebase.database.ServerValue.TIMESTAMP,senderUid:portalAuth.currentUser.uid,portalSenderUid:portalAuth.currentUser.uid,batchId:'decision-'+key,decisionId:key,testMode:d.testMode===true,workstationIP:ip}:undefined,undefined,false);
+ await lmDecisionAudit(result.committed?'DECISION_SEND':'DECISION_DELIVERY_CHECK',key,d,ip,'2');
 }
 function lmDecisionCanRemove(key,d){return essCairoDay(Date.now())<'2027-01-01' && d?.year==='2026' && (d.testMode===true || ['2026-1','2026-2'].includes(key));}
 async function lmDecisionRemoveDraft(key){
@@ -4912,6 +4918,7 @@ async function lmDecisionRemoveDraft(key){
  const updates={['administrative_decisions/'+key]:null};
  if(msg)updates[notification]=null;
  updates['decision_cleanup_audit/'+db.ref('decision_cleanup_audit').push().key]={decisionId:key,actorUid:portalAuth.currentUser.uid,createdAt:firebase.database.ServerValue.TIMESTAMP,action:'DELETE_TEST',number:d.number,year:d.year};
+ updates['shift_audit/'+db.ref('shift_audit').push().key]={action:'DECISION_DELETE_TEST',key,code:'',date:d.issued||'',reason:d.number+'/'+d.year+' — '+d.title,actorUid:portalAuth.currentUser.uid,actorCode:'778',actorRole:'ADMIN',at:firebase.database.ServerValue.TIMESTAMP,workstationIP:await lmAuditWorkstation(),decisionId:key};
  await db.ref().update(updates);await lmDecisionLoad();
  }catch(e){await lmDialog(hrText('تعذر حذف القرار التجريبي: ','Test deletion failed: ')+(e.code||e.message));}
 }
