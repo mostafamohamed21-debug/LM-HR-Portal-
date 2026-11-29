@@ -3479,8 +3479,8 @@ function lmAttWorkHourRows(rows){
    if(plan.kind==='LEAVE'){
     records.push({id:'leave:'+date,date,status:'LEAVE'});continue;
    }
-   if(day&&day.hours!==null&&(day.reason==='MONTHLY_OT_NOT_FINAL'||day.reason==='REST_RECALL_OVERTIME')){
-    records.push({id:'work:'+date,date,status:'APPROVED',hours:day.hours,restRecall:!!day.restRecall});
+   if(day&&day.hours!==null&&(day.status==='CALCULATED_C'||day.reason==='REST_RECALL_OVERTIME')){
+    records.push({id:'work:'+date,date,status:'APPROVED',hours:day.hours,extraHours:day.ot,restRecall:!!day.restRecall});
    }else{
     records.push({id:'review:'+date,date,status:'PENDING_REVIEW'});reviewDays++;
    }
@@ -3723,8 +3723,9 @@ function lmV5ShiftEval(plan,raw,context){
  if(stamps.length<2)return {status:'SINGLE_PUNCH',hours:0,first:new Date(stamps[0]).toISOString(),last:null,extra:null};
  const first=stamps[0],last=stamps[stamps.length-1],hours=Math.max(0,(last-first)/3600000);
  let extra=null;
- if(plan.shift==='A'){
-  const extraStart=lmV5ShiftTime(plan.date,'17:00'),extraEnd=lmV5ShiftTime(plan.date,'21:00');
+ if(['A','B','C'].includes(plan.shift)){
+  const night=plan.shift!=='A'&&plan.pattern==='night',d=night?lmV5ShiftAdd(plan.date,1):plan.date;
+  const extraStart=lmV5ShiftTime(d,night?'05:00':'17:00'),extraEnd=lmV5ShiftTime(d,night?'09:00':'21:00');
   extra=Math.max(0,Math.min(last,extraEnd)-Math.max(first,extraStart))/3600000;
  }
  // B/C monthly overtime cannot be inferred from a single day; D uses credited days, not hours.
@@ -3857,7 +3858,7 @@ function lmV5ShiftActionNotice(){
  const el=document.getElementById('lm-v5-policy-notice');if(!el)return;
  const shift=document.getElementById('lm-v5-type')?.value,action=document.getElementById('lm-v5-action')?.value;
  let ar='',en='';
- if(shift==='C'&&action==='CANCEL'){ar='تنبيه: إلغاء وردية C يستوجب خصم 7 ساعات من رصيد الإضافي وفق اللائحة، ويُرحّل العجز إن لم تكفِ الساعات. هذا التنبيه لا ينفذ خصمًا ماليًا.';en='Alert: cancelling a C shift incurs a 7-hour overtime debit, with any deficit carried forward. This notice does not post a payroll deduction.';}
+ if(['B','C'].includes(shift)&&action==='CANCEL'){ar='إلغاء وردية: 7 ساعات من الإضافي أو إجازة معتمدة.';en='Shift cancellation: 7 overtime hours or approved leave.';}
  else if(shift==='C'&&action==='CANCEL_REST'){ar='تنبيه: استدعاء موظف C أثناء الراحة يُحتسب عملًا إضافيًا بعد إثبات الحضور الفعلي. لا تُنشأ ساعات من مجرد الجدولة.';en='Alert: C rest-day recall earns overtime only after verified attendance; scheduling alone creates no hours.';}
  else if(shift==='D'){ar='تنبيه: مستهدف D هو 19 يومًا محتسبًا خلال دورة المرتبات؛ العمل والإجازة الاعتيادية المعتمدة والمرضية والراحة وإلغاء الوردية قد تدخل في الاحتساب. أي عجز يستلزم مراجعة قبل الخصم.';en='Alert: D targets 19 credited days per payroll cycle. Work, approved annual/sick leave, rest and cancellations may count. Review any shortfall before deduction.';}
  else if(shift==='B'||shift==='C'){ar='الحساب حسب أيام الحضور والإضافي الفعلي.';en='Calculated from attendance days and actual overtime.';}
@@ -3924,10 +3925,10 @@ function lmV55ShiftMonthly(shift, entries){
  const round=n=>Math.round(n*100)/100;
  if(shift==='A')return {shift,workedHours:round(worked),overtimeHours:round(items.reduce((n,x)=>n+(Number(x.extra)||0),0)),incompleteDays:missing,ready:missing===0&&items.length>0};
  if(shift==='B'||shift==='C'){
-  const target=shift==='B'?154:132;
-  const cancelled=shift==='C'?items.filter(x=>x.status==='CANCELLED').length:0;
-  const restRecall=shift==='C'?items.reduce((n,x)=>n+(x.restRecall===true&&x.status==='PAIRED'?Math.max(0,Number(x.hours)||0):0),0):0;
-  return {shift,targetHours:target,workedHours:round(worked),overtimeHours:round(Math.max(0,Math.max(0,worked-restRecall-target)+restRecall-cancelled*7)),carriedDebitHours:round(Math.max(0,cancelled*7-(Math.max(0,worked-restRecall-target)+restRecall))),cancelledShifts:cancelled,restRecallHours:round(restRecall),incompleteDays:missing,ready:missing===0&&items.length>0};
+  const cancelled=new Set(items.filter(x=>x.status==='CANCELLED'&&!items.some(y=>y.date===x.date&&y.status==='LEAVE')).map(x=>x.date)).size;
+  const restRecall=items.reduce((n,x)=>n+(x.restRecall===true&&x.status==='PAIRED'?Math.max(0,Number(x.hours)||0):0),0);
+  const earned=items.filter(x=>x.status==='PAIRED').reduce((n,x)=>n+Math.max(0,Number(x.extra??x.ot??(x.restRecall?x.hours:0))||0),0);
+  return {shift,workedHours:round(worked),overtimeHours:round(Math.max(0,earned-cancelled*7)),carriedDebitHours:round(Math.max(0,cancelled*7-earned)),cancelledShifts:cancelled,restRecallHours:round(restRecall),incompleteDays:missing,ready:missing===0&&items.length>0&&items.every(x=>x.status!=='PAIRED'||x.extra!=null||x.ot!=null||x.restRecall===true)};
  }
  if(shift==='D'){
   const credited=items.filter(x=>['PAIRED','LEAVE','REST','CANCELLED','SICK'].includes(x.status)).length;
@@ -4568,18 +4569,16 @@ function lmRaiseSaveDraft(){
   }
   rows.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
   const worked=r(rows.filter(x=>x.status==='APPROVED').reduce((s,x)=>s+x.hours,0));
-  const cancelled=rows.filter(x=>x.status==='CANCEL_SHIFT').length;
+  const cancellationRows=rows.filter(x=>x.status==='CANCEL_SHIFT'&&['B','C'].includes(String(x.shift||shift).toUpperCase())&&!rows.some(y=>y.date===x.date&&y.status==='LEAVE')).filter((x,i,arr)=>arr.findIndex(y=>y.date===x.date)===i);
+  const cancelled=cancellationRows.length;
   const recalled=rows.filter(x=>x.status==='APPROVED'&&x.restRecall===true).reduce((s,x)=>s+x.hours,0);
   let earned=0,target=null,creditedDays=null;
-  if(shift==='A'){
+  if(['A','B','C'].includes(shift)){
    for(const x of rows.filter(x=>x.status==='APPROVED')){
-    if(x.extraHours===undefined){flags.push({id:x.id,reason:'MISSING_APPROVED_SHIFT_A_OT'});continue;}
+    if(x.restRecall===true){earned+=x.hours;continue;}
+    if(x.extraHours===undefined){flags.push({id:x.id,reason:'MISSING_APPROVED_DAILY_OT'});continue;}
     earned+=x.extraHours;
    }
-  }else if(shift==='B'||shift==='C'){
-   target=shift==='B'?154:132;
-   // Recalled rest hours are overtime in their own right, not counted twice against target.
-   earned=Math.max(0,worked-recalled-target)+recalled;
   }else{
    creditedDays=new Set(rows.filter(x=>['APPROVED','REST','LEAVE','SICK','CANCEL_SHIFT'].includes(x.status)).map(x=>x.date)).size;
    // Shift D's overtime cannot be inferred from 19-day credit alone.
@@ -4587,7 +4586,7 @@ function lmRaiseSaveDraft(){
   const events=[];
   if(shift!=='D'){
    // Monthly target overtime is only known at month end: book on final day after cancellations.
-   rows.filter(x=>x.status==='CANCEL_SHIFT').forEach(x=>events.push({id:x.id,date:x.date,type:'CANCEL',hours:7}));
+   cancellationRows.forEach(x=>events.push({id:x.id,date:x.date,type:'CANCEL',hours:7}));
    if(earned>0)events.push({id:'MONTHLY_EARN',date:'9999-12-31',type:'EARN',hours:r(earned)});
   }
   let debt=r(Math.max(0,Number(input.openingDebitHours)||0)),payable=0;
