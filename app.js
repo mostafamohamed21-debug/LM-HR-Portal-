@@ -3480,7 +3480,7 @@ function lmAttWorkHourRows(rows){
     records.push({id:'leave:'+date,date,status:'LEAVE'});continue;
    }
    if(day&&day.hours!==null&&(day.status==='CALCULATED_C'||day.reason==='REST_RECALL_OVERTIME')){
-    records.push({id:'work:'+date,date,status:'APPROVED',hours:day.hours,extraHours:day.ot,restRecall:!!day.restRecall});
+    records.push({id:'work:'+date,date,status:'APPROVED',hours:day.hours,extraHours:day.ot,dayOt:day.dayOt,nightOt:day.nightOt,restOt:day.restOt,pattern:day.pattern,restRecall:!!day.restRecall});
    }else{
     records.push({id:'review:'+date,date,status:'PENDING_REVIEW'});reviewDays++;
    }
@@ -4535,6 +4535,25 @@ function lmRaiseSaveDraft(){
  return Object.freeze({dayKey,timestamp,events,summary,canSubmit});
 });
 
+function lmOvertimeFIFO(events,openingDebit=0){
+ const round=n=>Math.round((n+Number.EPSILON)*100)/100;
+ const queue=[],history=[],seen=new Set();let debt=round(Math.max(0,Number(openingDebit)||0));
+ for(const e of [...events].sort((a,b)=>a.date.localeCompare(b.date)||(a.order||0)-(b.order||0)||a.id.localeCompare(b.id))){
+  if(seen.has(e.id))continue;seen.add(e.id);
+  if(e.type==='CANCEL'){
+   let remaining=7;
+   for(const lot of queue){const used=round(Math.min(lot.remaining,remaining));lot.remaining=round(lot.remaining-used);remaining=round(remaining-used);if(used)history.push({cancelId:e.id,earnId:lot.id,kind:lot.kind,hours:used});if(!remaining)break;}
+   debt=round(debt+remaining);
+  }else{
+   const used=round(Math.min(debt,e.hours));debt=round(debt-used);
+   queue.push({...e,remaining:round(e.hours-used)});
+   if(used)history.push({earnId:e.id,kind:e.kind,hours:used,reason:'OUTSTANDING_CANCELLATION'});
+  }
+ }
+ const totals={day:0,night:0,rest:0,unknown:0};
+ for(const lot of queue)totals[lot.kind]=round(totals[lot.kind]+lot.remaining);
+ return {payableHours:round(Object.values(totals).reduce((a,b)=>a+b,0)),carriedDebitHours:debt,totals,weightedHours:totals.unknown?null:round(totals.day*1.35+totals.night*1.70+totals.rest*2),lots:queue,history};
+}
 /* Lacto Misr phase 3: read-only shift calculation. No Firebase or payroll writes. */
 (function(root){'use strict';
  const r=n=>Math.round((n+Number.EPSILON)*100)/100;
@@ -4585,19 +4604,20 @@ function lmRaiseSaveDraft(){
   }
   const events=[];
   if(shift!=='D'){
-   // Monthly target overtime is only known at month end: book on final day after cancellations.
-   cancellationRows.forEach(x=>events.push({id:x.id,date:x.date,type:'CANCEL',hours:7}));
-   if(earned>0)events.push({id:'MONTHLY_EARN',date:'9999-12-31',type:'EARN',hours:r(earned)});
+   cancellationRows.forEach(x=>events.push({id:x.id,date:x.date,type:'CANCEL',order:0}));
+   for(const x of rows.filter(x=>x.status==='APPROVED')){
+    const parts=x.restRecall===true?[['rest',x.hours]]:x.dayOt!=null&&x.nightOt!=null&&x.restOt!=null?(x.pattern==='night'?[['night',x.nightOt],['day',x.dayOt],['rest',x.restOt]]:[['day',x.dayOt],['night',x.nightOt],['rest',x.restOt]]):[['unknown',x.extraHours||0]];
+    if(parts.some(p=>!finite(p[1]))||Math.abs(parts.reduce((n,p)=>n+p[1],0)-(x.restRecall===true?x.hours:x.extraHours||0))>.011){flags.push({id:x.id,reason:'INVALID_OVERTIME_BREAKDOWN'});continue;}
+    if(parts.some(p=>p[0]==='unknown'&&p[1]>0))flags.push({id:x.id,reason:'MISSING_OVERTIME_BREAKDOWN'});
+    parts.forEach(([kind,hours],i)=>{if(hours>0)events.push({id:x.id+':'+kind,date:x.date,type:'EARN',order:i+1,kind,hours});});
+   }
   }
-  let debt=r(Math.max(0,Number(input.openingDebitHours)||0)),payable=0;
-  for(const e of events.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id))){
-   if(e.type==='CANCEL'){const offset=Math.min(payable,7);payable=r(payable-offset);debt=r(debt+7-offset);}
-   else{const offset=Math.min(debt,e.hours);debt=r(debt-offset);payable=r(payable+e.hours-offset);}
-  }
+  const fifo=lmOvertimeFIFO(events,input.openingDebitHours);
+  const debt=fifo.carriedDebitHours,payable=fifo.payableHours;
   const ready=flags.length===0&&rows.length>0&&shift!=='D';
   return {shift,workedHours:worked,targetHours:target,creditedDays,requiredDays:shift==='D'?19:null,
    overtimeEarnedHours:shift==='D'?null:r(earned),payableOvertimeHours:shift==='D'?null:payable,
-   carriedDebitHours:shift==='D'?null:debt,cancelledShifts:cancelled,restRecallHours:r(recalled),
+   fifo:shift==='D'?null:fifo,carriedDebitHours:shift==='D'?null:debt,cancelledShifts:cancelled,restRecallHours:r(recalled),
    readyForPayroll:ready,reviewRequired:!ready,flags,sourceRecords:rows.length,
    note:shift==='D'?'D requires approved day-credit and separate overtime policy':ready?'Calculation preview; payroll approval is separate':'Blocked pending evidence or shift policy'};
  }
