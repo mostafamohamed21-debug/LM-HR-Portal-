@@ -4870,7 +4870,7 @@ async function lmDecisionSave(){
  if(!d.issued||!d.title||!d.body||!d.authority){out.textContent=t('استكمل البيانات الأساسية ومواد القرار','Complete required fields');return;}
  if(d.type==='holiday'&&(!d.from||!d.to||d.from>d.to)){out.textContent=t('راجع فترة الإجازة','Check holiday dates');return;}
  if(d.type!=='holiday'){d.original=d.from=d.to='';d.recall=false;}
- d.year=essCairoDay(Date.now()).slice(0,4);
+ d.year=essCairoDay(Date.now()).slice(0,4); d.testMode=d.year==='2026';
  if(!await lmDialog(t('تأكيد تسجيل القرار رسميًا وإرساله إلى الموظف التجريبي 2؟','Register officially and send to pilot employee 2?'),true))return;
  const btn=out.parentElement.querySelector('button[onclick="lmDecisionSave()"]');if(btn)btn.disabled=true;
  try{
@@ -4897,11 +4897,23 @@ async function lmDecisionSave(){
 async function lmDecisionDeliver(key,d){
  if(!portalIsAdmin()||d.status!=='REGISTERED')throw Error('UNAUTHORIZED');
  const ref=db.ref('notifications/2/decision-'+key);
- await ref.transaction(old=>old===null?{title:'قرار إداري '+d.number+'/'+d.year+' — '+d.title,body:[d.recitals,d.body,d.type==='holiday'?d.from+' — '+d.to:''].filter(Boolean).join('\n'),requiresAcknowledgement:true,createdAt:firebase.database.ServerValue.TIMESTAMP,senderUid:portalAuth.currentUser.uid,portalSenderUid:portalAuth.currentUser.uid,batchId:'decision-'+key,decisionId:key}:undefined,undefined,false);
+ await ref.transaction(old=>old===null?{title:'قرار إداري '+d.number+'/'+d.year+' — '+d.title,body:[d.recitals,d.body,d.type==='holiday'?d.from+' — '+d.to:''].filter(Boolean).join('\n'),requiresAcknowledgement:true,createdAt:firebase.database.ServerValue.TIMESTAMP,senderUid:portalAuth.currentUser.uid,portalSenderUid:portalAuth.currentUser.uid,batchId:'decision-'+key,decisionId:key,testMode:d.testMode===true}:undefined,undefined,false);
 }
+function lmDecisionCanRemove(key,d){return essCairoDay(Date.now())<'2027-01-01' && d?.year==='2026' && (d.testMode===true || ['2026-1','2026-2'].includes(key));}
 async function lmDecisionRemoveDraft(key){
- if(!portalIsAdmin()||!await lmDialog(hrText('حذف المسودة التجريبية؟','Delete test draft?'),true))return;
- try{await db.ref('administrative_decisions/'+key).transaction(old=>old?.status==='DRAFT'?null:undefined,undefined,false);await lmDecisionLoad();}catch(e){await lmDialog(e.code||e.message);}
+ if(!portalIsAdmin()||!lmDecisionCanRemove(key,lmDecisionDrafts.get(key)))return;
+ if(!await lmDialog(hrText('حذف القرار التجريبي وإشعاره وإقراره نهائيًا؟','Permanently delete test decision and its notification and acknowledgement?'),true))return;
+ try{
+ const d=(await db.ref('administrative_decisions/'+key).once('value')).val();
+ if(!lmDecisionCanRemove(key,d))throw Error('NOT_TEST');
+ const notification='notifications/2/decision-'+key;
+ const msg=(await db.ref(notification).once('value')).val();
+ if(msg&&msg.decisionId!==key)throw Error('NOTIFICATION_MISMATCH');
+ const updates={['administrative_decisions/'+key]:null};
+ if(msg)updates[notification]=null;
+ updates['decision_cleanup_audit/'+db.ref('decision_cleanup_audit').push().key]={decisionId:key,actorUid:portalAuth.currentUser.uid,createdAt:firebase.database.ServerValue.TIMESTAMP,action:'DELETE_TEST',number:d.number,year:d.year};
+ await db.ref().update(updates);await lmDecisionLoad();
+ }catch(e){await lmDialog(hrText('تعذر حذف القرار التجريبي: ','Test deletion failed: ')+(e.code||e.message));}
 }
 
 function lmDecisionList(){
@@ -4911,7 +4923,7 @@ function lmDecisionList(){
   const row=document.createElement('div');row.className='flex flex-wrap items-center gap-3 border-b border-slate-600 py-3';
   const label=document.createElement('span');label.textContent=d.number+'/'+d.year+' — '+d.title+(d.type==='holiday'?' | '+d.from+' → '+d.to:'');
   const btn=document.createElement('button');btn.className='portal-ghost-btn';btn.textContent=d.status==='DRAFT'?hrText('حذف المسودة','Delete draft'):hrText('إعادة إرسال / متابعة الإقرار','Retry delivery / check acknowledgement');btn.onclick=async()=>{if(d.status==='DRAFT')return lmDecisionRemoveDraft(key);try{await lmDecisionDeliver(key,d);const a=(await db.ref('notifications/2/decision-'+key+'/acknowledgement').once('value')).val();await lmDialog(a?.status==='ACKNOWLEDGED'?hrText('تم الإقرار بالاطلاع','Acknowledged'):hrText('لم يتم الإقرار بالاطلاع بعد','Not acknowledged yet'));}catch(e){await lmDialog(e.code||e.message);}};
-  row.append(label,btn);host.append(row);
+  if(lmDecisionCanRemove(key,d)){label.textContent+=' — '+hrText('تجريبي','TEST');const del=document.createElement('button');del.className='portal-ghost-btn';del.textContent=hrText('حذف تجريبي','Delete test');del.onclick=()=>lmDecisionRemoveDraft(key);row.append(label);if(d.status!=='DRAFT')row.append(btn);row.append(del);}else{row.append(label);if(d.status!=='DRAFT')row.append(btn);}host.append(row);
  }
  if(!lmDecisionDrafts.size)host.textContent=hrText('لا توجد قرارات','No decisions');
 }
