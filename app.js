@@ -3397,6 +3397,14 @@ function lmAttResetFilters(){for(const id of ['lm-att-dept','lm-att-code','lm-at
 // Phase 1: read-only verified work-hour preview. No Firebase or payroll writes.
 // Actual ZKTeco punches + saved shift plans; read-only, no payroll/Firebase writes.
 // Duplicate imports are deduplicated by employee + exact timestamp.
+function lmUnifiedShiftOvertime(shift,pattern,date,first,last){
+ const next=lmV5ShiftAdd(date,1),night=shift!=='A'&&pattern==='night',d=night?next:date;
+ const overlap=(a,b)=>Math.max(0,Math.min(last,Date.parse(d+'T'+b+':00'))-Math.max(first,Date.parse(d+'T'+a+':00')))/3600000;
+ const round=n=>Math.round(n*100)/100;
+ const dayOt=round(night?overlap('06:00','09:00'):overlap('17:00','18:00'));
+ const nightOt=round(night?overlap('05:00','06:00'):overlap('18:00','21:00'));
+ return {dayOt,nightOt,restOt:0,ot:round(dayOt+nightOt)};
+}
 function lmAttWorkHourRows(rows){
  const groups=new Map(),results=[];
  for(const r of rows){
@@ -3436,10 +3444,9 @@ function lmAttWorkHourRows(rows){
    else{
     hours=round(ms/3600000);
     if(items.some(r=>r.origin==='ess'&&r.status!=='APPROVED')){reason='PENDING_ESS_REVIEW';status='PENDING_REVIEW';}
-    else if(shift==='A'){
-     const overlap=(a,b)=>Math.max(0,Math.min(last,Date.parse(date+'T'+b+':00'))-Math.max(first,Date.parse(date+'T'+a+':00')))/3600000;
-     dayOt=round(overlap('17:00','18:00'));nightOt=round(overlap('18:00','21:00'));restOt=0;ot=round(dayOt+nightOt);status='CALCULATED_A';
-    }else if(shift==='B'||shift==='C'){reason='MONTHLY_OT_NOT_FINAL';status='MONTHLY_OT_NOT_FINAL';}
+    else if(['A','B','C'].includes(shift)){
+     ({dayOt,nightOt,restOt,ot}=lmUnifiedShiftOvertime(shift,pattern,date,first,last));status='CALCULATED_'+shift;
+    }
     else{reason='SHIFT_D_POLICY_REQUIRED';status='SHIFT_D_POLICY_REQUIRED';}
    }
   }
@@ -3690,7 +3697,7 @@ function lmLeaveReqExport(){const rows=lmLeaveReqFiltered(),keys=['code','name',
 /* Lacto Misr V5 Shift Workspace — no payroll changes. */
 const LMV5_MANAGERS=Object.freeze({'4':'production','458':'assurance','16':'control','15':'engineering'});
 const LMV5_DEPT_LABELS={production:['الإنتاج','Production'],assurance:['تأكيد الجودة','Quality Assurance'],control:['رقابة الجودة','Quality Control'],engineering:['الهندسية والتطوير والمشروعات','Engineering, Development & Projects']};
-const LMV5_SHIFTS={A:{hours:7},B:{monthly:154},C:{monthly:132},D:{days:19}};
+const LMV5_SHIFTS={A:{hours:7},B:{hours:7},C:{hours:7},D:{days:19}};
 const lmV5ShiftState={plans:{},audit:{},rows:[],loading:false};
 function lmV5ShiftT(ar,en){return currentLang==='ar'?ar:en;}
 function lmV5ShiftDay(s){return /^\d{4}-\d{2}-\d{2}$/.test(String(s||''))?s:'';}
@@ -3836,7 +3843,7 @@ function lmV5ShiftCyclePreview(){
  const out=document.getElementById('lm-v5-cycle-preview');if(!out)return;
  try{
   const p=LactoPayrollCycle.schedule(lmPayrollState.month,lmSafeCycleSettings());
-  out.textContent=lmV5ShiftT('دورة المرتبات الحالية: ','Current payroll cycle: ')+p.start+' → '+p.lastAttendanceDate+'  |  B: 154 '+lmV5ShiftT('ساعة','hours')+'  |  C: 132 '+lmV5ShiftT('ساعة','hours')+'  |  D: 19 '+lmV5ShiftT('يوم محتسب','credited days')+'. '+lmV5ShiftT('المعاينة فقط؛ لا يوجد ترحيل مالي للورديات B/C/D.','Preview only; B/C/D are not posted to payroll.');
+  out.textContent=lmV5ShiftT('دورة المرتبات الحالية: ','Current payroll cycle: ')+p.start+' → '+p.lastAttendanceDate;
  }catch(e){out.textContent=e.message;}
 }
 /* Shift-specific scheduling options; advisory notices never mutate payroll or leave balances. */
@@ -3853,7 +3860,7 @@ function lmV5ShiftActionNotice(){
  if(shift==='C'&&action==='CANCEL'){ar='تنبيه: إلغاء وردية C يستوجب خصم 7 ساعات من رصيد الإضافي وفق اللائحة، ويُرحّل العجز إن لم تكفِ الساعات. هذا التنبيه لا ينفذ خصمًا ماليًا.';en='Alert: cancelling a C shift incurs a 7-hour overtime debit, with any deficit carried forward. This notice does not post a payroll deduction.';}
  else if(shift==='C'&&action==='CANCEL_REST'){ar='تنبيه: استدعاء موظف C أثناء الراحة يُحتسب عملًا إضافيًا بعد إثبات الحضور الفعلي. لا تُنشأ ساعات من مجرد الجدولة.';en='Alert: C rest-day recall earns overtime only after verified attendance; scheduling alone creates no hours.';}
  else if(shift==='D'){ar='تنبيه: مستهدف D هو 19 يومًا محتسبًا خلال دورة المرتبات؛ العمل والإجازة الاعتيادية المعتمدة والمرضية والراحة وإلغاء الوردية قد تدخل في الاحتساب. أي عجز يستلزم مراجعة قبل الخصم.';en='Alert: D targets 19 credited days per payroll cycle. Work, approved annual/sick leave, rest and cancellations may count. Review any shortfall before deduction.';}
- else if(shift==='B'||shift==='C'){ar='مستهدف '+shift+' خلال دورة المرتبات: '+(shift==='B'?154:132)+' ساعة فعلية. أي نقص أو بصمة غير مكتملة يُعرض للمراجعة، وليس خصمًا تلقائيًا.';en='Shift '+shift+' target per payroll cycle: '+(shift==='B'?154:132)+' actual hours. Shortfalls or incomplete punches require review, not automatic deductions.';}
+ else if(shift==='B'||shift==='C'){ar='الحساب حسب أيام الحضور والإضافي الفعلي.';en='Calculated from attendance days and actual overtime.';}
  else {ar='الوردية A: 09:00–16:00، والإضافي وفق قواعد الحضور المعتمدة. لا تُخصم إجازات أو مرتبات من شاشة الجدولة.';en='Shift A: 09:00–16:00. Overtime follows approved attendance rules; scheduling does not deduct leave or salary.';}
  el.textContent=lmV5ShiftT(ar,en);
 }
@@ -4836,8 +4843,8 @@ function lmLeaveCloseFullReport(){
   });
   const selectedCodes=[...new Set(orderedGroups.slice(page*pageSize,(page+1)*pageSize).map(([k])=>k.slice(0,k.indexOf('|'))))];
   const cCodes=new Set(Object.entries(lmAttWorkspace.shiftPlans||{}).filter(([key,p])=>String(p?.shift||'').toUpperCase()==='C').map(([key,p])=>String(p.code||key.slice(0,key.lastIndexOf('_')))));
-  const cCycleSummaries=selectedCodes.map(code=>cCodes.has(code)?lmAttShiftCCycleSummary(code):'').join('');
-  summary.innerHTML='<div class="flex flex-wrap justify-between items-center gap-2 mb-3"><h3 class="font-bold text-sky-300">'+hrText('السجل اليومي الموحد','Unified daily attendance')+'</h3><span class="text-xs text-amber-200">'+hrText('الأيام الخالية من البصمات للعرض فقط؛ الإضافي مبدئي حسب سياسة الوردية','No-punch days are display-only; overtime is provisional under shift policy')+'</span></div>'+cCycleSummaries+
+  const cCycleSummaries='';
+  summary.innerHTML='<div class="flex flex-wrap justify-between items-center gap-2 mb-3"><h3 class="font-bold text-sky-300">'+hrText('السجل اليومي الموحد','Unified daily attendance')+'</h3></div>'+cCycleSummaries+
    '<div class="overflow-x-auto"><table class="hr-feature-table w-full"><thead><tr>'+th.map(x=>'<th>'+lmAttSafe(x)+'</th>').join('')+'</tr></thead><tbody>'+tableRows.join('')+'</tbody></table></div>'+
    '<div class="flex flex-wrap items-center gap-3 mt-3"><button type="button" id="lm-att-prev-page" class="portal-ghost-btn">'+hrText('السابق','Previous')+'</button><span>'+hrText('صفحة','Page')+' '+(page+1)+' / '+pageCount+' — '+orderedGroups.length+' '+hrText('يوم موظف','employee-days')+'</span><button type="button" id="lm-att-next-page" class="portal-ghost-btn">'+hrText('التالي','Next')+'</button></div>';
   const prev=summary.querySelector('#lm-att-prev-page'),next=summary.querySelector('#lm-att-next-page');prev.disabled=page===0;next.disabled=page+1>=pageCount;prev.onclick=()=>renderPage(page-1);next.onclick=()=>renderPage(page+1);
