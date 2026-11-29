@@ -4862,7 +4862,7 @@ function lmLeaveCloseFullReport(){
   });
   const selectedCodes=[...new Set(orderedGroups.slice(page*pageSize,(page+1)*pageSize).map(([k])=>k.slice(0,k.indexOf('|'))))];
   const cCodes=new Set(Object.entries(lmAttWorkspace.shiftPlans||{}).filter(([key,p])=>String(p?.shift||'').toUpperCase()==='C').map(([key,p])=>String(p.code||key.slice(0,key.lastIndexOf('_')))));
-  const cCycleSummaries='';
+  const cCycleSummaries=query&&selectedCodes.length===1&&from<=to?lmAttFifoCard(selectedCodes[0],from,to<today?to:today,groups):'';
   summary.innerHTML='<div class="flex flex-wrap justify-between items-center gap-2 mb-3"><h3 class="font-bold text-sky-300">'+hrText('السجل اليومي الموحد','Unified daily attendance')+'</h3></div>'+cCycleSummaries+
    '<div class="overflow-x-auto"><table class="hr-feature-table w-full"><thead><tr>'+th.map(x=>'<th>'+lmAttSafe(x)+'</th>').join('')+'</tr></thead><tbody>'+tableRows.join('')+'</tbody></table></div>'+
    '<div class="flex flex-wrap items-center gap-3 mt-3"><button type="button" id="lm-att-prev-page" class="portal-ghost-btn">'+hrText('السابق','Previous')+'</button><span>'+hrText('صفحة','Page')+' '+(page+1)+' / '+pageCount+' — '+orderedGroups.length+' '+hrText('يوم موظف','employee-days')+'</span><button type="button" id="lm-att-next-page" class="portal-ghost-btn">'+hrText('التالي','Next')+'</button></div>';
@@ -4980,3 +4980,29 @@ async function lmDecisionLoad(){
  function start(){visit(document.body);new MutationObserver(records=>{for(const r of records){if(r.type==='characterData')visit(r.target.parentElement);else{if(r.target.nodeType===1&&r.target.childElementCount===0)visit(r.target);for(const n of r.addedNodes)if(n.nodeType===1)visit(n);}}}).observe(document.body,{childList:true,characterData:true,subtree:true});}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();
+
+// Read-only FIFO preview for the loaded attendance range; never posts payroll.
+function lmAttFifoPreview(code,from,to,groups){
+ const records=[],plans=lmAttWorkspace.shiftPlans||{},exceptions=lmAttWorkspace.shiftExceptions||{};
+ const source=lmAttWorkspace.rows.filter(x=>String(x.code)===code);
+ const daily=new Map(lmAttWorkHourRows(source).map(x=>[x.date,x]));
+ for(let date=from;date<=to;date=lmV5ShiftAdd(date,1)){
+  const key=lmV5ShiftKey(code,date),p=plans[key],ex=exceptions[key],d=daily.get(date);
+  const shift=String(p?.shift||d?.shift||'A').toUpperCase(),id=code+':'+date;
+  const weekly=['A','B'].includes(shift)&&[5,6].includes(new Date(date+'T12:00:00Z').getUTCDay());
+  if(p?.kind==='LEAVE'){records.push({id,date,shift,status:'LEAVE'});continue;}
+  if((ex?.kind==='CANCEL'||p?.cancelled)&&['B','C'].includes(shift)&&!weekly&&p?.kind!=='REST'){records.push({id,date,shift,status:'CANCEL_SHIFT'});continue;}
+  if(d?.ot!=null&&d.hours!=null){records.push({id,date,shift,status:'APPROVED',hours:d.hours,extraHours:d.ot,dayOt:d.dayOt,nightOt:d.nightOt,restOt:d.restOt,pattern:d.pattern,restRecall:!!d.restRecall});continue;}
+  if((weekly||p?.kind==='REST')&&!['RECALL','CANCEL_REST'].includes(ex?.kind)&&(!d||d.status==='REST'||d.reason==='PROTECTED_REST')){records.push({id,date,shift,status:'REST'});continue;}
+  records.push({id,date,shift,status:'PENDING_REVIEW'});
+ }
+ return LactoShiftEngine.calculate({shift:'B',period:{start:from,endExclusive:lmV5ShiftAdd(to,1)},records});
+}
+function lmAttFifoCard(code,from,to,groups){
+ try{
+ const x=lmAttFifoPreview(code,from,to,groups),f=x.fifo;if(!f)return '';
+ const n=v=>v==null?'—':Number(v).toFixed(2),t=hrText;
+ const fields=[[t('إضافي خام مكتسب','Raw earned'),x.overtimeEarnedHours],[t('إلغاءات ×7','Cancellation debit'),x.cancelledShifts*7],[t('متبقي خام','Raw remaining'),f.payableHours],[t('نهاري متبقي','Day remaining'),f.totals.day],[t('ليلي متبقي','Night remaining'),f.totals.night],[t('راحات متبقية','Rest remaining'),f.totals.rest],[t('عجز الإلغاء','Outstanding debit'),f.carriedDebitHours],[t('صافي بالمعامل','Weighted net'),f.weightedHours]];
+ return '<details class="rounded-lg border border-sky-500/30 p-3 mt-3"><summary class="cursor-pointer font-bold text-sky-300">'+t('تسوية الإضافي FIFO — معاينة','FIFO overtime settlement — preview')+' | '+lmAttSafe(code)+' | '+lmAttSafe(from)+' → '+lmAttSafe(to)+'</summary><div class="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3">'+fields.map(([label,v])=>'<div><small>'+label+'</small><div class="font-bold">'+n(v)+'</div></div>').join('')+'</div><p class="text-xs mt-2 text-amber-200">'+t('معاينة للفترة المعروضة فقط، دون رصيد افتتاحي أو ترحيل مالي.','Displayed range only; no opening balance or payroll posting.')+' '+t('سجلات تحتاج مراجعة: ','Records requiring review: ')+x.flags.length+'</p><div class="overflow-x-auto"><table class="hr-feature-table w-full"><thead><tr>'+[t('تاريخ الاكتساب','Earned date'),t('النوع','Type'),t('خام','Raw'),t('المخصوم','Used'),t('المتبقي','Remaining')].map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+f.lots.map(l=>'<tr><td>'+lmAttSafe(l.date)+'</td><td>'+({day:t('نهاري','Day'),night:t('ليلي','Night'),rest:t('راحة','Rest'),unknown:t('غير محدد','Unknown')}[l.kind])+'</td><td>'+n(l.hours)+'</td><td>'+n(l.hours-l.remaining)+'</td><td>'+n(l.remaining)+'</td></tr>').join('')+'</tbody></table></div></details>';
+ }catch(e){return '<p class="text-amber-200">'+hrText('تعذر حساب معاينة التسوية','Settlement preview unavailable')+'</p>';}
+}
