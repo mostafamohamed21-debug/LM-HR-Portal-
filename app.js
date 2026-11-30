@@ -3259,7 +3259,7 @@ function lmAttWorkspaceLayout(){
  for(const id of ['lm-zk-from','lm-zk-to']){const el=document.getElementById(id);if(el&&!el.value)el.value=today;}
  lmZkPopulate();lmZkCheckHealth();
  let ws=d.querySelector('#lm-att-workspace');
- if(!ws){ws=document.createElement('section');ws.id='lm-att-workspace';ws.className='hr-panel mb-5';ws.innerHTML=`<div class="flex flex-wrap justify-between items-center gap-3 mb-4"><div><h2 class="font-bold text-sky-300 text-lg" id="lm-att-mode-title">${hrText('حركات اليوم','Today punches')}</h2><p class="text-xs text-slate-400">${hrText('السجلات الأصلية؛ المعالجة النهائية للورديات لاحقًا','Original records; shift pairing pending')}</p></div><div class="flex gap-2"><button class="portal-ghost-btn" onclick="lmAttMode('today')">${hrText('اليوم','Today')}</button><button class="portal-ghost-btn" onclick="lmAttMode('report')">${hrText('كل السجلات','All records')}</button></div></div><div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4" id="lm-att-kpis"></div><div id="lm-att-filters" style="display:none" class="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4"><label>${hrText('الإدارة','Department')}<select id="lm-att-dept" class="hr-feature-input w-full" onchange="lmAttFilter()"></select></label><label>${hrText('كود الموظف','Employee code')}<input id="lm-att-code" class="hr-feature-input w-full" oninput="lmAttFilter()"></label><label>${hrText('من تاريخ','From')}<input id="lm-att-from" type="date" class="hr-feature-input w-full" onchange="lmAttFilter()"></label><label>${hrText('إلى تاريخ','To')}<input id="lm-att-to" type="date" class="hr-feature-input w-full" onchange="lmAttFilter()"></label><label>${hrText('المصدر','Source')}<select id="lm-att-source" class="hr-feature-input w-full" onchange="lmAttFilter()"><option value="all">${hrText('الكل','All')}</option><option value="device">ZKTeco</option><option value="ess">ESS</option><option value="manual">${hrText('يدوي','Manual')}</option></select></label><div class="flex items-end gap-2"><button type="button" class="portal-action-btn" onclick="lmAttFilter()">${hrText('تطبيق الفلتر','Apply filters')}</button><button type="button" class="portal-ghost-btn" onclick="lmAttResetFilters()">${hrText('مسح','Reset')}</button></div></div><section id="lm-att-hours-summary" class="rounded-xl border border-sky-500/20 p-4 mb-4" aria-live="polite"></section><span id="lm-att-count" class="text-xs text-slate-400"></span><div id="lm-att-table" aria-live="polite" class="overflow-x-auto text-sm text-slate-300 mt-3">${hrText('جاري التحميل','Loading')}</div>`;toolbar.after(ws);}
+ if(!ws){ws=document.createElement('section');ws.id='lm-att-workspace';ws.className='hr-panel mb-5';ws.innerHTML=`<div class="flex flex-wrap justify-between items-center gap-3 mb-4"><div><h2 class="font-bold text-sky-300 text-lg" id="lm-att-mode-title">${hrText('حركات اليوم','Today punches')}</h2><p class="text-xs text-slate-400">${hrText('السجلات الأصلية؛ المعالجة النهائية للورديات لاحقًا','Original records; shift pairing pending')}</p></div><div class="flex gap-2"><button class="portal-ghost-btn" onclick="lmAttMode('today')">${hrText('اليوم','Today')}</button><button class="portal-ghost-btn" onclick="lmAttMode('report')">${hrText('كل السجلات','All records')}</button></div></div><div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4" id="lm-att-kpis"></div><div id="lm-att-filters" style="display:none" class="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4"><label>${hrText('الإدارة','Department')}<select id="lm-att-dept" class="hr-feature-input w-full" onchange="lmAttFilter()"></select></label><label>${hrText('كود الموظف','Employee code')}<input id="lm-att-code" class="hr-feature-input w-full" oninput="lmAttDebouncedFilter()"></label><label>${hrText('من تاريخ','From')}<input id="lm-att-from" type="date" class="hr-feature-input w-full" onchange="lmAttFilter()"></label><label>${hrText('إلى تاريخ','To')}<input id="lm-att-to" type="date" class="hr-feature-input w-full" onchange="lmAttFilter()"></label><label>${hrText('المصدر','Source')}<select id="lm-att-source" class="hr-feature-input w-full" onchange="lmAttFilter()"><option value="all">${hrText('الكل','All')}</option><option value="device">ZKTeco</option><option value="ess">ESS</option><option value="manual">${hrText('يدوي','Manual')}</option></select></label><div class="flex items-end gap-2"><button type="button" class="portal-action-btn" onclick="lmAttFilter()">${hrText('تطبيق الفلتر','Apply filters')}</button><button type="button" class="portal-ghost-btn" onclick="lmAttResetFilters()">${hrText('مسح','Reset')}</button></div></div><section id="lm-att-hours-summary" class="rounded-xl border border-sky-500/20 p-4 mb-4" aria-live="polite"></section><span id="lm-att-count" class="text-xs text-slate-400"></span><div id="lm-att-table" aria-live="polite" class="overflow-x-auto text-sm text-slate-300 mt-3">${hrText('جاري التحميل','Loading')}</div>`;toolbar.after(ws);}
  if(!document.getElementById('lm-gps-review-section')){
  const approval=document.createElement('section');approval.id='lm-gps-review-section';approval.className='glass-card rounded-2xl p-5 mb-5';
  approval.innerHTML=`<div class="flex flex-wrap items-center justify-between gap-3 mb-3"><h2 class="font-bold text-sky-300">${hrText('مراجعة واعتماد بصمات GPS','GPS punch review & approval')}</h2><button type="button" class="portal-ghost-btn px-3 py-2 rounded-xl" onclick="lmGpsRender()">${hrText('تحديث','Refresh')}</button></div><div id="lm-gps-review" aria-live="polite">${hrText('جاري تحميل البصمات...','Loading punches...')}</div>`;
@@ -3422,6 +3422,7 @@ function lmAttShowFilters(){
  if(btn){btn.setAttribute('aria-expanded',String(lmAttFiltersOpen));btn.textContent=lmAttFiltersOpen?hrText('إخفاء الفلاتر','Hide filters'):hrText('فلاتر التقرير','Report filters');}
  if(lmAttFiltersOpen){el.scrollIntoView({behavior:'smooth',block:'nearest'});}
 }
+let lmAttFilterTimer;function lmAttDebouncedFilter(){clearTimeout(lmAttFilterTimer);lmAttFilterTimer=setTimeout(()=>lmAttFilter(),350);}
 function lmAttResetFilters(){for(const id of ['lm-att-dept','lm-att-code','lm-att-from','lm-att-to']){const el=document.getElementById(id);if(el)el.value='';}const source=document.getElementById('lm-att-source');if(source)source.value='all';lmAttFilter();}
 // Phase 1: read-only verified work-hour preview. No Firebase or payroll writes.
 // Actual ZKTeco punches + saved shift plans; read-only, no payroll/Firebase writes.
@@ -3441,24 +3442,26 @@ function lmAttExtensionPreview(rows,plans,exceptions){
  const ms=Date.parse(lmAttDate(r)+'T'+lmAttTime(r));if(!Number.isFinite(ms))continue;
  const code=String(r.code);if(!byCode.has(code))byCode.set(code,new Set());byCode.get(code).add(ms);}
  for(const p of Object.values(plans)){
- const e=p?.extension;if(!e||e.status!=='APPROVED_REGISTRATION'||p.kind!=='WORK'||p.cancelled||p.pattern!=='night'||!['B','C'].includes(p.shift))continue;
- const code=String(p.code),date=p.date,next=lmV5ShiftAdd(date,1),baseKey=code+'|'+date,targetKey=code+'|'+next;
- const start=Date.parse(date+'T21:00:00'),boundary=Date.parse(e.normalEnd||next+'T09:00:00'),end=Date.parse(e.endDate+'T'+e.endTime);
- const target=plans[lmV5ShiftKey(code,next)];
- if(!Number.isFinite(end)||!Number.isFinite(boundary)||end<=boundary||end>Date.parse(next+'T21:00:00')||exceptions[lmV5ShiftKey(code,date)]||exceptions[lmV5ShiftKey(code,next)]||target?.cancelled||target?.extension||target?.kind==='LEAVE')continue;
+ const e=p?.extension;if(!e||e.status!=='APPROVED_REGISTRATION'||p.kind!=='WORK'||p.cancelled||!['A','B','C','D'].includes(p.shift)||!['short','long','night','security'].includes(p.pattern))continue;
+ const code=String(p.code),date=p.date,next=lmV5ShiftAdd(date,1),overnight=['night','security'].includes(p.pattern),targetDate=overnight?next:date,baseKey=code+'|'+date,targetKey=code+'|'+targetDate;
+ const start=Date.parse(date+'T'+(p.pattern==='night'?'21:00':'09:00')+':00'),boundary=Date.parse(e.normalEnd||targetDate+'T'+(overnight?'09:00':p.pattern==='long'?'21:00':'16:00')),end=Date.parse(e.endDate+'T'+e.endTime);
+ const target=overnight?plans[lmV5ShiftKey(code,next)]:null;
+ if(!Number.isFinite(end)||!Number.isFinite(boundary)||end<=boundary||end>Date.parse(targetDate+'T'+(overnight?'21:00':'23:59:59'))||exceptions[lmV5ShiftKey(code,date)]||(overnight&&exceptions[lmV5ShiftKey(code,next)])||target?.cancelled||target?.extension||target?.kind==='LEAVE')continue;
  const all=[...(byCode.get(code)||[])].sort((a,b)=>a-b);
  const punches=all.filter(t=>t>=start-3600000&&t<=end);
- if(punches.length<2||punches[0]>start+3600000||punches.at(-1)<=boundary+30*60000)continue;
+ if(punches.length<2||punches[0]>start+3600000||punches.at(-1)<=boundary)continue;
  const middle=punches.slice(1,-1);if(middle.some(t=>Math.abs(t-boundary)>30*60000))continue;
  // Multiple boundary punches are retained as evidence, not counted as extra work.
  const baseEnd=middle[0]??boundary,extensionStart=middle.at(-1)??baseEnd,finish=punches.at(-1);
  // Do not replace a separate later work session in the daily table.
- if(all.some(t=>t>end&&t<Date.parse(next+'T20:00:00')))continue;
+ if(all.some(t=>t>end&&t<Date.parse(targetDate+'T'+(overnight?'20:00':'23:59:59'))))continue;
  if(baseEnd<=punches[0]||extensionStart>=finish)continue;
  if(rows.some(r=>String(r.code)===code&&r.origin==='ess'&&r.status!=='APPROVED'&&[date,next].includes(lmAttDate(r))))continue;
- const round=n=>Math.round(n*100)/100,dayEnd=Date.parse(next+'T18:00:00');
+ const round=n=>Math.round(n*100)/100,dayEnd=Date.parse(targetDate+'T18:00:00');
  const dayOt=round(Math.max(0,Math.min(finish,dayEnd)-extensionStart)/3600000),nightOt=round(Math.max(0,finish-Math.max(extensionStart,dayEnd))/3600000);
- const base=lmUnifiedShiftOvertime(p.shift,p.pattern,date,punches[0],baseEnd);
+ const base=p.shift==='D'?{dayOt:0,nightOt:0,restOt:0,ot:0}:lmUnifiedShiftOvertime(p.shift,p.pattern,date,punches[0],baseEnd);
+ if(out.has(baseKey)||out.has(targetKey))continue;
+ if(!overnight){out.set(baseKey,{first:punches[0],last:finish,workedMs:baseEnd-punches[0]+finish-extensionStart,dayOt:round(base.dayOt+dayOt),nightOt:round(base.nightOt+nightOt),ot:round(base.ot+dayOt+nightOt),extension:e,base:false,shift:p.shift});continue;}
  out.set(baseKey,{first:punches[0],last:baseEnd,...base,extension:e,base:true,shift:p.shift});
  out.set(targetKey,{first:extensionStart,last:finish,dayOt,nightOt,restOt:0,ot:round(dayOt+nightOt),extension:e,base:false,shift:p.shift});
  }
@@ -4892,7 +4895,6 @@ function lmLeaveCloseFullReport(){
 (function(){
  const prior=lmAttFilter;
  lmAttFilter=function(){
-  prior();
   const raw=document.getElementById('lm-att-table');
   const summary=document.getElementById('lm-att-hours-summary');
   if(!raw||!summary)return;
@@ -4906,8 +4908,13 @@ function lmLeaveCloseFullReport(){
    title.textContent=hrText('الحركات الأصلية والتفاصيل','Original punch events & details');
    original.appendChild(title);
    raw.before(original);original.appendChild(raw);
+   original.addEventListener('toggle',()=>{if(original.open)prior();else raw.innerHTML='';});
   }
+  if(original.open)prior();else{raw.innerHTML='';}
   const rows=lmAttFiltered(),groups=new Map();
+  const kpi=document.getElementById('lm-att-kpis'),count=document.getElementById('lm-att-count');
+  if(count)count.textContent=rows.length+' '+hrText('سجل مطابق للفلاتر','matching records');
+  if(kpi)kpi.textContent='';
   for(const r of rows){
    const code=String(r.code||'').trim(),day=String(r.reportWorkday||lmAttDate(r)||'');
    if(!code||!day)continue;
@@ -4958,7 +4965,7 @@ function lmLeaveCloseFullReport(){
    const plan=(lmAttWorkspace.shiftPlans||{})[lmV5ShiftKey(items[0].code,day)];
    const values=[items[0].code,lmAttEmployeeName(items[0]),day,shift?.shift||plan?.shift||'—',first?lmAttTime(first.r):'—',complete?lmAttTime(last.r):'—',elapsed,shift?.ot==null?'—':shift.ot.toFixed(2),shift?.dayOt==null?'—':(Math.round(shift.dayOt*135)/100).toFixed(2),shift?.nightOt==null?'—':(Math.round(shift.nightOt*170)/100).toFixed(2),shift?.ot==null?'—':(Math.round(((shift.dayOt||0)*1.35+(shift.nightOt||0)*1.70+(shift.restOt||0)*2)*100)/100).toFixed(2),state,actionLabel,actionReason||'—'];
    if(!preview&&extension){values[11]=hrText('استمرار — يحتاج مراجعة شروط البصمات أو الجدول','Extension — punch or schedule review required');}
-   if(preview){const clock=ms=>new Date(ms).toTimeString().slice(0,8),mins=Math.floor((preview.last-preview.first)/60000);values[3]=preview.shift;values[4]=clock(preview.first);values[5]=clock(preview.last);values[6]=String(Math.floor(mins/60)).padStart(2,'0')+':'+String(mins%60).padStart(2,'0');values[7]=preview.ot.toFixed(2);values[8]=(preview.dayOt*1.35).toFixed(2);values[9]=(preview.nightOt*1.70).toFixed(2);values[10]=(preview.dayOt*1.35+preview.nightOt*1.70).toFixed(2);values[11]=preview.base?hrText('وردية أصلية — معاينة','Base shift — preview'):hrText('استمرار عمل — معاينة غير مرحلة','Extension — unposted preview');values[12]=preview.base?'—':hrText('بداية استمرار محسوبة — وردية ','Calculated extension start — shift ')+preview.extension.date;values[13]=preview.base?'—':preview.extension.reason;}
+   if(preview){const clock=ms=>new Date(ms).toTimeString().slice(0,8),mins=Math.floor((preview.workedMs??(preview.last-preview.first))/60000);values[3]=preview.shift;values[4]=clock(preview.first);values[5]=clock(preview.last);values[6]=String(Math.floor(mins/60)).padStart(2,'0')+':'+String(mins%60).padStart(2,'0');values[7]=preview.ot.toFixed(2);values[8]=(preview.dayOt*1.35).toFixed(2);values[9]=(preview.nightOt*1.70).toFixed(2);values[10]=(preview.dayOt*1.35+preview.nightOt*1.70).toFixed(2);values[11]=preview.base?hrText('وردية أصلية — معاينة','Base shift — preview'):hrText('استمرار عمل — معاينة غير مرحلة','Extension — unposted preview');values[12]=preview.base?'—':hrText('بداية استمرار محسوبة — وردية ','Calculated extension start — shift ')+preview.extension.date;values[13]=preview.base?'—':preview.extension.reason;}
    return '<tr>'+values.map(v=>'<td>'+lmAttSafe(v)+'</td>').join('')+'<td>'+map+'</td></tr>';
   });
   const selectedCodes=[...new Set(orderedGroups.slice(page*pageSize,(page+1)*pageSize).map(([k])=>k.slice(0,k.indexOf('|'))))];
