@@ -387,11 +387,14 @@ async function completeLogin(code, pass, remember, user, initialPage='dashboard'
     if (passwordInput) passwordInput.value = '';
     const label = document.getElementById('current-user-label');
     if (label) { label.classList.remove('hidden'); label.innerText = currentLang === 'ar' ? 'مسؤول النظام' : 'System Admin'; }
+    document.body.classList.add('lm-page-restoring');
     portalInitialized = true;
     showHRPage(initialPage);
     await loadEmployeesFromFirebase();
     lmUpdateHeaderIdentity();
+    showHRPage(initialPage);
     document.body.classList.add('portal-signed-in');
+    document.body.classList.remove('lm-page-restoring');
     hideLogin();
 }
 async function handleLogout() {
