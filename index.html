@@ -1,6 +1,15 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl" id="html-root">
 <head>
+<script>try{if(performance.getEntriesByType('navigation')[0]?.type==='reload'&&sessionStorage.getItem('lacto_active_code'))document.documentElement.classList.add('lm-auth-pending')}catch(e){}</script>
+<style>
+html.lm-auth-pending #login-modal,html.lm-auth-pending #intro-screen,html.lm-auth-pending body>header,html.lm-auth-pending body>div.flex.flex-1.overflow-hidden{visibility:hidden!important}
+#lm-auth-loader{display:none;position:fixed;inset:0;background:#0b1425;z-index:2147483647;align-items:center;justify-content:center;gap:4px}
+html.lm-auth-pending #lm-auth-loader{display:flex}
+#lm-auth-loader i{width:12px;height:5px;border-radius:2px;background:#38bdf8;animation:lmAuthPulse 1.2s infinite;animation-delay:calc(var(--i)*.1s)}
+@keyframes lmAuthPulse{0%,100%{opacity:.2}45%{opacity:1}}
+@media(prefers-reduced-motion:reduce){#lm-auth-loader i{animation:none;opacity:.8}}
+</style>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title id="page-title">البورتال المركزي - شؤون العاملين | Lacto Misr</title>
@@ -876,7 +885,7 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
 }
 </style><style id="lm-first-paint-guard">body:not(.portal-signed-in) > div.flex.flex-1.overflow-hidden > main, body:not(.portal-signed-in) > header {visibility:hidden!important} body.lm-page-restoring > div.flex.flex-1.overflow-hidden > main {visibility:hidden!important}</style>
 </head>
-<body class="min-h-screen flex flex-col">
+<body class="min-h-screen flex flex-col"><div id="lm-auth-loader" role="status" aria-label="Loading"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i><i style="--i:9"></i><i style="--i:10"></i><i style="--i:11"></i></div>
 
     <!-- ESS-style Intro -->
     <div id="intro-screen">
@@ -1330,7 +1339,7 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
 
     <!-- ربط ملف الـ JS -->
     <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
-    <script src="app.js?v=20261130-first-paint-v2"></script>
+    <script src="app.js?v=20261130-auth-gate-v3"></script>
     
 <div id="fahd-dialog" class="fahd-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="fahd-dialog-title"><div class="fahd-dialog-card"><h3 id="fahd-dialog-title"></h3><p id="fahd-dialog-message"></p><div id="fahd-dialog-inputs"></div><div class="fahd-dialog-actions"><button type="button" id="fahd-dialog-no">إلغاء</button><button type="button" id="fahd-dialog-yes">تأكيد</button></div></div></div></body>
 </html>
