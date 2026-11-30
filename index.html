@@ -7,12 +7,12 @@ html.lm-auth-pending #login-modal,html.lm-auth-pending #intro-screen,html.lm-aut
 #lm-auth-loader{display:none;position:fixed;inset:0;background:#0b1425;z-index:2147483647;align-items:center;justify-content:center;gap:4px}
 html.lm-auth-pending #lm-auth-loader{display:flex;flex-direction:column;gap:28px}
 #lm-auth-loader .lm-auth-brand{position:relative;display:grid;place-items:center;width:160px;height:166px}
-#lm-auth-loader .lm-auth-logo-stage{width:132px;height:132px;perspective:650px;filter:drop-shadow(0 0 15px #38bdf855)}
-#lm-auth-loader .lm-auth-logo-coin{position:relative;width:100%;height:100%;transform-style:preserve-3d;animation:lmAuthLogoSpin 5s linear infinite}
-#lm-auth-loader .lm-auth-logo-coin img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center;border-radius:50%;clip-path:circle(49% at 50% 50%);backface-visibility:hidden;background:#f7fbff;box-shadow:inset 0 0 3px #ffffff88}
-#lm-auth-loader .lm-auth-logo-coin::before{content:'';position:absolute;inset:1px;border-radius:50%;background:linear-gradient(135deg,#dcecf5,#7898ae 48%,#e5f5ff);transform:translateZ(0)}
-#lm-auth-loader .lm-auth-logo-coin img:first-child{transform:translateZ(3px)}
-#lm-auth-loader .lm-auth-logo-coin img:last-child{transform:rotateY(180deg) translateZ(3px)}
+#lm-auth-loader .lm-auth-logo-stage{position:relative;width:148px;height:148px;border-radius:50%;overflow:hidden;isolation:isolate;background:radial-gradient(circle at 34% 25%,#fff 0%,#eaf8ff 36%,#a9c9df 66%,#315b7d 91%,#16334d 100%);box-shadow:0 0 22px #38bdf855,0 10px 22px #0007;perspective:440px}
+#lm-auth-loader .lm-auth-logo-stage::after{content:'';position:absolute;inset:0;border-radius:50%;pointer-events:none;z-index:3;background:radial-gradient(ellipse at 29% 20%,#fff8 0%,transparent 35%),radial-gradient(circle at 37% 31%,transparent 43%,#123c6544 77%,#102d57aa 100%);box-shadow:inset 0 0 8px #fff5}
+#lm-auth-loader .lm-auth-logo-coin{position:absolute;inset:0;transform-style:preserve-3d;animation:lmAuthLogoSpin 5s linear infinite}
+#lm-auth-loader .lm-auth-logo-coin img{position:absolute;left:14%;top:14%;width:72%;height:72%;object-fit:contain;object-position:center;backface-visibility:hidden}
+#lm-auth-loader .lm-auth-logo-coin img:first-child{transform:translateZ(22px)}
+#lm-auth-loader .lm-auth-logo-coin img:last-child{transform:rotateY(180deg) translateZ(22px)}
 #lm-auth-loader .lm-auth-logo-shadow{position:absolute;bottom:0;width:90px;height:12px;border-radius:50%;background:#38bdf84d;filter:blur(8px)}
 #lm-auth-loader .lm-auth-segments{display:flex;gap:4px;align-items:center;justify-content:center}
 @keyframes lmAuthLogoSpin{from{transform:rotateY(0deg) rotateX(5deg)}to{transform:rotateY(360deg) rotateX(5deg)}}
