@@ -377,7 +377,7 @@ async function handleLogin() {
 function createFirstPassword() {
     showLoginMessage(currentLang === 'ar' ? 'إنشاء الحسابات يتم من Firebase Authentication.' : 'Accounts are created in Firebase Authentication.');
 }
-async function completeLogin(code, pass, remember, user) {
+async function completeLogin(code, pass, remember, user, initialPage='dashboard') {
     if (!portalIsAdmin()) throw new Error('UNAUTHORIZED_ADMIN');
     currentUserData = { ...(user || {}), code };
     localStorage.removeItem('lacto_saved_pass');
@@ -387,11 +387,12 @@ async function completeLogin(code, pass, remember, user) {
     if (passwordInput) passwordInput.value = '';
     const label = document.getElementById('current-user-label');
     if (label) { label.classList.remove('hidden'); label.innerText = currentLang === 'ar' ? 'مسؤول النظام' : 'System Admin'; }
-    hideLogin();
-    document.body.classList.add('portal-signed-in');
     portalInitialized = true;
+    showHRPage(initialPage);
     await loadEmployeesFromFirebase();
     lmUpdateHeaderIdentity();
+    document.body.classList.add('portal-signed-in');
+    hideLogin();
 }
 async function handleLogout() {
     lmAttReadCache=null;
@@ -902,8 +903,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(restore&&user?.uid===PORTAL_ADMIN_UID){
    try{
     document.getElementById('intro-screen')?.classList.add('fade-out');
-    await completeLogin(PORTAL_ADMIN_CODE,null,localStorage.getItem('lacto_saved_code')===PORTAL_ADMIN_CODE,{code:PORTAL_ADMIN_CODE});
-    showHRPage(page||'dashboard');
+    await completeLogin(PORTAL_ADMIN_CODE,null,localStorage.getItem('lacto_saved_code')===PORTAL_ADMIN_CODE,{code:PORTAL_ADMIN_CODE},page||'dashboard');
    }catch(e){console.warn('Session restore failed',e);showHRPage('dashboard');}
   }else{
    sessionStorage.removeItem('lm_active_page');
