@@ -3387,7 +3387,7 @@ async function lmAttLoad(){
   let workday=date;
   const previous=dayBefore(date),previousPlan=plans[lmV5ShiftKey(code,previous)];
   const previousShift=String(previousPlan?.shift||'').toUpperCase(),previousPattern=String(previousPlan?.pattern||'').toLowerCase();
-  const overnight=previousPlan?.kind==='WORK'&&!previousPlan?.cancelled&&previousPattern==='night'&&['B','C','D'].includes(previousShift);
+  const overnight=previousPlan?.kind==='WORK'&&!previousPlan?.cancelled&&(previousPattern==='night'&&['B','C','D'].includes(previousShift)||previousShift==='D'&&previousPattern==='security');
   if(overnight&&Number(time.slice(0,2))<12)workday=previous;
   r.reportWorkday=workday;
   const key=code+'|'+workday;if(!groups.has(key))groups.set(key,[]);groups.get(key).push({r,stamp});
@@ -3397,7 +3397,8 @@ async function lmAttLoad(){
   const distinct=[];for(const x of group){if(!distinct.length||distinct[distinct.length-1].stamp!==x.stamp)distinct.push(x);}
   if(distinct.length===1){for(const x of group)x.r.reportPairStatus='SINGLE_PUNCH';continue;}
   const first=distinct[0].stamp,last=distinct[distinct.length-1].stamp;
-  if(last-first>20*3600000){for(const x of group)x.r.reportPairStatus='REVIEW_REQUIRED';continue;}
+  const p=plans[lmV5ShiftKey(group[0].r.code,group[0].r.reportWorkday)];
+  if(last-first>(p?.shift==='D'&&p?.pattern==='security'?26:20)*3600000){for(const x of group)x.r.reportPairStatus='REVIEW_REQUIRED';continue;}
   for(const x of group){x.r.reportPairStatus='PAIRED';x.r.reportPunch=x.stamp===first?'IN':x.stamp===last?'OUT':'INTERMEDIATE';}
  } 
 }function lmAttPunchLabel(r){if(r.origin==='exception')return lmAttExceptionLabel(r.exceptionKind);if(r.origin==='schedule')return hrText('يوم مجدول بلا بصمة','Scheduled day — no punch');const v=r.reportPunch||'';return v==='IN'?hrText('حضور','Check-in'):v==='OUT'?hrText('انصراف','Check-out'):v==='INTERMEDIATE'?hrText('بصمة وسطية','Intermediate'):r.reportPairStatus==='SINGLE_PUNCH'?hrText('بصمة واحدة — مراجعة','Single punch — review'):r.reportPairStatus==='REVIEW_REQUIRED'?hrText('تحتاج مراجعة','Review required'):hrText('غير محدد','Unclassified');}
@@ -3453,6 +3454,7 @@ function lmAttWorkHourRows(rows){
   const isRestRecall=!!(exception&&['RECALL','CANCEL_REST'].includes(String(exception.kind||'').toUpperCase()));
   const weeklyRest=['A','B'].includes(shift)&&[5,6].includes(weekday(date));
   const isRestDay=weeklyRest||isRestRecall;
+  const maxHours=shift==='D'&&pattern==='security'?26:20;
   if(exception&&exception.kind==='CANCEL'){reason='EXCEPTION_CANCEL';status='CANCELLED';}
   else if(plan.cancelled){reason='CANCELLED_SHIFT';status='CANCELLED';}
   else if(items.some(r=>r.origin==='ess'&&r.status!=='APPROVED')){reason='PENDING_ESS_REVIEW';status='PENDING_REVIEW';}
@@ -3460,7 +3462,7 @@ function lmAttWorkHourRows(rows){
    if(distinct.length<2){reason=distinct.length?'SINGLE_PUNCH':'PROTECTED_REST';status=distinct.length?'SINGLE_PUNCH':'REST';}
    else{
     const first=distinct[0].stamp,last=distinct[distinct.length-1].stamp,ms=last-first;
-    if(ms<=0||ms>20*3600000){reason='AMBIGUOUS_DURATION';status='REVIEW';}
+    if(ms<=0||ms>maxHours*3600000){reason='AMBIGUOUS_DURATION';status='REVIEW';}
     else{hours=round(ms/3600000);dayOt=0;nightOt=0;restOt=hours;ot=hours;reason=isRestRecall?'REST_RECALL_OVERTIME':'';status=isRestRecall?'REST_RECALL_OVERTIME':'WEEKLY_REST_OVERTIME';}
    }
   }else if(plan.kind==='REST'||plan.kind==='LEAVE'){reason='PROTECTED_'+plan.kind;status=plan.kind;}
@@ -3468,13 +3470,14 @@ function lmAttWorkHourRows(rows){
   else if(distinct.length<2){reason=distinct.length?'SINGLE_PUNCH':'NO_PUNCH';status=distinct.length?'SINGLE_PUNCH':'NO_PUNCH';}
   else{
    const first=distinct[0].stamp,last=distinct[distinct.length-1].stamp,ms=last-first;
-   if(ms<=0||ms>20*3600000){reason='AMBIGUOUS_DURATION';status='REVIEW';}
+   if(ms<=0||ms>maxHours*3600000){reason='AMBIGUOUS_DURATION';status='REVIEW';}
    else{
     hours=round(ms/3600000);
     if(items.some(r=>r.origin==='ess'&&r.status!=='APPROVED')){reason='PENDING_ESS_REVIEW';status='PENDING_REVIEW';}
     else if(['A','B','C'].includes(shift)){
      ({dayOt,nightOt,restOt,ot}=lmUnifiedShiftOvertime(shift,pattern,date,first,last));status='CALCULATED_'+shift;
     }
+    else if(shift==='D'&&pattern==='security'){reason='SECURITY_SETTLEMENT_PENDING';status='CALCULATED_D';}
     else{reason='SHIFT_D_POLICY_REQUIRED';status='SHIFT_D_POLICY_REQUIRED';}
    }
   }
@@ -3833,11 +3836,14 @@ function lmV5ShiftTab(mode){
 function lmV5ShiftToggleAll(checked){document.querySelectorAll('#lm-v5-table .lm-v5-check').forEach(el=>{el.checked=!!checked;});}
 function lmV5ShiftExpandSelection(){const selected=lmV5ShiftSelected();if(lmV5ShiftState.activeTab!=='plan')return selected;const rows=lmV5ShiftState.rows||[];const codes=new Set(selected.map(r=>String(r.code)));return rows.filter(r=>codes.has(String(r.code)));}
 
-function lmV5ShiftTypeVisibility(){const c=document.getElementById('lm-v5-type')?.value==='C';for(const id of ['lm-v5-c-anchor-wrap','lm-v5-c-phase-wrap']){const e=document.getElementById(id);if(e)e.style.display=c?'block':'none';}const p=document.getElementById('lm-v5-pattern-wrap');if(p)p.style.display=c?'none':'block';}
+function lmSecurityRotation(anchor,date){const a=lmV5ShiftDate(anchor),d=lmV5ShiftDate(date);if(!a||!d)throw Error('INVALID_SECURITY_ANCHOR');const slot=((Math.round((d-a)/86400000)%3)+3)%3;return {kind:slot===0?'WORK':'REST',pattern:'security',slot};}
+function lmV5ShiftTypeVisibility(){const security=document.getElementById('lm-v5-type')?.value==='D';const c=document.getElementById('lm-v5-type')?.value==='C';for(const id of ['lm-v5-c-anchor-wrap','lm-v5-c-phase-wrap']){const e=document.getElementById(id);if(e)e.style.display=(c||(security&&id==='lm-v5-c-anchor-wrap'))?'block':'none';}const p=document.getElementById('lm-v5-pattern-wrap');if(p)p.style.display=c?'none':'block';}
 function lmV5ShiftSelected(){return [...document.querySelectorAll('.lm-v5-check:checked')].map(x=>lmV5ShiftState.rows[Number(x.value)]).filter(Boolean);}
 async function lmV5ShiftSavePlan(){
  const msg=document.getElementById('lm-v5-message'),shift=document.getElementById('lm-v5-type').value,reason=document.getElementById('lm-v5-plan-reason').value.trim();
- if(shift==='D'){msg.textContent=lmV5ShiftT('تعيين الأمن متوقف مؤقتًا حتى اكتمال محرك 24 ساعة','Security assignment temporarily locked until the 24-hour engine is ready');return;}
+ if(shift==='D'&&!portalIsAdmin())return;
+ const securityAnchor=shift==='D'?document.getElementById('lm-v5-c-anchor')?.value:null;
+ if(shift==='D'&&!lmV5ShiftDay(securityAnchor)){msg.textContent=lmV5ShiftT('حدد تاريخ أول يوم عمل للأمن','Choose first Security workday');return;}
  if(shift==='C'){
   // Reuse the existing audited, conflict-protected rotation writer without coupling it to exception fields.
   const old=document.getElementById('lm-v5-reason').value;document.getElementById('lm-v5-reason').value=reason;
@@ -3852,7 +3858,7 @@ async function lmV5ShiftSavePlan(){
  const exceptionCount=rows.filter(r=>exceptions[lmV5ShiftKey(r.code,r.date)]).length;
  if(!await lmDialog(lmV5ShiftT('حفظ جدول جديد لعدد ','Save schedule for ')+rows.length+lmV5ShiftT(' يوم؟ سيتم استبدال ',' days? Replace ')+existingCount+lmV5ShiftT(' يوم محفوظ ومسح ',' existing plans and clear ')+exceptionCount+lmV5ShiftT(' إجراء خاص في الفترة المحددة فقط. كل التغييرات تُسجّل.',' exceptions in selected dates only. All changes are audited.'),true))return;
  const updates={},uid=portalAuth.currentUser.uid,now=firebase.database.ServerValue.TIMESTAMP;
- for(const r of rows){const key=lmV5ShiftKey(r.code,r.date),plan={code:r.code,date:r.date,shift,pattern,kind:'WORK',cancelled:false,reason,department:r.dept,updatedBy:uid,updatedByCode:'778',updatedAt:now};updates['shift_plans/'+key]=plan;if(exceptions[key])updates['shift_exceptions/'+key]=null;updates['shift_audit/'+db.ref('shift_audit').push().key]={key,code:r.code,date:r.date,previous:latest[key]||{},previousException:exceptions[key]||{},next:plan,actorUid:uid,actorCode:'778',at:now,reason,action:latest[key]?'REPLACE_SCHEDULE':'ASSIGN_SCHEDULE'};}
+ for(const r of rows){const key=lmV5ShiftKey(r.code,r.date),plan={code:r.code,date:r.date,shift,pattern,kind:shift==='D'?lmSecurityRotation(securityAnchor,r.date).kind:'WORK',...(shift==='D'?{rotationAnchor:securityAnchor,source:'SECURITY_ROTATION'}:{}),cancelled:false,reason,department:r.dept,updatedBy:uid,updatedByCode:'778',updatedAt:now};updates['shift_plans/'+key]=plan;if(exceptions[key])updates['shift_exceptions/'+key]=null;updates['shift_audit/'+db.ref('shift_audit').push().key]={key,code:r.code,date:r.date,previous:latest[key]||{},previousException:exceptions[key]||{},next:plan,actorUid:uid,actorCode:'778',at:now,reason,action:latest[key]?'REPLACE_SCHEDULE':'ASSIGN_SCHEDULE'};}
  try{await lmShiftLeaveGuard(rows);await lmAuditAttachIP(updates);await db.ref().update(updates);await lmV5ShiftLoad();msg.textContent=lmV5ShiftT('تم حفظ الجدول','Schedule saved');}catch(e){msg.textContent=e.message;}
 }
 async function lmV5ShiftSaveException(){
@@ -3890,7 +3896,7 @@ function lmV5ShiftActionNotice(){
  let ar='',en='';
  if(['B','C'].includes(shift)&&action==='CANCEL'){ar='إلغاء وردية: 7 ساعات من الإضافي أو إجازة معتمدة.';en='Shift cancellation: 7 overtime hours or approved leave.';}
  else if(shift==='C'&&action==='CANCEL_REST'){ar='تنبيه: استدعاء موظف C أثناء الراحة يُحتسب عملًا إضافيًا بعد إثبات الحضور الفعلي. لا تُنشأ ساعات من مجرد الجدولة.';en='Alert: C rest-day recall earns overtime only after verified attendance; scheduling alone creates no hours.';}
- else if(shift==='D'){ar='Security: 24 ساعة عمل / 48 ساعة راحة. الجدولة الجديدة ستتاح بعد اختبار محرك الحضور.';en='Security: 24h work / 48h rest. New assignments unlock after attendance engine testing.';}
+ else if(shift==='D'){ar='Security: 24 ساعة عمل / 48 ساعة راحة. حدد تاريخ أول يوم عمل؛ التسوية المالية غير مفعلة.';en='Security: 24h work / 48h rest. Choose first workday; financial settlement is disabled.';}
  else if(shift==='B'||shift==='C'){ar='الحساب حسب أيام الحضور والإضافي الفعلي.';en='Calculated from attendance days and actual overtime.';}
  else {ar='الوردية A: 09:00–16:00، والإضافي وفق قواعد الحضور المعتمدة. لا تُخصم إجازات أو مرتبات من شاشة الجدولة.';en='Shift A: 09:00–16:00. Overtime follows approved attendance rules; scheduling does not deduct leave or salary.';}
  el.textContent=lmV5ShiftT(ar,en);
@@ -4871,8 +4877,8 @@ function lmLeaveCloseFullReport(){
   const tableRows=orderedGroups.slice(page*pageSize,(page+1)*pageSize).map(([key,items])=>{
    const sorted=items.filter(r=>r.origin!=='display-only').map(r=>({r,ms:Date.parse(lmAttDate(r)+'T'+lmAttTime(r))})).filter(x=>Number.isFinite(x.ms)).sort((a,b)=>a.ms-b.ms);
    const first=sorted[0],last=sorted[sorted.length-1],day=key.slice(key.indexOf('|')+1),shift=shiftRows.get(key),isEmptyDay=!sorted.length;
-   const complete=sorted.length>=2&&last.ms>first.ms&&last.ms-first.ms<=20*3600000
-     &&items.every(r=>r.reportPairStatus==='PAIRED');
+   const complete=sorted.length>=2&&last.ms>first.ms&&last.ms-first.ms<=(shift?.shift==='D'&&shift?.pattern==='security'?26:20)*3600000
+     &&items.filter(r=>!['schedule','exception','display-only'].includes(r.origin)).every(r=>r.reportPairStatus==='PAIRED');
    const minutes=complete?Math.floor((last.ms-first.ms)/60000):null;
    const elapsed=minutes===null?'—':String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
    const exception=(lmAttWorkspace.shiftExceptions||{})[lmV5ShiftKey(items[0].code,day)];
@@ -5021,6 +5027,7 @@ function lmAttFifoPreview(code,from,to,groups){
   const key=lmV5ShiftKey(code,date),p=plans[key],ex=exceptions[key],d=daily.get(date);
   const shift=String(p?.shift||d?.shift||'A').toUpperCase(),id=code+':'+date;
   const weekly=['A','B'].includes(shift)&&[5,6].includes(new Date(date+'T12:00:00Z').getUTCDay());
+  if(shift==='D'){records.push({id,date,shift,status:'PENDING_REVIEW'});continue;}
   if(p?.kind==='LEAVE'){records.push({id,date,shift,status:'LEAVE'});continue;}
   if((ex?.kind==='CANCEL'||p?.cancelled)&&['B','C'].includes(shift)&&!weekly&&p?.kind!=='REST'){records.push({id,date,shift,status:'CANCEL_SHIFT'});continue;}
   if(d?.ot!=null&&d.hours!=null){records.push({id,date,shift,status:'APPROVED',hours:d.hours,extraHours:d.ot,dayOt:d.dayOt,nightOt:d.nightOt,restOt:d.restOt,pattern:d.pattern,restRecall:!!d.restRecall});continue;}
