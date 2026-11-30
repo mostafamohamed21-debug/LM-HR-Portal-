@@ -358,7 +358,7 @@ async function handleLogin() {
     if (code !== PORTAL_ADMIN_CODE) { showLoginMessage(currentLang === 'ar' ? 'هذا الإصدار التجريبي مخصص لحساب الإدارة فقط.' : 'This test build is restricted to the admin account.'); return; }
     showLoginMessage(currentLang === 'ar' ? 'جاري التحقق من بيانات الدخول...' : 'Verifying credentials...', 'success');
     try {
-        await portalAuth.setPersistence(remember ? firebase.auth.Auth.Persistence.LOCAL : firebase.auth.Auth.Persistence.SESSION);
+        await portalAuth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
         const credential = await portalAuth.signInWithEmailAndPassword(PORTAL_ADMIN_EMAIL, pass);
         if (credential.user.uid !== PORTAL_ADMIN_UID) {
             await portalAuth.signOut();
@@ -398,6 +398,7 @@ async function handleLogout() {
     localStorage.removeItem('lacto_saved_pass');
     localStorage.removeItem('lacto_saved_code');
     sessionStorage.removeItem('lacto_active_code');
+    sessionStorage.removeItem('lm_active_page');
     document.body.classList.remove('portal-signed-in');
     await portalAuth.signOut();
     window.location.reload();
@@ -850,6 +851,7 @@ window.addEventListener('click',(e)=>{
 window.addEventListener('DOMContentLoaded',async()=>{
     setLanguage(currentLang);
     prepareRememberedLogin();
+    if(performance.getEntriesByType('navigation')[0]?.type==='reload'&&sessionStorage.getItem('lacto_active_code')===PORTAL_ADMIN_CODE){document.getElementById('intro-screen')?.classList.add('fade-out');revealLoginAfterIntro();return;}
     try { runPortalIntro(); } catch (err) { console.error("Intro error", err); document.getElementById("intro-screen")?.classList.add("fade-out"); revealLoginAfterIntro(); }
 });
 
@@ -862,6 +864,7 @@ function showHRPage(page){
 
     if(!['dashboard','employees','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions'].includes(page))return;
     hrActivePage=page;
+    if(portalInitialized&&portalIsAdmin())sessionStorage.setItem('lm_active_page',page);
     ['dashboard','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions'].forEach(p=>document.getElementById('hr-'+p+'-view')?.classList.toggle('hidden',p!==page));
     const list=document.getElementById('employees-list-view'),profile=document.getElementById('employee-profile-view');
     if(page==='employees'){if(activeEmployeeCode!==null){if(profile){profile.classList.remove('hidden');profile.style.display='block';}if(list){list.classList.add('hidden');list.style.display='none';}}else{if(list){list.classList.remove('hidden');list.style.display='block';}if(profile){profile.classList.add('hidden');profile.style.display='none';}}}
@@ -889,7 +892,27 @@ function renderHRWorkspace(){
         setTimeout(()=>{essRenderRequestPanel();essPilotSweep().catch(e=>console.warn('Pilot sweep',e));},0);
     }
 }
-document.addEventListener('DOMContentLoaded',()=>showHRPage('dashboard'));
+document.addEventListener('DOMContentLoaded',()=>{
+ const nav=performance.getEntriesByType('navigation')[0];
+ const restore=nav?.type==='reload'&&sessionStorage.getItem('lacto_active_code')===PORTAL_ADMIN_CODE;
+ const page=restore?sessionStorage.getItem('lm_active_page'):null;
+ let unsub=()=>{};
+ unsub=portalAuth.onAuthStateChanged(async user=>{
+  unsub();
+  if(restore&&user?.uid===PORTAL_ADMIN_UID){
+   try{
+    document.getElementById('intro-screen')?.classList.add('fade-out');
+    await completeLogin(PORTAL_ADMIN_CODE,null,localStorage.getItem('lacto_saved_code')===PORTAL_ADMIN_CODE,{code:PORTAL_ADMIN_CODE});
+    showHRPage(page||'dashboard');
+   }catch(e){console.warn('Session restore failed',e);showHRPage('dashboard');}
+  }else{
+   sessionStorage.removeItem('lm_active_page');
+   sessionStorage.removeItem('lacto_active_code');
+   if(user&&!portalInitialized)await portalAuth.signOut();
+   if(!portalInitialized)showHRPage('dashboard');
+  }
+ });
+});
 
 
 // Dashboard uses employee records only. Geographic dots are schematic, not official boundaries.
