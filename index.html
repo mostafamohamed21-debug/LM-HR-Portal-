@@ -5,7 +5,17 @@
 <style>
 html.lm-auth-pending #login-modal,html.lm-auth-pending #intro-screen,html.lm-auth-pending body>header,html.lm-auth-pending body>div.flex.flex-1.overflow-hidden{visibility:hidden!important}
 #lm-auth-loader{display:none;position:fixed;inset:0;background:#0b1425;z-index:2147483647;align-items:center;justify-content:center;gap:4px}
-html.lm-auth-pending #lm-auth-loader{display:flex}
+html.lm-auth-pending #lm-auth-loader{display:flex;flex-direction:column;gap:28px}
+#lm-auth-loader .lm-auth-brand{position:relative;display:grid;place-items:center;width:160px;height:166px}
+#lm-auth-loader .lm-auth-logo-stage{width:132px;height:132px;perspective:650px;filter:drop-shadow(0 0 15px #38bdf855)}
+#lm-auth-loader .lm-auth-logo-coin{position:relative;width:100%;height:100%;transform-style:preserve-3d;animation:lmAuthLogoSpin 5s linear infinite}
+#lm-auth-loader .lm-auth-logo-coin img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;backface-visibility:hidden;filter:drop-shadow(0 3px 3px #0009)}
+#lm-auth-loader .lm-auth-logo-coin img:first-child{transform:translateZ(3px)}
+#lm-auth-loader .lm-auth-logo-coin img:last-child{transform:rotateY(180deg) translateZ(3px)}
+#lm-auth-loader .lm-auth-logo-shadow{position:absolute;bottom:0;width:90px;height:12px;border-radius:50%;background:#38bdf84d;filter:blur(8px)}
+#lm-auth-loader .lm-auth-segments{display:flex;gap:4px;align-items:center;justify-content:center}
+@keyframes lmAuthLogoSpin{from{transform:rotateY(0deg) rotateX(5deg)}to{transform:rotateY(360deg) rotateX(5deg)}}
+@media(prefers-reduced-motion:reduce){#lm-auth-loader .lm-auth-logo-coin{animation:none}}
 #lm-auth-loader i{width:12px;height:5px;border-radius:2px;background:#38bdf8;animation:lmAuthPulse 1.2s infinite;animation-delay:calc(var(--i)*.1s)}
 @keyframes lmAuthPulse{0%,100%{opacity:.2}45%{opacity:1}}
 @media(prefers-reduced-motion:reduce){#lm-auth-loader i{animation:none;opacity:.8}}
@@ -885,7 +895,7 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
 }
 </style><style id="lm-first-paint-guard">body:not(.portal-signed-in) > div.flex.flex-1.overflow-hidden > main, body:not(.portal-signed-in) > header {visibility:hidden!important} body.lm-page-restoring > div.flex.flex-1.overflow-hidden > main {visibility:hidden!important}</style>
 </head>
-<body class="min-h-screen flex flex-col"><div id="lm-auth-loader" role="status" aria-label="Loading"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i><i style="--i:9"></i><i style="--i:10"></i><i style="--i:11"></i></div>
+<body class="min-h-screen flex flex-col"><div id="lm-auth-loader" role="status" aria-label="Loading"><div class="lm-auth-brand" aria-hidden="true"><div class="lm-auth-logo-stage"><div class="lm-auth-logo-coin"><img src="logo.png" alt=""><img src="logo.png" alt=""></div></div><div class="lm-auth-logo-shadow"></div></div><div class="lm-auth-segments" aria-hidden="true"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i><i style="--i:9"></i><i style="--i:10"></i><i style="--i:11"></i></div></div>
 
     <!-- ESS-style Intro -->
     <div id="intro-screen">
