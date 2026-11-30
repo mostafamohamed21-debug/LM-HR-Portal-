@@ -874,7 +874,8 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
  #hr-payroll-view input,#hr-payroll-view select,#hr-payroll-view button{font-size:16px;min-height:40px}
  #hr-payroll-view .flex.flex-wrap{gap:8px}
 }
-</style></head>
+</style><style id="lm-first-paint-guard">body:not(.portal-signed-in) > div.flex.flex-1.overflow-hidden > main, body:not(.portal-signed-in) > header {visibility:hidden!important} body.lm-page-restoring > div.flex.flex-1.overflow-hidden > main {visibility:hidden!important}</style>
+</head>
 <body class="min-h-screen flex flex-col">
 
     <!-- ESS-style Intro -->
@@ -1026,7 +1027,7 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
             <section id="hr-chat-view" class="hidden"></section>
 <section id="hr-recruitment-view" class="hidden"></section>
             <!-- جدول القائمة الرئيسية -->
-            <div id="employees-list-view">
+            <div id="employees-list-view" class="hidden" style="display:none">
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
                     <div class="glass-card p-5 rounded-2xl border-r-4 border-sky-500 shadow-xl">
                         <p class="text-xs text-slate-400 font-semibold" data-translate="total_emp">إجمالي العاملين</p>
@@ -1329,7 +1330,7 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
 
     <!-- ربط ملف الـ JS -->
     <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
-    <script src="app.js?v=20261125-reports-v1"></script>
+    <script src="app.js?v=20261130-first-paint-v2"></script>
     
 <div id="fahd-dialog" class="fahd-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="fahd-dialog-title"><div class="fahd-dialog-card"><h3 id="fahd-dialog-title"></h3><p id="fahd-dialog-message"></p><div id="fahd-dialog-inputs"></div><div class="fahd-dialog-actions"><button type="button" id="fahd-dialog-no">إلغاء</button><button type="button" id="fahd-dialog-yes">تأكيد</button></div></div></div></body>
 </html>
