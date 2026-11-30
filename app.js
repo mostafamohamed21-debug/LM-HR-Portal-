@@ -3434,6 +3434,33 @@ function lmUnifiedShiftOvertime(shift,pattern,date,first,last){
  const nightOt=round(night?overlap('05:00','06:00'):overlap('18:00','21:00'));
  return {dayOt,nightOt,restOt:0,ot:round(dayOt+nightOt)};
 }
+// Read-only extension preview. Never creates a raw punch or posts payroll.
+function lmAttExtensionPreview(rows,plans,exceptions){
+ const byCode=new Map(),out=new Map();
+ for(const r of rows){if(!['device','manual'].includes(r.origin)&&!(r.origin==='ess'&&r.status==='APPROVED'))continue;
+ const ms=Date.parse(lmAttDate(r)+'T'+lmAttTime(r));if(!Number.isFinite(ms))continue;
+ const code=String(r.code);if(!byCode.has(code))byCode.set(code,new Set());byCode.get(code).add(ms);}
+ for(const p of Object.values(plans)){
+ const e=p?.extension;if(!e||e.status!=='APPROVED_REGISTRATION'||p.kind!=='WORK'||p.cancelled||p.pattern!=='night'||!['B','C'].includes(p.shift))continue;
+ const code=String(p.code),date=p.date,next=lmV5ShiftAdd(date,1),baseKey=code+'|'+date,targetKey=code+'|'+next;
+ const start=Date.parse(date+'T21:00:00'),boundary=Date.parse(next+'T09:00:00'),end=Date.parse(e.endDate+'T'+e.endTime);
+ const target=plans[lmV5ShiftKey(code,next)];
+ if(!Number.isFinite(end)||end<=boundary||end>Date.parse(next+'T21:00:00')||exceptions[lmV5ShiftKey(code,date)]||exceptions[lmV5ShiftKey(code,next)]||target?.kind!=='WORK'||target?.pattern!=='night'||target?.cancelled||target?.extension)continue;
+ const all=[...(byCode.get(code)||[])].sort((a,b)=>a-b);
+ const punches=all.filter(t=>t>=start-3600000&&t<Date.parse(next+'T20:00:00'));
+ if(punches.length<2||punches.length>4||punches[0]>start+3600000||punches.at(-1)<=boundary||punches.at(-1)>end)continue;
+ const middle=punches.slice(1,-1);if(middle.some(t=>Math.abs(t-boundary)>30*60000))continue;
+ const baseEnd=middle[0]??boundary,extensionStart=middle[1]??baseEnd,finish=punches.at(-1);
+ if(baseEnd<=punches[0]||extensionStart>=finish)continue;
+ if(rows.some(r=>String(r.code)===code&&r.origin==='ess'&&r.status!=='APPROVED'&&[date,next].includes(lmAttDate(r))))continue;
+ const round=n=>Math.round(n*100)/100,dayEnd=Date.parse(next+'T18:00:00');
+ const dayOt=round(Math.max(0,Math.min(finish,dayEnd)-extensionStart)/3600000),nightOt=round(Math.max(0,finish-Math.max(extensionStart,dayEnd))/3600000);
+ const base=lmUnifiedShiftOvertime(p.shift,p.pattern,date,punches[0],baseEnd);
+ out.set(baseKey,{first:punches[0],last:baseEnd,...base,extension:e,base:true,shift:p.shift});
+ out.set(targetKey,{first:extensionStart,last:finish,dayOt,nightOt,restOt:0,ot:round(dayOt+nightOt),extension:e,base:false,shift:p.shift});
+ }
+ return out;
+}
 function lmAttWorkHourRows(rows){
  const groups=new Map(),results=[];
  for(const r of rows){
@@ -4898,12 +4925,14 @@ function lmLeaveCloseFullReport(){
   }
   const shiftRows=new Map(lmAttWorkHourRows(rows.concat(emptyDays)).map(r=>[r.code+'|'+r.date,r]));
   const th=[hrText('الكود','Code'),hrText('الموظف','Employee'),hrText('التاريخ','Date'),hrText('الوردية','Shift'),hrText('الحضور','In'),hrText('الانصراف','Out'),hrText('المدة الفعلية','Elapsed'),hrText('إضافي خام','Raw OT'),hrText('نهاري × 1.35','Day × 1.35'),hrText('ليلي × 1.70','Night × 1.70'),hrText('إضافي بالمعامل','Weighted OT'),hrText('الحالة','Status'),hrText('إجراء الوردية','Shift action'),hrText('سبب الإجراء','Action reason'),hrText('الموقع','Location')];
-  const orderedGroups=[...groups].sort((a,b)=>b[0].localeCompare(a[0]));
+  const extensionPreview=lmAttExtensionPreview(lmAttWorkspace.rows,lmAttWorkspace.shiftPlans||{},lmAttWorkspace.shiftExceptions||{});
+   const orderedGroups=[...groups].sort((a,b)=>b[0].localeCompare(a[0]));
   const pageSize=100,pageCount=Math.max(1,Math.ceil(orderedGroups.length/pageSize));
   const renderPage=page=>{
   page=Math.max(0,Math.min(pageCount-1,page));
   const tableRows=orderedGroups.slice(page*pageSize,(page+1)*pageSize).map(([key,items])=>{
    const sorted=items.filter(r=>r.origin!=='display-only').map(r=>({r,ms:Date.parse(lmAttDate(r)+'T'+lmAttTime(r))})).filter(x=>Number.isFinite(x.ms)).sort((a,b)=>a.ms-b.ms);
+   const preview=extensionPreview.get(key);
    const first=sorted[0],last=sorted[sorted.length-1],day=key.slice(key.indexOf('|')+1),shift=shiftRows.get(key),isEmptyDay=!sorted.length;
    const complete=sorted.length>=2&&last.ms>first.ms&&last.ms-first.ms<=(shift?.shift==='D'&&shift?.pattern==='security'?26:20)*3600000
      &&items.filter(r=>!['schedule','exception','display-only'].includes(r.origin)).every(r=>r.reportPairStatus==='PAIRED');
@@ -4925,6 +4954,7 @@ function lmLeaveCloseFullReport(){
    const map=items.map(x=>lmAttMapLink(x)).find(x=>x!=='—')||'—';
    const plan=(lmAttWorkspace.shiftPlans||{})[lmV5ShiftKey(items[0].code,day)];
    const values=[items[0].code,lmAttEmployeeName(items[0]),day,shift?.shift||plan?.shift||'—',first?lmAttTime(first.r):'—',complete?lmAttTime(last.r):'—',elapsed,shift?.ot==null?'—':shift.ot.toFixed(2),shift?.dayOt==null?'—':(Math.round(shift.dayOt*135)/100).toFixed(2),shift?.nightOt==null?'—':(Math.round(shift.nightOt*170)/100).toFixed(2),shift?.ot==null?'—':(Math.round(((shift.dayOt||0)*1.35+(shift.nightOt||0)*1.70+(shift.restOt||0)*2)*100)/100).toFixed(2),state,actionLabel,actionReason||'—'];
+   if(preview){const clock=ms=>new Date(ms).toTimeString().slice(0,8),mins=Math.floor((preview.last-preview.first)/60000);values[3]=preview.shift;values[4]=clock(preview.first);values[5]=clock(preview.last);values[6]=String(Math.floor(mins/60)).padStart(2,'0')+':'+String(mins%60).padStart(2,'0');values[7]=preview.ot.toFixed(2);values[8]=(preview.dayOt*1.35).toFixed(2);values[9]=(preview.nightOt*1.70).toFixed(2);values[10]=(preview.dayOt*1.35+preview.nightOt*1.70).toFixed(2);values[11]=preview.base?hrText('وردية أصلية — معاينة','Base shift — preview'):hrText('استمرار عمل — معاينة غير مرحلة','Extension — unposted preview');values[12]=preview.base?'—':hrText('بداية استمرار محسوبة — وردية ','Calculated extension start — shift ')+preview.extension.date;values[13]=preview.base?'—':preview.extension.reason;}
    return '<tr>'+values.map(v=>'<td>'+lmAttSafe(v)+'</td>').join('')+'<td>'+map+'</td></tr>';
   });
   const selectedCodes=[...new Set(orderedGroups.slice(page*pageSize,(page+1)*pageSize).map(([k])=>k.slice(0,k.indexOf('|'))))];
