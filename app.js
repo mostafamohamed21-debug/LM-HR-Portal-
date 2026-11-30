@@ -3883,6 +3883,7 @@ async function lmV5ShiftSaveExtension(remove=false){
  const updates={};updates['shift_plans/'+key+'/extension']=next;
  updates['shift_audit/'+db.ref('shift_audit').push().key]={key,code:r.code,date:r.date,previous:prev||{},next:next||{},actorUid:uid,actorCode:'778',at:now,reason,action:remove?'EXTENSION_REMOVE':'EXTENSION_REGISTER'};
  await lmShiftLeaveGuard(rows);await lmAuditAttachIP(updates);await db.ref().update(updates);lmAttReadCache=null;await lmV5ShiftLoad();
+ if(document.getElementById('lm-att-table')&&!lmAttWorkspace.loading)await lmAttLoad();
  msg.textContent=lmV5ShiftT('تم حفظ الإجراء؛ حساب ساعات الاستمرار لم يُفعّل بعد','Saved; extension hour calculation is not enabled yet');
  }catch(e){msg.textContent=e.message;}
 }
@@ -4911,8 +4912,10 @@ function lmLeaveCloseFullReport(){
    const exception=(lmAttWorkspace.shiftExceptions||{})[lmV5ShiftKey(items[0].code,day)];
    const exceptionKind=exception?.kind||items.find(r=>r.origin==='exception')?.exceptionKind||'';
    const exceptionReason=exception?.reason||items.find(r=>r.origin==='exception')?.exceptionReason||'';
-   const actionLabel=exceptionKind?lmAttExceptionLabel(exceptionKind):'—';
    const dayPlan=(lmAttWorkspace.shiftPlans||{})[lmV5ShiftKey(items[0].code,day)];
+   const extension=dayPlan?.extension;
+   const actionLabel=[exceptionKind?lmAttExceptionLabel(exceptionKind):'',extension?hrText('استمرار عمل حتى ','Shift extension until ')+extension.endDate+' '+extension.endTime:''].filter(Boolean).join(' / ')||'—';
+   const actionReason=[exceptionReason,extension?.reason].filter(Boolean).join(' / ');
    const weeklyRest=['A','B'].includes(String(dayPlan?.shift||'A'))&&[5,6].includes(new Date(day+'T12:00:00Z').getUTCDay());
    const state=
      exceptionKind==='CANCEL'?hrText('إلغاء عمل — مسجل','Work cancelled — recorded'):
@@ -4921,7 +4924,7 @@ function lmLeaveCloseFullReport(){
      isEmptyDay?(dayPlan?.kind==='REST'||weeklyRest?hrText('راحة','Rest'):dayPlan?.kind==='LEAVE'?hrText('إجازة','Leave'):dayPlan?.cancelled?hrText('إلغاء وردية','Cancelled shift'):hrText('لا توجد بصمات','No punches')):complete?hrText('زوج بصمات','Paired'):hrText('ناقص / مراجعة','Incomplete / review');
    const map=items.map(x=>lmAttMapLink(x)).find(x=>x!=='—')||'—';
    const plan=(lmAttWorkspace.shiftPlans||{})[lmV5ShiftKey(items[0].code,day)];
-   const values=[items[0].code,lmAttEmployeeName(items[0]),day,shift?.shift||plan?.shift||'—',first?lmAttTime(first.r):'—',complete?lmAttTime(last.r):'—',elapsed,shift?.ot==null?'—':shift.ot.toFixed(2),shift?.dayOt==null?'—':(Math.round(shift.dayOt*135)/100).toFixed(2),shift?.nightOt==null?'—':(Math.round(shift.nightOt*170)/100).toFixed(2),shift?.ot==null?'—':(Math.round(((shift.dayOt||0)*1.35+(shift.nightOt||0)*1.70+(shift.restOt||0)*2)*100)/100).toFixed(2),state,actionLabel,exceptionReason||'—'];
+   const values=[items[0].code,lmAttEmployeeName(items[0]),day,shift?.shift||plan?.shift||'—',first?lmAttTime(first.r):'—',complete?lmAttTime(last.r):'—',elapsed,shift?.ot==null?'—':shift.ot.toFixed(2),shift?.dayOt==null?'—':(Math.round(shift.dayOt*135)/100).toFixed(2),shift?.nightOt==null?'—':(Math.round(shift.nightOt*170)/100).toFixed(2),shift?.ot==null?'—':(Math.round(((shift.dayOt||0)*1.35+(shift.nightOt||0)*1.70+(shift.restOt||0)*2)*100)/100).toFixed(2),state,actionLabel,actionReason||'—'];
    return '<tr>'+values.map(v=>'<td>'+lmAttSafe(v)+'</td>').join('')+'<td>'+map+'</td></tr>';
   });
   const selectedCodes=[...new Set(orderedGroups.slice(page*pageSize,(page+1)*pageSize).map(([k])=>k.slice(0,k.indexOf('|'))))];
