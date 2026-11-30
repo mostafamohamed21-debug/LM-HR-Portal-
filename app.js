@@ -396,6 +396,7 @@ async function completeLogin(code, pass, remember, user, initialPage='dashboard'
     document.body.classList.add('portal-signed-in');
     document.body.classList.remove('lm-page-restoring');
     hideLogin();
+    document.documentElement.classList.remove('lm-auth-pending');
 }
 async function handleLogout() {
     lmAttReadCache=null;
@@ -907,12 +908,13 @@ document.addEventListener('DOMContentLoaded',()=>{
    try{
     document.getElementById('intro-screen')?.classList.add('fade-out');
     await completeLogin(PORTAL_ADMIN_CODE,null,localStorage.getItem('lacto_saved_code')===PORTAL_ADMIN_CODE,{code:PORTAL_ADMIN_CODE},page||'dashboard');
-   }catch(e){console.warn('Session restore failed',e);showHRPage('dashboard');}
+   }catch(e){console.warn('Session restore failed',e);portalInitialized=false;document.body.classList.remove('portal-signed-in','lm-page-restoring');sessionStorage.removeItem('lacto_active_code');sessionStorage.removeItem('lm_active_page');try{await portalAuth.signOut()}finally{document.documentElement.classList.remove('lm-auth-pending');revealLoginAfterIntro();}}
   }else{
    sessionStorage.removeItem('lm_active_page');
    sessionStorage.removeItem('lacto_active_code');
    if(user&&!portalInitialized)await portalAuth.signOut();
    if(!portalInitialized)showHRPage('dashboard');
+   document.documentElement.classList.remove('lm-auth-pending');
   }
  });
 });
