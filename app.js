@@ -5106,7 +5106,7 @@ function lmAttFifoPreview(code,from,to,groups){
    const original=ext.extension.date||date;
    const originalPlan=plans[lmV5ShiftKey(code,original)];
    const rest=['A','B'].includes(ext.shift)&&[5,6].includes(new Date(original+'T12:00:00Z').getUTCDay());
-   if(ext.shift==='D'||shift==='D'||rest||p?.kind==='LEAVE'||p?.cancelled||ex||(!ext.base&&original!==date&&p?.kind==='WORK')){records.push({id,date,shift,status:'PENDING_REVIEW'});continue;}
+   if(ext.shift==='D'||shift==='D'||rest||p?.kind==='LEAVE'||p?.cancelled||ex){records.push({id,date,shift,status:'PENDING_REVIEW'});continue;}
    records.push({id,date,shift:ext.shift,status:'APPROVED',hours,extraHours:ext.ot,dayOt:ext.dayOt,nightOt:ext.nightOt,restOt:ext.restOt||0,pattern:ext.base?originalPlan?.pattern:'long'});continue;
   }
   if(p?.extension?.status==='APPROVED_REGISTRATION'||plans[lmV5ShiftKey(code,lmV5ShiftAdd(date,-1))]?.extension?.endDate===date){records.push({id,date,shift,status:'PENDING_REVIEW'});continue;}
