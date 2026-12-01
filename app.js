@@ -4170,7 +4170,7 @@ async function lmPayAutoRefresh(){
 function lmPayAutoStart(){
  // A single set of listeners for the entire session, not one per page visit.
  if(!lmPayAuto.refs.length&&typeof db!=='undefined'&&db){
-  for(const path of ['hr_imports/attendance','shift_plans','manual_attendance_punches']){
+  for(const path of ['hr_imports/attendance','shift_plans','manual_attendance_punches','shift_exceptions','attendance_punch_exclusions','attendance_requests/2']){
    const ref=db.ref(path),callback=()=>lmPayAutoSchedule();
    ref.on('value',callback,()=>lmPayAutoSchedule());
    lmPayAuto.refs.push({ref,callback});
@@ -4190,9 +4190,10 @@ async function lmPayLinkAttendance(){
   // Match the Unified Daily Attendance report: identical source paths,
   // import normalization, duplicate filtering, pairing, and work-hour engine.
   // Do NOT calculate a second payroll-only punch interpretation.
-  const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions'];
+  const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests/2'];
   const snaps=await Promise.all(paths.map(path=>db.ref(path).once('value')));
-  const [imports,plans,manual,exclusions]=snaps.map(x=>x.val()||{}),rows=[],issues=[];
+  const [imports,plans,manual,exclusions,exceptions,ess]=snaps.map(x=>x.val()||{}),rows=[],issues=[];
+  Object.entries(ess).forEach(([id,r])=>{if(r&&typeof r==='object')rows.push({id,code:'2',date:r.clientDate,time:r.clientTime,punch:r.punchType,status:r.verificationStatus||'PENDING_REVIEW',origin:'ess'});});
   Object.entries(imports).forEach(([batchId,batch])=>Object.entries(batch?.records||{}).forEach(([i,r])=>{
    if(!r||typeof r!=='object')return;
    const source=String(r.source||'').toLowerCase();
@@ -4206,40 +4207,27 @@ async function lmPayLinkAttendance(){
   // Classification must use exactly the same rules as the attendance screen.
   // In particular, an A-shift 08:54 punch belongs to its calendar day,
   // not the preceding day merely because it is before 09:00.
-  const oldRows=lmAttWorkspace.rows,oldPlans=lmAttWorkspace.shiftPlans;
-  let daily,scoped;
+  const oldRows=lmAttWorkspace.rows,oldPlans=lmAttWorkspace.shiftPlans,oldExceptions=lmAttWorkspace.shiftExceptions;
+  const byCode={};let daily=[],scoped=[];
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   try{
    lmAttWorkspace.rows=deduped.filter(r=>validCodes.has(String(r.code)));
-   lmAttWorkspace.shiftPlans=plans;
+   lmAttWorkspace.shiftPlans=plans;lmAttWorkspace.shiftExceptions=exceptions;
    lmAttClassify();
    scoped=lmAttWorkspace.rows.filter(r=>{const w=windows.get(String(r.code));return w&&r.reportWorkday>=w.start&&r.reportWorkday<=w.last;});
    daily=lmAttWorkHourRows(scoped);
-   // The unified report only treats complete PAIRED days as financial evidence.
-   const paired=new Map();
-   for(const r of scoped){const key=String(r.code)+'|'+r.reportWorkday;const a=paired.get(key)||[];a.push(r);paired.set(key,a);}
-   daily=daily.map(d=>{
-    const items=paired.get(d.code+'|'+d.date)||[];
-    const valid=items.length>=2&&items.every(x=>x.reportPairStatus==='PAIRED');
-    return valid?d:{...d,dayOt:null,nightOt:null,ot:null,reason:d.reason||'UNPAIRED_ATTENDANCE'};
-   });
-  }finally{lmAttWorkspace.rows=oldRows;lmAttWorkspace.shiftPlans=oldPlans;}
-  const workdayOf=r=>r.reportWorkday||lmAttDate(r);
-  lmPayAttendanceLink.raw880=deduped.filter(r=>String(r.code)==='880').map(r=>({date:lmAttDate(r),time:lmAttTime(r),origin:r.origin,workday:workdayOf(r),inCycle:workdayOf(r)>=period.start&&workdayOf(r)<=period.lastAttendanceDate}));
-  lmPayAttendanceLink.raw109=deduped.filter(r=>String(r.code)==='109').map(r=>({date:lmAttDate(r),time:lmAttTime(r),origin:r.origin,workday:workdayOf(r),inCycle:workdayOf(r)>=period.start&&workdayOf(r)<=period.lastAttendanceDate}));
-  const byCode={};
-  lmPayAttendanceLink.daily=daily;
-  lmPayAttendanceLink.sourceCounts={imports:rows.filter(r=>r.origin==='device').length,manual:rows.filter(r=>r.origin==='manual').length,ess:0,scoped:scoped.length};
-  daily.forEach(d=>{
-   const o=byCode[d.code]||(byCode[d.code]={day:0,night:0,verifiedDays:0,review:[]});
-   if(d.reason||d.dayOt===null||d.nightOt===null){o.review.push(d.date+': '+(d.reason||'UNVERIFIED'));return;}
-   if(d.shift!=='A'){o.review.push(d.date+': SHIFT_'+d.shift+'_MONTHLY_POLICY_REQUIRED');return;}
-   o.day+=d.dayOt;o.night+=d.nightOt;o.verifiedDays++;
-  });
-  // Include employees with no punch records explicitly so zero is auditable.
-  for(const employee of eligible){
-   const code=String(getEmployeeCode(employee)||'');
-   if(code&&!byCode[code])byCode[code]={day:0,night:0,verifiedDays:0,review:['NO_PUNCHES_IN_CYCLE']};
-  }
+   const grouped=new Map();for(const row of lmAttWorkspace.rows){const code=String(row.code);if(!grouped.has(code))grouped.set(code,[]);grouped.get(code).push(row);}
+   for(const [code,w] of windows){
+    const last=w.last<today?w.last:today;
+    if(last<w.start){byCode[code]={day:0,night:0,rest:0,verifiedDays:0,review:['NO_ELAPSED_DAYS']};continue;}
+    lmAttWorkspace.rows=grouped.get(code)||[];
+    const x=lmAttFifoPreview(code,w.start,last),f=x.fifo;
+    byCode[code]={day:f.totals.day,night:f.totals.night,rest:f.totals.rest,weighted:f.weightedHours,verifiedDays:daily.filter(d=>d.code===code&&d.hours!=null&&d.ot!=null).length,review:x.flags.map(v=>v.id+': '+v.reason),debt:f.carriedDebitHours};
+    if(f.carriedDebitHours>0)byCode[code].review.push('OUTSTANDING_FIFO_DEBIT');
+   }
+  }finally{lmAttWorkspace.rows=oldRows;lmAttWorkspace.shiftPlans=oldPlans;lmAttWorkspace.shiftExceptions=oldExceptions;}
+  lmPayAttendanceLink.daily=daily;lmPayAttendanceLink.raw880=[];lmPayAttendanceLink.raw109=[];
+  lmPayAttendanceLink.sourceCounts={imports:rows.filter(r=>r.origin==='device').length,manual:rows.filter(r=>r.origin==='manual').length,ess:rows.filter(r=>r.origin==='ess').length,scoped:scoped.length};
   // Never silently zero every employee when the source is empty or cannot be verified.
   // Zero OT is permitted only for employees with at least one verified attendance day.
   const verifiedTotal=Object.values(byCode).reduce((n,v)=>n+(v.verifiedDays||0),0);
@@ -4260,7 +4248,7 @@ async function lmPayLinkAttendance(){
   lmOtRadarNotify();
   lmDashboardOtUpdate();
   const review=Object.values(byCode).reduce((n,x)=>n+x.review.length,0);
-  if(status)status.textContent=hrText('تم الربط الفعلي لمسودة الإضافي A فقط؛ أيام B/C/D والحالات غير المكتملة معلّقة للمراجعة، ولا تُحسب خصومات تلقائيًا.','Live A overtime linked to payroll draft; B/C/D and uncertain days held for review. No automatic deductions.')+' '+daily.length+' days / '+review+' review.';
+  if(status)status.textContent=hrText('معاينة ربط FIFO للورديات A/B/C؛ الأمن والحالات غير المكتملة للمراجعة، دون خصومات تلقائية.','FIFO draft for A/B/C; security and unresolved days held for review. No automatic deductions.')+' '+daily.length+' days / '+review+' review.';
  }catch(e){lmPayAttendanceLink.month=null;lmPayAttendanceLink.byCode={};lmPayRenderRows(true);lmPayRenderAttendancePreview();if(status)status.textContent=hrText('فشل تحميل المصدر؛ لم تُطبق أي مؤثرات: ','Source read failed; no effects applied: ')+(e.message||e);}
 }
 function lmPayRenderAttendancePreview(){
@@ -4273,7 +4261,7 @@ function lmPayRenderAttendancePreview(){
  const state=link.cycleComplete?hrText('الدورة مكتملة','Cycle complete'):hrText('الدورة مفتوحة — القيم مؤقتة','Cycle open — provisional values');
  const diagnostic=link.sourceCounts||{};
  const head=`<div class="flex flex-wrap gap-3 items-center mb-2"><strong>${label}</strong><span class="text-amber-300">${state}</span><span>${escapeHtml(link.period.start)} → ${escapeHtml(link.period.lastAttendanceDate)}</span><span>${link.dayCount} ${hrText('يوم حضور','attendance days')} / ${count} ${hrText('للمراجعة','to review')}</span></div>`;
- const rows=entries.map(([code,v])=>{const emp=allEmployees.find(e=>String(getEmployeeCode(e))===code);const name=emp?getEmployeeName(emp):'';const gross=emp?lmPayNum(lmPayEmployee(emp).gross):0;const rate=gross/30/8;const amount=lmPayRound(v.day*rate*1.35+v.night*rate*1.70);return `<tr><td>${escapeHtml(code)}</td><td>${escapeHtml(name)}</td><td>${lmPayMoney(v.day)}</td><td>${lmPayMoney(v.night)}</td><td>${!(v.verifiedDays>0)?hrText('لا توجد أيام مؤكدة','No verified days'):v.review.length?hrText('محسوب جزئيًا — توجد أيام للمراجعة','Partially calculated — review days'):hrText('مؤكد مبدئيًا','Preliminarily verified')}</td><td>${lmPayMoney(amount)}</td><td>${escapeHtml(v.review.join(' | ')||'—')}</td></tr>`;}).join('');
+ const rows=entries.map(([code,v])=>{const emp=allEmployees.find(e=>String(getEmployeeCode(e))===code);const name=emp?getEmployeeName(emp):'';const gross=emp?lmPayNum(lmPayEmployee(emp).gross):0;const rate=gross/30/8;const amount=lmPayRound(v.day*rate*1.35+v.night*rate*1.70+(v.rest||0)*rate*2);return `<tr><td>${escapeHtml(code)}</td><td>${escapeHtml(name)}</td><td>${lmPayMoney(v.day)}</td><td>${lmPayMoney(v.night)}</td><td>${!(v.verifiedDays>0)?hrText('لا توجد أيام مؤكدة','No verified days'):v.review.length?hrText('محسوب جزئيًا — توجد أيام للمراجعة','Partially calculated — review days'):hrText('مؤكد مبدئيًا','Preliminarily verified')}</td><td>${lmPayMoney(amount)}</td><td>${escapeHtml(v.review.join(' | ')||'—')}</td></tr>`;}).join('');
  const detail=(link.daily||[]).filter(d=>String(d.code)==='880').map(d=>`<tr><td>${escapeHtml(d.date)}</td><td>${escapeHtml(d.shift)}</td><td>${d.hours===null?'—':d.hours}</td><td>${d.dayOt===null?'—':d.dayOt}</td><td>${d.nightOt===null?'—':d.nightOt}</td><td>${escapeHtml(d.reason||'OK')}</td></tr>`).join('');
  const raw880=(link.raw880||[]).slice(0,120).map(r=>`<tr><td>${escapeHtml(r.date)}</td><td>${escapeHtml(r.time)}</td><td>${escapeHtml(r.origin)}</td><td>${escapeHtml(r.workday)}</td><td>${r.inCycle?'YES':'NO'}</td></tr>`).join('');
  const detailHtml=`<details class="mt-3" open><summary>${hrText('تشخيص الموظف 880 يومًا بيوم','Employee 880 daily diagnostics')}</summary><p class="text-xs">Source records: ${diagnostic.imports||0} device / ${diagnostic.manual||0} manual / ${diagnostic.ess||0} ESS; in cycle: ${diagnostic.scoped||0}</p><div class="overflow-x-auto"><table class="hr-feature-table w-full text-xs"><thead><tr><th>Date</th><th>Shift</th><th>Hours</th><th>Day OT</th><th>Night OT</th><th>Reason</th></tr></thead><tbody>${detail||'<tr><td colspan="6">No processed attendance days for 880</td></tr>'}</tbody></table></div><h4 class="font-bold mt-3">${hrText('البصمات الخام للموظف 880','Raw punches for employee 880')}</h4><div class="overflow-x-auto"><table class="hr-feature-table w-full text-xs"><thead><tr><th>Date</th><th>Time</th><th>Source</th><th>Workday</th><th>In cycle?</th></tr></thead><tbody>${raw880||'<tr><td colspan="5">No source records found for 880</td></tr>'}</tbody></table></div></details>`;
@@ -4300,7 +4288,7 @@ function lmDashboardOtKpiMarkup(){
    const linked=lmPayAttendanceLink.byCode[code];
    const day=linked&&linked.verifiedDays>0?Math.max(0,Number(linked.day)||0):0;
    const night=linked&&linked.verifiedDays>0?Math.max(0,Number(linked.night)||0):0;
-   const amount=lmPayRound((day*1.35+night*1.70)*gross/30/8);
+   const amount=lmPayRound((day*1.35+night*1.70+(linked?.rest||0)*2)*gross/30/8);
    grossSum+=gross;otSum+=amount;
    if(amount/gross>=0.60)alerts++;
   }
@@ -4321,7 +4309,7 @@ function lmDashboardOtSchedule(){
  if(typeof portalIsAdmin!=='function'||!portalIsAdmin()||typeof db==='undefined'||!db)return;
  if(!lmDashboardOtState.listening){
   lmDashboardOtState.listening=true;
-  for(const path of ['hr_imports/attendance','shift_plans','manual_attendance_punches']){
+  for(const path of ['hr_imports/attendance','shift_plans','manual_attendance_punches','shift_exceptions','attendance_punch_exclusions','attendance_requests/2']){
    db.ref(path).on('value',()=>{lmPayAttendanceLink.month=null;lmDashboardOtQueue();},()=>{});
   }
  }
@@ -4407,7 +4395,7 @@ function lmPayLinkedInput(e,input){
  const day=linked&&linked.verifiedDays>0?Math.max(0,Number(linked.day)||0):0;
  const night=linked&&linked.verifiedDays>0?Math.max(0,Number(linked.night)||0):0;
  const rate=lmPayNum(input.gross)/30/8;
- return {...input,overtime:lmPayRound(day*rate*1.35+night*rate*1.70)};
+ return {...input,overtime:lmPayRound(day*rate*1.35+night*rate*1.70+(linked?.rest||0)*rate*2)};
 }
 function lmPayMonthPickerMarkup(){
  const months=currentLang==='ar'?['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر']:['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
