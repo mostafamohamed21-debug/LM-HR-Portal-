@@ -3379,6 +3379,24 @@ async function lmAttLoad(){
 }function lmAttClassify(){
  const plans=lmAttWorkspace.shiftPlans||{},groups=new Map();
  const dayBefore=d=>{const dt=new Date(d+'T12:00:00Z');if(!Number.isFinite(dt.getTime()))return '';dt.setUTCDate(dt.getUTCDate()-1);return dt.toISOString().slice(0,10);};
+ const securityDays=new Map(),securityPairs=new Map();
+ const isSecurity=p=>String(p?.shift||'').toUpperCase()==='D'&&String(p?.pattern||'').toLowerCase()==='security'&&!p.cancelled&&p.kind!=='LEAVE';
+ for(const r of lmAttWorkspace.rows){
+  if(!['device','manual'].includes(r.origin)&&!(r.origin==='ess'&&r.status==='APPROVED'))continue;
+  const code=String(r.code||'').trim(),date=lmAttDate(r),p=plans[lmV5ShiftKey(code,date)];
+  if(!isSecurity(p)||(lmAttWorkspace.shiftExceptions||{})[lmV5ShiftKey(code,date)])continue;
+  const stamp=Date.parse(date+'T'+lmAttTime(r));if(!Number.isFinite(stamp))continue;
+  const key=code+'|'+date;if(!securityDays.has(key))securityDays.set(key,new Set());securityDays.get(key).add(stamp);
+ }
+ // Only unambiguous adjacent single-timestamp days; never consume a punch twice.
+ for(const [key,times] of securityDays){
+  const [code,date]=key.split('|'),prev=dayBefore(date),next=lmV5ShiftAdd(date,1),nextKey=code+'|'+next;
+  const following=securityDays.get(nextKey);
+  if(times.size!==1||following?.size!==1||securityDays.has(code+'|'+prev)||securityDays.has(code+'|'+lmV5ShiftAdd(next,1)))continue;
+  const first=[...times][0],last=[...following][0];
+  if(last<=first||last-first>26*3600000)continue;
+  securityPairs.set(key,date);securityPairs.set(nextKey,date);
+ }
  for(const r of lmAttWorkspace.rows){
   r.reportPunch='';r.reportWorkday=lmAttDate(r);r.reportPairStatus='';
   if(r.origin==='exception'){r.reportPairStatus='EXCEPTION';continue;}
@@ -3396,6 +3414,7 @@ async function lmAttLoad(){
   const securityWork=p=>p?.rotationAnchor?lmSecurityRotation(p.rotationAnchor,p.date).kind==='WORK':p?.kind==='WORK';
   if(securityPrevious&&securityWork(previousPlan)&&(!securityCurrent||!securityWork(currentPlan))&&Number(time.slice(0,2))<12)workday=previous;
   else if(!securityPrevious&&overnight&&Number(time.slice(0,2))<12)workday=previous;
+  if(securityPairs.has(code+'|'+date))workday=securityPairs.get(code+'|'+date);
   r.reportWorkday=workday;
   const key=code+'|'+workday;if(!groups.has(key))groups.set(key,[]);groups.get(key).push({r,stamp});
  }
@@ -4956,7 +4975,7 @@ function lmLeaveCloseFullReport(){
      exceptionKind==='CANCEL'?hrText('إلغاء عمل — مسجل','Work cancelled — recorded'):
      exceptionKind==='REST'?hrText('راحة استثنائية — مسجلة','Exceptional rest — recorded'):
      exceptionKind==='RECALL'||exceptionKind==='CANCEL_REST'?hrText('استدعاء — مراجعة البصمات','Recall — review punches'):
-     isEmptyDay?((dayPlan?.shift==='D'&&dayPlan?.pattern==='security'&&dayPlan?.rotationAnchor&&['WORK','REST'].includes(dayPlan.kind)?lmSecurityRotation(dayPlan.rotationAnchor,day).kind:dayPlan?.kind)==='REST'||weeklyRest?hrText('راحة','Rest'):dayPlan?.kind==='LEAVE'?hrText('إجازة','Leave'):dayPlan?.cancelled?hrText('إلغاء وردية','Cancelled shift'):hrText('لا توجد بصمات','No punches')):complete?(shift?.shift==='D'?hrText('وردية أمن مكتملة','Security shift paired'):hrText('زوج بصمات','Paired')):hrText('ناقص / مراجعة','Incomplete / review');
+     isEmptyDay?((dayPlan?.shift==='D'&&lmAttWorkspace.rows.some(r=>String(r.code)===String(items[0].code)&&lmAttDate(r)===day&&r.reportWorkday===lmV5ShiftAdd(day,-1)&&r.reportPunch==='OUT'))||(dayPlan?.shift==='D'&&dayPlan?.pattern==='security'&&dayPlan?.rotationAnchor&&['WORK','REST'].includes(dayPlan.kind)?lmSecurityRotation(dayPlan.rotationAnchor,day).kind:dayPlan?.kind)==='REST'||weeklyRest?hrText('راحة','Rest'):dayPlan?.kind==='LEAVE'?hrText('إجازة','Leave'):dayPlan?.cancelled?hrText('إلغاء وردية','Cancelled shift'):hrText('لا توجد بصمات','No punches')):complete?(shift?.shift==='D'?hrText('وردية أمن مكتملة','Security shift paired'):hrText('زوج بصمات','Paired')):hrText('ناقص / مراجعة','Incomplete / review');
    const map=items.map(x=>lmAttMapLink(x)).find(x=>x!=='—')||'—';
    const plan=(lmAttWorkspace.shiftPlans||{})[lmV5ShiftKey(items[0].code,day)];
    const values=[items[0].code,lmAttEmployeeName(items[0]),day,(shift?.shift||plan?.shift)==='D'?'Security':(shift?.shift||plan?.shift||'—'),first?lmAttTime(first.r):'—',complete?lmAttTime(last.r):'—',elapsed,shift?.ot==null?'—':shift.ot.toFixed(2),shift?.dayOt==null?'—':(Math.round(shift.dayOt*135)/100).toFixed(2),shift?.nightOt==null?'—':(Math.round(shift.nightOt*170)/100).toFixed(2),shift?.ot==null?'—':(Math.round(((shift.dayOt||0)*1.35+(shift.nightOt||0)*1.70+(shift.restOt||0)*2)*100)/100).toFixed(2),state,actionLabel,actionReason||'—'];
