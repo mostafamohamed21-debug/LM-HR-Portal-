@@ -5095,10 +5095,21 @@ function lmAttFifoPreview(code,from,to,groups){
  const records=[],plans=lmAttWorkspace.shiftPlans||{},exceptions=lmAttWorkspace.shiftExceptions||{};
  const source=lmAttWorkspace.rows.filter(x=>String(x.code)===code);
  const daily=new Map(lmAttWorkHourRows(source).map(x=>[x.date,x]));
+ const extensions=lmAttExtensionPreview(source,plans,exceptions);
  for(let date=from;date<=to;date=lmV5ShiftAdd(date,1)){
   const key=lmV5ShiftKey(code,date),p=plans[key],ex=exceptions[key],d=daily.get(date);
   const shift=String(p?.shift||d?.shift||'A').toUpperCase(),id=code+':'+date;
   const weekly=['A','B'].includes(shift)&&[5,6].includes(new Date(date+'T12:00:00Z').getUTCDay());
+  const ext=extensions.get(code+'|'+date);
+  if(ext){
+   const hours=Math.round((ext.workedMs??(ext.last-ext.first))/36000)/100;
+   const original=ext.extension.date||date;
+   const originalPlan=plans[lmV5ShiftKey(code,original)];
+   const rest=['A','B'].includes(ext.shift)&&[5,6].includes(new Date(original+'T12:00:00Z').getUTCDay());
+   if(ext.shift==='D'||shift==='D'||rest||p?.kind==='LEAVE'||p?.cancelled||ex||(!ext.base&&original!==date&&p?.kind==='WORK')){records.push({id,date,shift,status:'PENDING_REVIEW'});continue;}
+   records.push({id,date,shift:ext.shift,status:'APPROVED',hours,extraHours:ext.ot,dayOt:ext.dayOt,nightOt:ext.nightOt,restOt:ext.restOt||0,pattern:ext.base?originalPlan?.pattern:'long'});continue;
+  }
+  if(p?.extension?.status==='APPROVED_REGISTRATION'||plans[lmV5ShiftKey(code,lmV5ShiftAdd(date,-1))]?.extension?.endDate===date){records.push({id,date,shift,status:'PENDING_REVIEW'});continue;}
   if(shift==='D'){records.push({id,date,shift,status:'PENDING_REVIEW'});continue;}
   if(p?.kind==='LEAVE'){records.push({id,date,shift,status:'LEAVE'});continue;}
   if((ex?.kind==='CANCEL'||p?.cancelled)&&['B','C'].includes(shift)&&!weekly&&p?.kind!=='REST'){records.push({id,date,shift,status:'CANCEL_SHIFT'});continue;}
