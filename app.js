@@ -5139,42 +5139,38 @@ function lmFifoAuditImpact(plan,previous,next){
 
 /* Portal presentation only: ESS wheel time selector, retaining native input value. */
 function lmPortalTimePicker(input){
- if(input.dataset.lmWheelReady)return;
+ if(!input||input.dataset.lmWheelReady)return;
  input.dataset.lmWheelReady='1';
- const styleId='lm-portal-wheel-style';
- if(!document.getElementById(styleId)){
-  const style=document.createElement('style');style.id=styleId;
-  style.textContent=".lm-portal-wheel .time-picker-card {\r\n      background: linear-gradient(135deg, rgba(11, 19, 41, 0.9) 0%, rgba(30, 58, 138, 0.4) 100%);\r\n      border: 1px solid #24547c; border-radius: 1.25rem; padding: 0.75rem;\r\n      margin-top: 0.4rem; display: flex; align-items: center; justify-content: space-around;\r\n      box-shadow: inset 0 0 15px rgba(0, 0, 0, 0.5);\r\n    }\r\n    .lm-portal-wheel .wheel-container { display: flex; align-items: center; gap: 0.4rem; direction: ltr; perspective: 600px; }\r\n    .lm-portal-wheel .wheel-scroll-box {\r\n      height: 90px; width: 68px; overflow-y: scroll; scroll-snap-type: y mandatory;\r\n      scrollbar-width: none; border-radius: 0.8rem; background: rgba(15, 23, 42, 0.85);\r\n      border: 1px solid rgba(56, 189, 248, 0.35); text-align: center;\r\n      perspective: 400px; transform-style: preserve-3d; scroll-padding: 30px 0;\r\n    }\r\n    .lm-portal-wheel .wheel-scroll-box::-webkit-scrollbar { display: none; }\r\n    .lm-portal-wheel .wheel-item {\r\n      height: 30px; line-height: 30px; font-size: 0.95rem; font-weight: 700;\r\n      color: #94a3b8; scroll-snap-align: center; transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s, color 0.2s;\r\n      transform-origin: center center; opacity: 0.4; display: flex; align-items: center; justify-content: center;\r\n    }\r\n    .lm-portal-wheel .wheel-item.selected { \r\n      color: #38bdf8; font-size: 1.15rem; font-weight: 800; \r\n      text-shadow: 0 0 12px #38bdf8; opacity: 1; transform: scale(1.1) rotateX(0deg); \r\n    }\r\n\r\n    .lm-portal-wheel .ampm-badge {\r\n      background: rgba(56, 189, 248, 0.22); border: 1px solid rgba(56, 189, 248, 0.6);\r\n      color: #38bdf8; font-weight: 800; font-size: 0.75rem; padding: 0.4rem 0.65rem;\r\n      border-radius: 0.65rem; text-shadow: 0 0 8px rgba(56, 189, 248, 0.6); min-width: 48px; text-align: center;\r\n      cursor: pointer; user-select: none; transition: all 0.2s ease; box-shadow: 0 4px 10px rgba(0,0,0,0.3);\r\n    }\r\n    .lm-portal-wheel .ampm-badge:hover { background: rgba(56, 189, 248, 0.4); transform: scale(1.05); }\r\n    .lm-portal-wheel .ampm-badge:active { transform: scale(0.95); }"+
-  ' .lm-portal-wheel .wheel-scroll-box{box-sizing:content-box;padding:0;scroll-padding:0} .lm-portal-wheel .wheel-spacer{height:30px;flex:none} .lm-portal-wheel button{width:auto;margin:0} .lm-portal-wheel .wheel-item{width:100%;background:transparent;border:0;padding:0;box-shadow:none;cursor:pointer}';
-  document.head.append(style);
- }
- const root=document.createElement('div');root.className='lm-portal-wheel';
- const card=document.createElement('div');card.className='time-picker-card';
- const row=document.createElement('div');row.className='wheel-container';
- const lang=()=>currentLang==='ar';
- let hour=12,minute=0,pm=false;
- const badge=document.createElement('button');badge.type='button';badge.className='ampm-badge';
- const sync=()=>{badge.textContent=pm?(lang()?'مساءً':'PM'):(lang()?'صباحًا':'AM');};
- const commit=()=>{input.value=String(hour%12+(pm?12:0)).padStart(2,'0')+':'+String(minute).padStart(2,'0');input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));};
- const wheel=(values,label,set)=>{
-  const box=document.createElement('div');box.className='wheel-scroll-box';box.tabIndex=0;box.setAttribute('aria-label',label);
-  const spacer=()=>{const el=document.createElement('div');el.className='wheel-spacer';return el};
-  box.append(spacer());
-  const items=values.map((v,i)=>{const el=document.createElement('button');el.type='button';el.className='wheel-item';el.textContent=String(v).padStart(2,'0');el.onclick=()=>{box.scrollTop=i*30;choose(i,true)};box.append(el);return el});
-  box.append(spacer());
-  let active=-1;
-  function choose(i,write){i=Math.max(0,Math.min(values.length-1,i));items.forEach((el,j)=>el.classList.toggle('selected',i===j));if(active===i)return;active=i;set(values[i]);if(write)commit();}
-  box.addEventListener('scroll',()=>choose(Math.round(box.scrollTop/30),true));
-  box.addEventListener('keydown',e=>{if(!['ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const i=Math.max(0,Math.min(values.length-1,active+(e.key==='ArrowUp'?-1:1)));box.scrollTop=i*30;choose(i,true)});
-  return {box,select:v=>{const i=values.indexOf(v);if(i>=0){choose(i,false);box.scrollTop=i*30;}}};
+ const ar=currentLang==='ar',t=(a,b)=>ar?a:b;
+ const root=document.createElement('div');root.dir='ltr';root.className='lm-digital-time';
+ if(!document.getElementById('lm-digital-time-style')){
+ const style=document.createElement('style');style.id='lm-digital-time-style';style.textContent=`
+ .lm-digital-time{display:flex;align-items:center;justify-content:center;gap:8px;padding:8px;border:1px solid #24547c;border-radius:14px;background:linear-gradient(135deg,#0b1329,#142b49);width:fit-content;max-width:100%;margin-top:5px}
+ .lm-digital-time .lm-time-unit{display:grid;justify-items:center;gap:2px;min-width:46px}
+ .lm-digital-time button{margin:0;cursor:pointer;color:#38bdf8;background:#142c46;border:1px solid #24547c;border-radius:7px;padding:2px 9px;line-height:1.3;font-weight:700}
+ .lm-digital-time button:hover,.lm-digital-time button:focus-visible{background:#24547c;outline:1px solid #38bdf8}
+ .lm-digital-time input.lm-time-digit{width:46px;min-width:0;padding:4px 0;margin:0;text-align:center;font:700 24px monospace;color:#7dd3fc;background:#0b1329;border:1px solid #24547c;border-radius:8px;box-shadow:inset 0 1px 6px #0008}
+ .lm-digital-time .lm-time-colon{font:700 24px monospace;color:#38bdf8}
+ .lm-digital-time .lm-time-period{font-size:11px;white-space:nowrap;min-width:44px;padding:7px 5px}
+ .lm-digital-time .lm-time-caption{font-size:10px;color:#94a3b8}
+ `;document.head.append(style);}
+ const button=(label,aria,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('aria-label',aria);b.onclick=fn;return b};
+ let pm=false;
+ const unit=(max,min,label)=>{
+ const col=document.createElement('div');col.className='lm-time-unit';
+ const field=document.createElement('input');field.type='text';field.inputMode='numeric';field.maxLength=2;field.className='lm-time-digit';field.setAttribute('aria-label',label);
+ const step=n=>{let v=Number(field.value);if(!field.value||!Number.isInteger(v)||v<min||v>max)v=min;else v=min+((v-min+n+max-min+1)%(max-min+1));field.value=String(v).padStart(2,'0');commit()};
+ const up=button('▲',label+' +',()=>step(1)),down=button('▼',label+' −',()=>step(-1));
+ field.addEventListener('input',()=>{field.value=field.value.replace(/[^0-9]/g,'');commit()});
+ field.addEventListener('blur',()=>{if(field.value&&Number(field.value)>=min&&Number(field.value)<=max)field.value=field.value.padStart(2,'0')});
+ field.addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();step(e.key==='ArrowUp'?1:-1)}});
+ const cap=document.createElement('span');cap.className='lm-time-caption';cap.textContent=label;col.append(up,field,down,cap);return {col,field};
  };
- const h=wheel(Array.from({length:12},(_,i)=>i+1),lang()?'الساعة':'Hour',v=>hour=v);
- const m=wheel(Array.from({length:60},(_,i)=>i),lang()?'الدقيقة':'Minute',v=>minute=v);
- const colon=document.createElement('span');colon.textContent=':';colon.style.color='#38bdf8';
- badge.onclick=()=>{pm=!pm;sync();commit()};
- row.append(h.box,colon,m.box,badge);card.append(row);root.append(card);
- input.after(root);input.style.display='none';
- const initial=input.value;const parts=(initial||'00:00').split(':').map(Number);pm=parts[0]>=12;h.select(parts[0]%12||12);m.select(parts[1]||0);sync();
- // An empty input stays empty until a deliberate selection.
- if(!initial){input.value='';const activate=document.createElement('button');activate.type='button';activate.className='portal-action-btn px-3 py-2';activate.textContent=lang()?'تحديد الوقت':'Set time';activate.onclick=()=>{commit();activate.remove()};root.append(activate);}
+ const h=unit(12,1,t('ساعة','Hour')),m=unit(59,0,t('دقيقة','Minute'));
+ const period=button('',t('تبديل صباحاً ومساءً','Toggle AM/PM'),()=>{pm=!pm;paint();commit()});period.className='lm-time-period';
+ function paint(){period.textContent=pm?t('مساءً','PM'):t('صباحًا','AM');period.setAttribute('aria-pressed',String(pm))}
+ function commit(){const a=Number(h.field.value),b=Number(m.field.value);const valid=h.field.value!==''&&m.field.value!==''&&Number.isInteger(a)&&a>=1&&a<=12&&Number.isInteger(b)&&b>=0&&b<=59;input.value=valid?String(a%12+(pm?12:0)).padStart(2,'0')+':'+String(b).padStart(2,'0'):'';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));}
+ const colon=document.createElement('span');colon.className='lm-time-colon';colon.textContent=':';
+ if(input.value){const [a,b]=input.value.split(':').map(Number);h.field.value=String(a%12||12).padStart(2,'0');m.field.value=String(b).padStart(2,'0');pm=a>=12;}else{h.field.placeholder='--';m.field.placeholder='--';}
+ paint();root.append(h.col,colon,m.col,period);input.after(root);input.style.display='none';
 }
