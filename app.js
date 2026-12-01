@@ -3389,7 +3389,13 @@ async function lmAttLoad(){
   const previous=dayBefore(date),previousPlan=plans[lmV5ShiftKey(code,previous)];
   const previousShift=String(previousPlan?.shift||'').toUpperCase(),previousPattern=String(previousPlan?.pattern||'').toLowerCase();
   const overnight=previousPlan?.kind==='WORK'&&!previousPlan?.cancelled&&(previousPattern==='night'&&['B','C','D'].includes(previousShift)||previousShift==='D'&&previousPattern==='security');
-  if(overnight&&Number(time.slice(0,2))<12)workday=previous;
+  const currentPlan=plans[lmV5ShiftKey(code,date)];
+  const securityPrevious=previousShift==='D'&&previousPattern==='security'&&!previousPlan.cancelled;
+  const securityCurrent=String(currentPlan?.shift||'').toUpperCase()==='D'&&String(currentPlan?.pattern||'').toLowerCase()==='security';
+  // A saved rotation anchor determines the work slot, including legacy plan kinds.
+  const securityWork=p=>p?.rotationAnchor?lmSecurityRotation(p.rotationAnchor,p.date).kind==='WORK':p?.kind==='WORK';
+  if(securityPrevious&&securityWork(previousPlan)&&(!securityCurrent||!securityWork(currentPlan))&&Number(time.slice(0,2))<12)workday=previous;
+  else if(!securityPrevious&&overnight&&Number(time.slice(0,2))<12)workday=previous;
   r.reportWorkday=workday;
   const key=code+'|'+workday;if(!groups.has(key))groups.set(key,[]);groups.get(key).push({r,stamp});
  }
@@ -3480,7 +3486,7 @@ function lmAttWorkHourRows(rows){
  for(const [key,items] of groups){
   const [code,date]=key.split('|'),savedPlan=(lmAttWorkspace.shiftPlans||{})[lmV5ShiftKey(code,date)];
   const exception=(lmAttWorkspace.shiftExceptions||{})[lmV5ShiftKey(code,date)];
-  const plan=savedPlan||{code,date,shift:'A',pattern:'short',kind:'WORK',defaulted:true};
+  const plan=savedPlan?{...savedPlan,...(savedPlan.shift==='D'&&savedPlan.pattern==='security'&&savedPlan.rotationAnchor&&['WORK','REST'].includes(savedPlan.kind)?{kind:lmSecurityRotation(savedPlan.rotationAnchor,date).kind}:{})}:{code,date,shift:'A',pattern:'short',kind:'WORK',defaulted:true};
   const shift=String(plan.shift||'').toUpperCase(),pattern=String(plan.pattern||'').toLowerCase();
   const times=items.filter(r=>r.origin==='device'||r.origin==='manual'||r.status==='APPROVED').map(r=>({stamp:Date.parse(lmAttDate(r)+'T'+lmAttTime(r)),r})).filter(x=>Number.isFinite(x.stamp)).sort((a,b)=>a.stamp-b.stamp);
   const distinct=times.filter((x,i)=>!i||x.stamp!==times[i-1].stamp);
@@ -4950,10 +4956,10 @@ function lmLeaveCloseFullReport(){
      exceptionKind==='CANCEL'?hrText('إلغاء عمل — مسجل','Work cancelled — recorded'):
      exceptionKind==='REST'?hrText('راحة استثنائية — مسجلة','Exceptional rest — recorded'):
      exceptionKind==='RECALL'||exceptionKind==='CANCEL_REST'?hrText('استدعاء — مراجعة البصمات','Recall — review punches'):
-     isEmptyDay?(dayPlan?.kind==='REST'||weeklyRest?hrText('راحة','Rest'):dayPlan?.kind==='LEAVE'?hrText('إجازة','Leave'):dayPlan?.cancelled?hrText('إلغاء وردية','Cancelled shift'):hrText('لا توجد بصمات','No punches')):complete?hrText('زوج بصمات','Paired'):hrText('ناقص / مراجعة','Incomplete / review');
+     isEmptyDay?((dayPlan?.shift==='D'&&dayPlan?.pattern==='security'&&dayPlan?.rotationAnchor&&['WORK','REST'].includes(dayPlan.kind)?lmSecurityRotation(dayPlan.rotationAnchor,day).kind:dayPlan?.kind)==='REST'||weeklyRest?hrText('راحة','Rest'):dayPlan?.kind==='LEAVE'?hrText('إجازة','Leave'):dayPlan?.cancelled?hrText('إلغاء وردية','Cancelled shift'):hrText('لا توجد بصمات','No punches')):complete?(shift?.shift==='D'?hrText('وردية أمن مكتملة','Security shift paired'):hrText('زوج بصمات','Paired')):hrText('ناقص / مراجعة','Incomplete / review');
    const map=items.map(x=>lmAttMapLink(x)).find(x=>x!=='—')||'—';
    const plan=(lmAttWorkspace.shiftPlans||{})[lmV5ShiftKey(items[0].code,day)];
-   const values=[items[0].code,lmAttEmployeeName(items[0]),day,shift?.shift||plan?.shift||'—',first?lmAttTime(first.r):'—',complete?lmAttTime(last.r):'—',elapsed,shift?.ot==null?'—':shift.ot.toFixed(2),shift?.dayOt==null?'—':(Math.round(shift.dayOt*135)/100).toFixed(2),shift?.nightOt==null?'—':(Math.round(shift.nightOt*170)/100).toFixed(2),shift?.ot==null?'—':(Math.round(((shift.dayOt||0)*1.35+(shift.nightOt||0)*1.70+(shift.restOt||0)*2)*100)/100).toFixed(2),state,actionLabel,actionReason||'—'];
+   const values=[items[0].code,lmAttEmployeeName(items[0]),day,(shift?.shift||plan?.shift)==='D'?'Security':(shift?.shift||plan?.shift||'—'),first?lmAttTime(first.r):'—',complete?lmAttTime(last.r):'—',elapsed,shift?.ot==null?'—':shift.ot.toFixed(2),shift?.dayOt==null?'—':(Math.round(shift.dayOt*135)/100).toFixed(2),shift?.nightOt==null?'—':(Math.round(shift.nightOt*170)/100).toFixed(2),shift?.ot==null?'—':(Math.round(((shift.dayOt||0)*1.35+(shift.nightOt||0)*1.70+(shift.restOt||0)*2)*100)/100).toFixed(2),state,actionLabel,actionReason||'—'];
    if(!preview&&extension){values[11]=hrText('استمرار — يحتاج مراجعة شروط البصمات أو الجدول','Extension — punch or schedule review required');}
    if(preview){const clock=ms=>new Date(ms).toTimeString().slice(0,8),mins=Math.floor((preview.workedMs??(preview.last-preview.first))/60000);values[3]=preview.shift;values[4]=clock(preview.first);values[5]=clock(preview.last);values[6]=String(Math.floor(mins/60)).padStart(2,'0')+':'+String(mins%60).padStart(2,'0');values[7]=preview.ot.toFixed(2);values[8]=(preview.dayOt*1.35).toFixed(2);values[9]=(preview.nightOt*1.70).toFixed(2);values[10]=(preview.dayOt*1.35+preview.nightOt*1.70).toFixed(2);values[11]=preview.base?hrText('وردية أصلية — معاينة','Base shift — preview'):hrText('استمرار عمل — معاينة غير مرحلة','Extension — unposted preview');values[12]=preview.base?'—':hrText('بداية استمرار محسوبة — وردية ','Calculated extension start — shift ')+preview.extension.date;values[13]=preview.base?'—':preview.extension.reason;}
    return '<tr>'+values.map(v=>'<td>'+lmAttSafe(v)+'</td>').join('')+'<td>'+map+'</td></tr>';
