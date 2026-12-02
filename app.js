@@ -3332,6 +3332,26 @@ async function lmExcludePunchOpen(){
 }
 // Session-only normalized attendance cache; always revalidate Firebase before reuse.
 let lmAttReadCache=null;
+function lmAttRebuildCalendar(uniqueRows){
+ const exceptionRows=Object.entries(lmAttWorkspace.shiftExceptions||{}).filter(([key,e])=>e&&e.code&&e.date&&['CANCEL','CANCEL_REST','REST','RECALL'].includes(String(e.kind||''))).map(([key,e])=>({id:'exception:'+key,code:String(e.code),date:String(e.date),time:'',origin:'exception',status:'EXCEPTION',exceptionKind:String(e.kind),exceptionReason:String(e.reason||''),reportWorkday:String(e.date)}));
+
+ lmAttWorkspace.rows=uniqueRows.concat(exceptionRows);
+ lmAttClassify();
+ const observed=new Set(uniqueRows.filter(r=>['device','manual','ess'].includes(r.origin)).map(r=>String(r.code)+'|'+String(r.reportWorkday||lmAttDate(r))));
+ const exceptionKeys=new Set(exceptionRows.map(r=>String(r.code)+'|'+String(r.date)));
+ const scheduleRows=Object.entries(lmAttWorkspace.shiftPlans||{}).filter(([key,p])=>p&&p.code&&p.date)
+  .filter(([key,p])=>!observed.has(String(p.code)+'|'+String(p.date))&&!exceptionKeys.has(String(p.code)+'|'+String(p.date)))
+  .map(([key,p])=>({id:'schedule:'+key,code:String(p.code),date:String(p.date),time:'',origin:'schedule',status:'SCHEDULED',scheduleShift:String(p.shift||''),schedulePattern:String(p.pattern||''),scheduleKind:String(p.kind||'WORK'),reportWorkday:String(p.date)}));
+
+ lmAttWorkspace.rows=lmAttWorkspace.rows.concat(scheduleRows).sort((a,b)=>lmAttStamp(b)-lmAttStamp(a));
+}
+async function lmAttAfterShiftSave(){
+ lmAttReadCache=null;
+ if(!document.getElementById('lm-att-table'))return;
+ // Wait for an in-flight read before fetching the newly committed plans.
+ while(lmAttWorkspace.loading)await new Promise(resolve=>setTimeout(resolve,50));
+ await lmAttLoad();
+}
 async function lmAttLoad(){
  const el=document.getElementById('lm-att-table');if(!el||lmAttWorkspace.loading)return;
  if(!portalIsAdmin()){el.textContent=hrText('غير مصرح بعرض السجلات','Not authorized');return;}
@@ -3364,15 +3384,7 @@ async function lmAttLoad(){
  }catch(e){errors.push(e.message||'read failed')}
  const seenPunches=new Set();
  const uniqueRows=rows.filter(r=>{if(lmPunchExcluded(r,lmAttWorkspace.exclusions||{}))return false;if(r.origin!=='device')return true;const key=String(r.code)+'|'+String(r.timestamp||r.date+' '+r.time);if(seenPunches.has(key))return false;seenPunches.add(key);return true;});
- const exceptionRows=Object.entries(lmAttWorkspace.shiftExceptions||{}).filter(([key,e])=>e&&e.code&&e.date&&['CANCEL','CANCEL_REST','REST','RECALL'].includes(String(e.kind||''))).map(([key,e])=>({id:'exception:'+key,code:String(e.code),date:String(e.date),time:'',origin:'exception',status:'EXCEPTION',exceptionKind:String(e.kind),exceptionReason:String(e.reason||''),reportWorkday:String(e.date)}));
- // Add a read-only row for every saved shift day with no attendance event.
- // This makes missing punches visible without inventing a punch or changing Firebase.
- const observed=new Set(uniqueRows.filter(r=>['device','manual','ess'].includes(r.origin)).map(r=>String(r.code)+'|'+String(r.reportWorkday||lmAttDate(r))));
- const exceptionKeys=new Set(exceptionRows.map(r=>String(r.code)+'|'+String(r.date)));
- const scheduleRows=Object.entries(lmAttWorkspace.shiftPlans||{}).filter(([key,p])=>p&&p.code&&p.date)
-  .filter(([key,p])=>!observed.has(String(p.code)+'|'+String(p.date))&&!exceptionKeys.has(String(p.code)+'|'+String(p.date)))
-  .map(([key,p])=>({id:'schedule:'+key,code:String(p.code),date:String(p.date),time:'',origin:'schedule',status:'SCHEDULED',scheduleShift:String(p.shift||''),schedulePattern:String(p.pattern||''),scheduleKind:String(p.kind||'WORK'),reportWorkday:String(p.date)}));
- lmAttWorkspace.rows=uniqueRows.concat(exceptionRows,scheduleRows).sort((a,b)=>lmAttStamp(b)-lmAttStamp(a));lmAttWorkspace.loading=false;lmAttClassify();
+ lmAttRebuildCalendar(uniqueRows);lmAttWorkspace.loading=false;
  if(!errors.length&&cacheSignature!==null&&cacheUid===portalAuth.currentUser?.uid){lmAttReadCache={uid:cacheUid,signature:cacheSignature,rows:lmAttWorkspace.rows.map(r=>({...r})),plans:JSON.stringify(lmAttWorkspace.shiftPlans||{}),exceptions:JSON.stringify(lmAttWorkspace.shiftExceptions||{}),exclusions:JSON.stringify(lmAttWorkspace.exclusions||{})};}
  const warn=document.getElementById('lm-att-count');if(warn&&errors.length)warn.textContent=hrText('تعذر قراءة بعض المصادر: ','Some sources unavailable: ')+errors.join(', ');
  lmAttFilter();
@@ -3880,6 +3892,7 @@ async function lmV5ShiftCSaveRotation(){
   // Firebase multi-path update is atomic; audit is create-only in server rules.
   msg.textContent=lmV5ShiftT('جاري حفظ الجدول وسجل التدقيق...','Saving schedule and audit...');
   await lmAuditAttachIP(updates);await db.ref().update(updates);
+  await lmAttAfterShiftSave();
   msg.textContent=lmV5ShiftT('تم حفظ دورة C بنجاح؛ دون أي ترحيل مالي','Shift C rotation saved; no financial posting');
   await lmV5ShiftLoad();
  }catch(e){msg.textContent=lmV5ShiftT('تعذر الحفظ: ','Save failed: ')+e.message;}
@@ -3918,7 +3931,7 @@ async function lmV5ShiftSavePlan(){
  if(!await lmDialog(lmV5ShiftT('حفظ جدول جديد لعدد ','Save schedule for ')+rows.length+lmV5ShiftT(' يوم؟ سيتم استبدال ',' days? Replace ')+existingCount+lmV5ShiftT(' يوم محفوظ ومسح ',' existing plans and clear ')+exceptionCount+lmV5ShiftT(' إجراء خاص في الفترة المحددة فقط. كل التغييرات تُسجّل.',' exceptions in selected dates only. All changes are audited.'),true))return;
  const updates={},uid=portalAuth.currentUser.uid,now=firebase.database.ServerValue.TIMESTAMP;
  for(const r of rows){const key=lmV5ShiftKey(r.code,r.date),plan={code:r.code,date:r.date,shift,pattern,kind:shift==='D'?lmSecurityRotation(securityAnchor,r.date).kind:'WORK',...(shift==='D'?{rotationAnchor:securityAnchor,source:'SECURITY_ROTATION'}:{}),cancelled:false,reason,department:r.dept,updatedBy:uid,updatedByCode:'778',updatedAt:now};updates['shift_plans/'+key]=plan;if(exceptions[key])updates['shift_exceptions/'+key]=null;updates['shift_audit/'+db.ref('shift_audit').push().key]={key,code:r.code,date:r.date,previous:latest[key]||{},previousException:exceptions[key]||{},next:plan,actorUid:uid,actorCode:'778',at:now,reason,action:latest[key]?'REPLACE_SCHEDULE':'ASSIGN_SCHEDULE'};}
- try{await lmShiftLeaveGuard(rows);await lmAuditAttachIP(updates);await db.ref().update(updates);await lmV5ShiftLoad();msg.textContent=lmV5ShiftT('تم حفظ الجدول','Schedule saved');}catch(e){msg.textContent=e.message;}
+ try{await lmShiftLeaveGuard(rows);await lmAuditAttachIP(updates);await db.ref().update(updates);await lmAttAfterShiftSave();await lmV5ShiftLoad();msg.textContent=lmV5ShiftT('تم حفظ الجدول','Schedule saved');}catch(e){msg.textContent=e.message;}
 }
 async function lmV5ShiftSaveExtension(remove=false){
  const msg=document.getElementById('lm-v5-message'),rows=lmV5ShiftSelected(),reason=document.getElementById('lm-v5-reason').value.trim();
@@ -3941,8 +3954,7 @@ async function lmV5ShiftSaveExtension(remove=false){
  const next=remove?null:{code:r.code,date:r.date,shift,pattern,normalEnd,endDate,endTime,reason,approvedBy:uid,approvedAt:now,status:'APPROVED_REGISTRATION'};
  const updates={};updates['shift_plans/'+key+'/extension']=next;
  updates['shift_audit/'+db.ref('shift_audit').push().key]={key,code:r.code,date:r.date,previous:prev||{},next:next||{},actorUid:uid,actorCode:'778',at:now,reason,action:remove?'EXTENSION_REMOVE':'EXTENSION_REGISTER'};
- await lmShiftLeaveGuard(rows);await lmAuditAttachIP(updates);await db.ref().update(updates);lmAttReadCache=null;await lmV5ShiftLoad();
- if(document.getElementById('lm-att-table')&&!lmAttWorkspace.loading)await lmAttLoad();
+ await lmShiftLeaveGuard(rows);await lmAuditAttachIP(updates);await db.ref().update(updates);await lmAttAfterShiftSave();await lmV5ShiftLoad();
  msg.textContent=lmV5ShiftT('تم حفظ الإجراء؛ حساب ساعات الاستمرار لم يُفعّل بعد','Saved; extension hour calculation is not enabled yet');
  }catch(e){msg.textContent=e.message;}
 }
@@ -3959,7 +3971,7 @@ async function lmV5ShiftSaveException(){
  if(kind==='REMOVE_CANCEL'&&rows.some(r=>existing[lmV5ShiftKey(r.code,r.date)]?.kind!=='CANCEL')){msg.textContent=lmV5ShiftT('حدد أيامًا ملغاة فقط','Select cancelled workdays only');return;}
  if(kind==='CLEAR'&&rows.some(r=>!existing[lmV5ShiftKey(r.code,r.date)])){msg.textContent=lmV5ShiftT('حدد أيامًا بها إجراء خاص مسجل فقط','Select days with an existing exception only');return;}
  for(const r of rows){const key=lmV5ShiftKey(r.code,r.date),prev=existing[key]||null,next=['CLEAR','REMOVE_CANCEL'].includes(kind)?null:{code:r.code,date:r.date,kind,reason,shift:plans[key].shift,baseKind:plans[key].kind,updatedBy:uid,updatedAt:now};updates['shift_exceptions/'+key]=next;updates['shift_audit/'+db.ref('shift_audit').push().key]={key,code:r.code,date:r.date,previous:prev||{},next:next||{},actorUid:uid,actorCode:'778',at:now,reason,action:'EXCEPTION_'+kind,fifoImpact:lmFifoAuditImpact(plans[key],prev,next)};}
- try{await lmShiftLeaveGuard(rows);await lmAuditAttachIP(updates);await db.ref().update(updates);lmAttReadCache=null;await lmV5ShiftLoad();if(kind==='REMOVE_CANCEL'){msg.textContent=lmV5ShiftT('تمت إزالة الإلغاء؛ افتح سجل الحضور لمراجعة البصمات والحسابات','Cancellation removed; open attendance to review punches and calculations');if(document.getElementById('lm-att-table')&&!lmAttWorkspace.loading){await lmAttLoad();const daily=lmAttWorkHourRows(lmAttWorkspace.rows||[]);const notes=rows.map(r=>{const d=daily.find(x=>String(x.code)===String(r.code)&&x.date===r.date);return r.code+' / '+r.date+': '+(d?.hours!=null?lmV5ShiftT('تمت إعادة تقييم الحضور','Attendance recalculated'):lmV5ShiftT('لا توجد بصمات مكتملة؛ راجع السجل','No complete punches; review attendance'));});msg.textContent+=' — '+notes.join(' | ');}}else msg.textContent=lmV5ShiftT('تم حفظ الإجراء دون تعديل الوردية','Exception saved; base schedule unchanged');}catch(e){msg.textContent=e.message;}
+ try{await lmShiftLeaveGuard(rows);await lmAuditAttachIP(updates);await db.ref().update(updates);await lmAttAfterShiftSave();await lmV5ShiftLoad();if(kind==='REMOVE_CANCEL'){msg.textContent=lmV5ShiftT('تمت إزالة الإلغاء؛ افتح سجل الحضور لمراجعة البصمات والحسابات','Cancellation removed; open attendance to review punches and calculations');if(document.getElementById('lm-att-table')&&!lmAttWorkspace.loading){await lmAttLoad();const daily=lmAttWorkHourRows(lmAttWorkspace.rows||[]);const notes=rows.map(r=>{const d=daily.find(x=>String(x.code)===String(r.code)&&x.date===r.date);return r.code+' / '+r.date+': '+(d?.hours!=null?lmV5ShiftT('تمت إعادة تقييم الحضور','Attendance recalculated'):lmV5ShiftT('لا توجد بصمات مكتملة؛ راجع السجل','No complete punches; review attendance'));});msg.textContent+=' — '+notes.join(' | ');}}else msg.textContent=lmV5ShiftT('تم حفظ الإجراء دون تعديل الوردية','Exception saved; base schedule unchanged');}catch(e){msg.textContent=e.message;}
 }
 function lmV5ShiftClose(){document.getElementById('lm-v5-shift-modal')?.remove();}
 // Read-only cycle preview in shift management. Never posts hours to payroll.
@@ -4015,7 +4027,7 @@ async function lmV5ShiftApply(){const msg=document.getElementById('lm-v5-message
  const ok=await lmDialog(lmV5ShiftT('تأكيد حفظ '+rows.length+' تعديل وردية مع تسجيل التدقيق؟','Save '+rows.length+' shift changes with audit trail?'),true);if(!ok)return;
  msg.textContent=lmV5ShiftT('جاري الحفظ...','Saving...');const updates={};const uid=portalAuth.currentUser.uid,now=firebase.database.ServerValue.TIMESTAMP;
  for(const r of rows){const key=lmV5ShiftKey(r.code,r.date),previous=lmV5ShiftState.plans[key]||null,plan={code:r.code,date:r.date,shift,pattern,kind:action,cancelled:action==='CANCEL',reason,department:r.dept,updatedBy:uid,updatedByCode:'778',updatedAt:now};updates['shift_plans/'+key]=plan;const auditKey=db.ref('shift_audit').push().key;updates['shift_audit/'+auditKey]={key,code:r.code,date:r.date,previous:previous||{},next:plan,actorUid:uid,actorCode:'778',at:now,reason};}
- try{await lmAuditAttachIP(updates);await db.ref().update(updates);msg.textContent=lmV5ShiftT('تم الحفظ مع سجل التدقيق','Saved with audit trail');await lmV5ShiftLoad()}catch(e){msg.textContent=lmV5ShiftT('فشل الحفظ: ','Save failed: ')+e.message;}}
+ try{await lmAuditAttachIP(updates);await db.ref().update(updates);await lmAttAfterShiftSave();msg.textContent=lmV5ShiftT('تم الحفظ مع سجل التدقيق','Saved with audit trail');await lmV5ShiftLoad()}catch(e){msg.textContent=lmV5ShiftT('فشل الحفظ: ','Save failed: ')+e.message;}}
 function lmV5ShiftExport(){const rows=lmV5ShiftState.rows||[];if(!rows.length)return;const cols=['code','name','department','date','shift','pattern','kind','reason'];const q=x=>'"'+String(x??'').replace(/"/g,'""')+'"';const csv='\ufeff'+[cols.join(','),...rows.map(r=>[r.code,r.name,r.dept,r.date,r.plan?.shift,r.plan?.pattern,r.plan?.kind,r.plan?.reason].map(q).join(','))].join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='shift_plans_v5.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
 /* V5.5.4: pure chronological overtime ledger. Cancellation debits carry forward
@@ -4975,7 +4987,7 @@ function lmLeaveCloseFullReport(){
      exceptionKind==='CANCEL'?hrText('إلغاء عمل — مسجل','Work cancelled — recorded'):
      exceptionKind==='REST'?hrText('راحة استثنائية — مسجلة','Exceptional rest — recorded'):
      exceptionKind==='RECALL'||exceptionKind==='CANCEL_REST'?hrText('استدعاء — مراجعة البصمات','Recall — review punches'):
-     isEmptyDay?((dayPlan?.shift==='D'&&lmAttWorkspace.rows.some(r=>String(r.code)===String(items[0].code)&&lmAttDate(r)===day&&r.reportWorkday===lmV5ShiftAdd(day,-1)&&r.reportPunch==='OUT'))||(dayPlan?.shift==='D'&&dayPlan?.pattern==='security'&&dayPlan?.rotationAnchor&&['WORK','REST'].includes(dayPlan.kind)?lmSecurityRotation(dayPlan.rotationAnchor,day).kind:dayPlan?.kind)==='REST'||weeklyRest?hrText('راحة','Rest'):dayPlan?.kind==='LEAVE'?hrText('إجازة','Leave'):dayPlan?.cancelled?hrText('إلغاء وردية','Cancelled shift'):hrText('لا توجد بصمات','No punches')):complete?(shift?.shift==='D'?hrText('وردية أمن مكتملة','Security shift paired'):hrText('زوج بصمات','Paired')):hrText('ناقص / مراجعة','Incomplete / review');
+     isEmptyDay?((dayPlan?.shift==='D'&&lmAttWorkspace.rows.some(r=>String(r.code)===String(items[0].code)&&lmAttDate(r)===day&&r.reportWorkday===lmV5ShiftAdd(day,-1)&&r.reportPunch==='OUT'))||(dayPlan?.shift==='D'&&dayPlan?.pattern==='security'&&dayPlan?.rotationAnchor&&['WORK','REST'].includes(dayPlan.kind)?lmSecurityRotation(dayPlan.rotationAnchor,day).kind:dayPlan?.kind)==='REST'||weeklyRest?hrText('راحة','Rest'):dayPlan?.kind==='LEAVE'?hrText('إجازة','Leave'):dayPlan?.cancelled?hrText('إلغاء وردية','Cancelled shift'):(day>today?hrText('وردية مجدولة','Scheduled shift'):day===today?hrText('بانتظار البصمات','Awaiting punches'):hrText('لا توجد بصمات','No punches'))):complete?(shift?.shift==='D'?hrText('وردية أمن مكتملة','Security shift paired'):hrText('زوج بصمات','Paired')):hrText('ناقص / مراجعة','Incomplete / review');
    const map=items.map(x=>lmAttMapLink(x)).find(x=>x!=='—')||'—';
    const plan=(lmAttWorkspace.shiftPlans||{})[lmV5ShiftKey(items[0].code,day)];
    const values=[items[0].code,lmAttEmployeeName(items[0]),day,(shift?.shift||plan?.shift)==='D'?'Security':(shift?.shift||plan?.shift||'—'),first?lmAttTime(first.r):'—',complete?lmAttTime(last.r):'—',elapsed,shift?.ot==null?'—':shift.ot.toFixed(2),shift?.dayOt==null?'—':(Math.round(shift.dayOt*135)/100).toFixed(2),shift?.nightOt==null?'—':(Math.round(shift.nightOt*170)/100).toFixed(2),shift?.ot==null?'—':(Math.round(((shift.dayOt||0)*1.35+(shift.nightOt||0)*1.70+(shift.restOt||0)*2)*100)/100).toFixed(2),state,actionLabel,actionReason||'—'];
