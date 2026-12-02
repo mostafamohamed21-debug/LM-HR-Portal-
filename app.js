@@ -3332,6 +3332,13 @@ async function lmExcludePunchOpen(){
 }
 // Session-only normalized attendance cache; always revalidate Firebase before reuse.
 let lmAttReadCache=null;
+let lmAttHolidayRanges=null;
+function lmHolidayRanges(records){
+ const valid=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T12:00:00Z'))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
+ return Object.values(records||{}).filter(d=>d?.type==='holiday'&&d.status==='REGISTERED'&&valid(d.from)&&valid(d.to)&&d.from<=d.to).map(d=>({from:d.from,to:d.to}));
+}
+function lmIsHoliday(date,ranges){return !!ranges?.some(d=>d.from<=date&&date<=d.to);}
+
 function lmAttRebuildCalendar(uniqueRows){
  const exceptionRows=Object.entries(lmAttWorkspace.shiftExceptions||{}).filter(([key,e])=>e&&e.code&&e.date&&['CANCEL','CANCEL_REST','REST','RECALL'].includes(String(e.kind||''))).map(([key,e])=>({id:'exception:'+key,code:String(e.code),date:String(e.date),time:'',origin:'exception',status:'EXCEPTION',exceptionKind:String(e.kind),exceptionReason:String(e.reason||''),reportWorkday:String(e.date)}));
 
@@ -3356,12 +3363,13 @@ async function lmAttLoad(){
  const el=document.getElementById('lm-att-table');if(!el||lmAttWorkspace.loading)return;
  if(!portalIsAdmin()){el.textContent=hrText('غير مصرح بعرض السجلات','Not authorized');return;}
  lmAttWorkspace.loading=true;el.textContent=hrText('جاري قراءة سجلات Firebase','Reading Firebase records');
- const rows=[],errors=[];lmAttWorkspace.exclusionsReady=false;
+ const rows=[],errors=[];lmAttWorkspace.exclusionsReady=false;lmAttHolidayRanges=null;
  const cacheUid=portalAuth.currentUser?.uid;let cacheSignature=null;
  const add=(r)=>{if(r&&typeof r==='object')rows.push(r)};
  try{
-  const jobs=[['attendance_requests/2','ess'],['approved_attendance/2','approved'],['hr_imports/attendance','imports'],['shift_plans','plans'],['shift_exceptions','exceptions'],['manual_attendance_punches','manual'],['attendance_punch_exclusions','exclusions']];
+  const jobs=[['attendance_requests/2','ess'],['approved_attendance/2','approved'],['hr_imports/attendance','imports'],['shift_plans','plans'],['shift_exceptions','exceptions'],['manual_attendance_punches','manual'],['attendance_punch_exclusions','exclusions'],['administrative_decisions','holidays']];
   const results=await Promise.allSettled(jobs.map(([path])=>db.ref(path).once('value')));
+  const holidayResult=results[jobs.length-1];if(holidayResult.status==='fulfilled')lmAttHolidayRanges=lmHolidayRanges(holidayResult.value.val());
   if(cacheUid&&results.every(res=>res.status==='fulfilled')){
    cacheSignature=JSON.stringify(results.map(res=>res.value.val()));
    if(lmAttReadCache?.uid===cacheUid&&lmAttReadCache.signature===cacheSignature){
@@ -3505,7 +3513,7 @@ function lmAttExtensionPreview(rows,plans,exceptions){
  }
  return out;
 }
-function lmAttWorkHourRows(rows){
+function lmAttWorkHourRows(rows,holidays=null){
  const groups=new Map(),results=[];
  for(const r of rows){
   const code=String(r.code||'').trim(),date=String(r.reportWorkday||lmAttDate(r)||'');
@@ -3524,9 +3532,11 @@ function lmAttWorkHourRows(rows){
   let hours=null,ot=null,dayOt=null,nightOt=null,restOt=null,reason='',status='REVIEW';
   const isRestRecall=!!(exception&&['RECALL','CANCEL_REST'].includes(String(exception.kind||'').toUpperCase()));
   const weeklyRest=['A','B'].includes(shift)&&[5,6].includes(weekday(date));
-  const isRestDay=weeklyRest||isRestRecall;
+  const holiday=['A','B','C'].includes(shift)&&lmIsHoliday(date,holidays);
+  const isRestDay=weeklyRest||isRestRecall||holiday;
   const maxHours=shift==='D'&&pattern==='security'?26:20;
-  if(exception&&exception.kind==='CANCEL'){reason='EXCEPTION_CANCEL';status='CANCELLED';}
+  if(holiday&&!distinct.length&&!items.some(r=>r.origin==='ess'&&r.status!=='APPROVED')){reason='OFFICIAL_HOLIDAY';status='HOLIDAY';}
+  else if(exception&&exception.kind==='CANCEL'){reason='EXCEPTION_CANCEL';status='CANCELLED';}
   else if(plan.cancelled){reason='CANCELLED_SHIFT';status='CANCELLED';}
   else if(items.some(r=>r.origin==='ess'&&r.status!=='APPROVED')){reason='PENDING_ESS_REVIEW';status='PENDING_REVIEW';}
   else if(isRestDay){
@@ -3534,7 +3544,7 @@ function lmAttWorkHourRows(rows){
    else{
     const first=distinct[0].stamp,last=distinct[distinct.length-1].stamp,ms=last-first;
     if(ms<=0||ms>maxHours*3600000){reason='AMBIGUOUS_DURATION';status='REVIEW';}
-    else{hours=round(ms/3600000);dayOt=0;nightOt=0;restOt=hours;ot=hours;reason=isRestRecall?'REST_RECALL_OVERTIME':'';status=isRestRecall?'REST_RECALL_OVERTIME':'WEEKLY_REST_OVERTIME';}
+    else{hours=round(ms/3600000);dayOt=0;nightOt=0;restOt=hours;ot=hours;reason=isRestRecall?'REST_RECALL_OVERTIME':'';status=holiday?'HOLIDAY_OVERTIME':isRestRecall?'REST_RECALL_OVERTIME':'WEEKLY_REST_OVERTIME';}
    }
   }else if(plan.kind==='REST'||plan.kind==='LEAVE'){reason='PROTECTED_'+plan.kind;status=plan.kind;}
   else if(plan.kind!=='WORK'){reason='NO_ACTIVE_SHIFT_PLAN';status='NO_ACTIVE_SHIFT_PLAN';}
@@ -4960,7 +4970,7 @@ function lmLeaveCloseFullReport(){
   if(Number.isFinite(start)&&Number.isFinite(end)&&start<=end){
    for(const code of codes)for(let ms=start;ms<=end;ms+=86400000){const date=new Date(ms).toISOString().slice(0,10),key=code+'|'+date;if(!groups.has(key)){const placeholder={id:'display-only:'+key,code,date,time:'',origin:'display-only',status:'NO_PUNCH',reportWorkday:date};groups.set(key,[placeholder]);emptyDays.push(placeholder);}}
   }
-  const shiftRows=new Map(lmAttWorkHourRows(rows.concat(emptyDays)).map(r=>[r.code+'|'+r.date,r]));
+  const shiftRows=new Map(lmAttWorkHourRows(rows.concat(emptyDays),lmAttHolidayRanges).map(r=>[r.code+'|'+r.date,r]));
   const th=[hrText('الكود','Code'),hrText('الموظف','Employee'),hrText('التاريخ','Date'),hrText('الوردية','Shift'),hrText('الحضور','In'),hrText('الانصراف','Out'),hrText('المدة الفعلية','Elapsed'),hrText('إضافي خام','Raw OT'),hrText('نهاري × 1.35','Day × 1.35'),hrText('ليلي × 1.70','Night × 1.70'),hrText('إضافي بالمعامل','Weighted OT'),hrText('الحالة','Status'),hrText('إجراء الوردية','Shift action'),hrText('سبب الإجراء','Action reason'),hrText('الموقع','Location')];
   const extensionPreview=lmAttExtensionPreview(lmAttWorkspace.rows,lmAttWorkspace.shiftPlans||{},lmAttWorkspace.shiftExceptions||{});
    const orderedGroups=[...groups].sort((a,b)=>b[0].localeCompare(a[0]));
@@ -4984,6 +4994,8 @@ function lmLeaveCloseFullReport(){
    const actionReason=[exceptionReason,extension?.reason].filter(Boolean).join(' / ');
    const weeklyRest=['A','B'].includes(String(dayPlan?.shift||'A'))&&[5,6].includes(new Date(day+'T12:00:00Z').getUTCDay());
    const state=
+     shift?.status==='HOLIDAY'||(isEmptyDay&&shift?.shift!=='D'&&lmIsHoliday(day,lmAttHolidayRanges))?hrText('إجازة رسمية','Official holiday'):
+     shift?.status==='HOLIDAY_OVERTIME'?hrText('عمل بإجازة رسمية ×2','Official holiday work ×2'):
      exceptionKind==='CANCEL'?hrText('إلغاء عمل — مسجل','Work cancelled — recorded'):
      exceptionKind==='REST'?hrText('راحة استثنائية — مسجلة','Exceptional rest — recorded'):
      exceptionKind==='RECALL'||exceptionKind==='CANCEL_REST'?hrText('استدعاء — مراجعة البصمات','Recall — review punches'):
@@ -4997,8 +5009,9 @@ function lmLeaveCloseFullReport(){
   });
   const selectedCodes=[...new Set(orderedGroups.slice(page*pageSize,(page+1)*pageSize).map(([k])=>k.slice(0,k.indexOf('|'))))];
   const cCodes=new Set(Object.entries(lmAttWorkspace.shiftPlans||{}).filter(([key,p])=>String(p?.shift||'').toUpperCase()==='C').map(([key,p])=>String(p.code||key.slice(0,key.lastIndexOf('_')))));
+  const holidayWarning=lmAttHolidayRanges===null?'<p class="text-amber-200">'+hrText('تعذر قراءة القرارات الإدارية؛ الحسابات غير مكتملة','Holiday decisions unavailable; calculations incomplete')+'</p>':'';
   const cCycleSummaries=query&&selectedCodes.length===1&&from<=to&&from<=today?lmAttSettlementCards(selectedCodes[0],from,to<today?to:today,groups):'';
-  summary.innerHTML='<div class="flex flex-wrap justify-between items-center gap-2 mb-3"><h3 class="font-bold text-sky-300">'+hrText('السجل اليومي الموحد','Unified daily attendance')+'</h3></div>'+cCycleSummaries+
+  summary.innerHTML='<div class="flex flex-wrap justify-between items-center gap-2 mb-3"><h3 class="font-bold text-sky-300">'+hrText('السجل اليومي الموحد','Unified daily attendance')+'</h3></div>'+holidayWarning+(lmAttHolidayRanges===null?'':cCycleSummaries)+
    '<div class="overflow-x-auto"><table class="hr-feature-table w-full"><thead><tr>'+th.map(x=>'<th>'+lmAttSafe(x)+'</th>').join('')+'</tr></thead><tbody>'+tableRows.join('')+'</tbody></table></div>'+
    '<div class="flex flex-wrap items-center gap-3 mt-3"><button type="button" id="lm-att-prev-page" class="portal-ghost-btn">'+hrText('السابق','Previous')+'</button><span>'+hrText('صفحة','Page')+' '+(page+1)+' / '+pageCount+' — '+orderedGroups.length+' '+hrText('يوم موظف','employee-days')+'</span><button type="button" id="lm-att-next-page" class="portal-ghost-btn">'+hrText('التالي','Next')+'</button></div>';
   const prev=summary.querySelector('#lm-att-prev-page'),next=summary.querySelector('#lm-att-next-page');prev.disabled=page===0;next.disabled=page+1>=pageCount;prev.onclick=()=>renderPage(page-1);next.onclick=()=>renderPage(page+1);
@@ -5117,10 +5130,10 @@ async function lmDecisionLoad(){
 })();
 
 // Read-only FIFO preview for the loaded attendance range; never posts payroll.
-function lmAttFifoPreview(code,from,to,groups){
+function lmAttFifoPreview(code,from,to,groups,holidays=null){
  const records=[],plans=lmAttWorkspace.shiftPlans||{},exceptions=lmAttWorkspace.shiftExceptions||{};
  const source=lmAttWorkspace.rows.filter(x=>String(x.code)===code);
- const daily=new Map(lmAttWorkHourRows(source).map(x=>[x.date,x]));
+ const daily=new Map(lmAttWorkHourRows(source,holidays).map(x=>[x.date,x]));
  const extensions=lmAttExtensionPreview(source,plans,exceptions);
  for(let date=from;date<=to;date=lmV5ShiftAdd(date,1)){
   const key=lmV5ShiftKey(code,date),p=plans[key],ex=exceptions[key],d=daily.get(date);
@@ -5128,6 +5141,7 @@ function lmAttFifoPreview(code,from,to,groups){
   const weekly=['A','B'].includes(shift)&&[5,6].includes(new Date(date+'T12:00:00Z').getUTCDay());
   const ext=extensions.get(code+'|'+date);
   if(ext){
+   if(lmIsHoliday(date,holidays)||lmIsHoliday(ext.extension.date,holidays)){records.push({id,date,shift,status:'PENDING_REVIEW'});continue;}
    const hours=Math.round((ext.workedMs??(ext.last-ext.first))/36000)/100;
    const original=ext.extension.date||date;
    const originalPlan=plans[lmV5ShiftKey(code,original)];
@@ -5137,6 +5151,10 @@ function lmAttFifoPreview(code,from,to,groups){
   }
   if(p?.extension?.status==='APPROVED_REGISTRATION'||plans[lmV5ShiftKey(code,lmV5ShiftAdd(date,-1))]?.extension?.endDate===date){records.push({id,date,shift,status:'PENDING_REVIEW'});continue;}
   if(shift==='D'){records.push({id,date,shift,status:'PENDING_REVIEW'});continue;}
+  if(lmIsHoliday(date,holidays)){
+   if(d?.status==='HOLIDAY_OVERTIME'){records.push({id,date,shift,status:'APPROVED',hours:d.hours,extraHours:d.ot,dayOt:0,nightOt:0,restOt:d.restOt,pattern:d.pattern});}
+   else records.push({id,date,shift,status:!d||d.status==='HOLIDAY'?'REST':'PENDING_REVIEW'});continue;
+  }
   if(p?.kind==='LEAVE'){records.push({id,date,shift,status:'LEAVE'});continue;}
   if((ex?.kind==='CANCEL'||p?.cancelled)&&['B','C'].includes(shift)&&!weekly&&p?.kind!=='REST'){records.push({id,date,shift,status:'CANCEL_SHIFT'});continue;}
   if(d?.ot!=null&&d.hours!=null){records.push({id,date,shift,status:'APPROVED',hours:d.hours,extraHours:d.ot,dayOt:d.dayOt,nightOt:d.nightOt,restOt:d.restOt,pattern:d.pattern,restRecall:!!d.restRecall});continue;}
@@ -5149,7 +5167,7 @@ function lmAttFifoPreview(code,from,to,groups){
 function lmSecuritySettlementPreview(days,gross){
  const x={days:0,reference:0,scheduled:0,completed:0,leave:0,cancelled:0,review:0,recall:0,actual:0};
  for(const d of days){
-  x.days++;if(![5,6].includes(new Date(d.date+'T12:00:00Z').getUTCDay()))x.reference+=8;
+  x.days++;if(![5,6].includes(new Date(d.date+'T12:00:00Z').getUTCDay())&&!d.holiday)x.reference+=8;
   if(d.recall){if(d.status==='REST_RECALL_OVERTIME'&&d.hours!=null)x.recall+=d.hours;else x.review++;continue;}
   if(d.kind==='REST'&&!d.cancelled)continue;
   x.scheduled++;
@@ -5166,13 +5184,13 @@ function lmSecuritySettlementPreview(days,gross){
 function lmAttSettlementCards(code,from,to,groups){
  const plans=lmAttWorkspace.shiftPlans||{},exceptions=lmAttWorkspace.shiftExceptions||{};
  const source=lmAttWorkspace.rows.filter(r=>String(r.code)===code);
- const daily=new Map(lmAttWorkHourRows(source).map(r=>[r.date,r]));
+ const daily=new Map(lmAttWorkHourRows(source,lmAttHolidayRanges).map(r=>[r.date,r]));
  const security=[];let ordinary=false;
  for(let date=from;date<=to;date=lmV5ShiftAdd(date,1)){
   const key=lmV5ShiftKey(code,date),p=plans[key],ex=exceptions[key],d=daily.get(date);
   if(p?.shift!=='D'||p?.pattern!=='security'){ordinary=true;continue;}
   const kind=p.kind==='LEAVE'?'LEAVE':p.rotationAnchor?lmSecurityRotation(p.rotationAnchor,date).kind:p.kind;
-  security.push({date,kind,cancelled:!!p.cancelled||ex?.kind==='CANCEL',recall:['RECALL','CANCEL_REST'].includes(ex?.kind),status:d?.status,hours:d?.hours});
+  security.push({date,kind,holiday:lmIsHoliday(date,lmAttHolidayRanges),cancelled:!!p.cancelled||ex?.kind==='CANCEL',recall:['RECALL','CANCEL_REST'].includes(ex?.kind),status:d?.status,hours:d?.hours});
  }
  let html=ordinary?lmAttFifoCard(code,from,to,groups):'';
  if(!security.length)return html;
@@ -5180,11 +5198,11 @@ function lmAttSettlementCards(code,from,to,groups){
  const gross=emp?lmPayNum(lmPayField(emp,['الراتب الشامل','المرتب الشامل','gross salary','gross_salary','total salary','الشامل','الاجر الشامل','الأجر الشامل','comprehensiveSalary','grossSalary'])):0;
  const x=lmSecuritySettlementPreview(security,gross),t=hrText;
  const fields=[[t('أيام فترة الأمن','Security period days'),x.days],[t('ورديات مجدولة','Scheduled shifts'),x.scheduled],[t('ورديات مكتملة','Completed shifts'),x.completed],[t('ساعات اعتبارية شاملة الإجازة','Credited hours including leave'),x.credited],[t('ساعات مرجعية','Reference hours'),x.reference],[t('ورديات إجازة','Leave shifts'),x.leave],[t('ورديات ملغاة','Cancelled shifts'),x.cancelled],[t('استدعاء الراحة خام','Recall raw hours'),x.recall],[t('فرق التسوية الخام','Raw settlement'),x.raw],[t('فرق بالمعامل ×2','Weighted settlement'),x.weighted],[t('قيمة تقديرية بالجنيه','Estimated EGP'),gross>0?x.amount:null],[t('ورديات للمراجعة','Shifts requiring review'),x.review]];
- return html+'<section class="rounded-lg border border-sky-500/30 p-3 mt-3"><strong class="text-sky-300">'+t('فرق تسوية وردية الأمن — معاينة','Security shift settlement — preview')+'</strong><p class="text-xs">'+lmAttSafe(from)+' → '+lmAttSafe(to)+'</p><div class="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3">'+fields.map(([label,v])=>'<div><small>'+label+'</small><div class="font-bold">'+(v==null?'—':Number(v).toFixed(2))+'</div></div>').join('')+'</div><p class="text-xs text-amber-200 mt-2">'+t('معاينة مؤقتة للفترة المعروضة؛ الإجازات الرسمية واعتماد معالجة العجز والغياب تحتاج مراجعة قبل الترحيل. لا خصم أو ترحيل مالي.','Provisional displayed-range preview; holidays and deficit/absence settlement require review before posting. No deductions or payroll posting.')+'</p></section>';
+ return html+'<section class="rounded-lg border border-sky-500/30 p-3 mt-3"><strong class="text-sky-300">'+t('فرق تسوية وردية الأمن — معاينة','Security shift settlement — preview')+'</strong><p class="text-xs">'+lmAttSafe(from)+' → '+lmAttSafe(to)+'</p><div class="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3">'+fields.map(([label,v])=>'<div><small>'+label+'</small><div class="font-bold">'+(v==null?'—':Number(v).toFixed(2))+'</div></div>').join('')+'</div><p class="text-xs text-amber-200 mt-2">'+t('معاينة مؤقتة للفترة المعروضة؛ الإجازات الرسمية محتسبة؛ اعتماد معالجة العجز والغياب يحتاج مراجعة قبل الترحيل. لا خصم أو ترحيل مالي.','Provisional displayed-range preview; holidays included; deficit/absence settlement requires review before posting. No deductions or payroll posting.')+'</p></section>';
 }
 function lmAttFifoCard(code,from,to,groups){
  try{
- const x=lmAttFifoPreview(code,from,to,groups),f=x.fifo;if(!f)return '';
+ const x=lmAttFifoPreview(code,from,to,groups,lmAttHolidayRanges),f=x.fifo;if(!f)return '';
  const n=v=>v==null?'—':Number(v).toFixed(2),t=hrText;
  const fields=[[t('إضافي خام مكتسب','Raw earned'),x.overtimeEarnedHours],[t('إلغاءات ×7','Cancellation debit'),x.cancelledShifts*7],[t('متبقي خام','Raw remaining'),f.payableHours],[t('نهاري متبقي','Day remaining'),f.totals.day],[t('ليلي متبقي','Night remaining'),f.totals.night],[t('راحات متبقية','Rest remaining'),f.totals.rest],[t('عجز الإلغاء','Outstanding debit'),f.carriedDebitHours],[t('صافي بالمعامل','Weighted net'),f.weightedHours]];
  return '<details class="rounded-lg border border-sky-500/30 p-3 mt-3"><summary class="cursor-pointer font-bold text-sky-300">'+t('تسوية الإضافي FIFO — معاينة','FIFO overtime settlement — preview')+' | '+lmAttSafe(code)+' | '+lmAttSafe(from)+' → '+lmAttSafe(to)+'</summary><div class="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3">'+fields.map(([label,v])=>'<div><small>'+label+'</small><div class="font-bold">'+n(v)+'</div></div>').join('')+'</div><p class="text-xs mt-2 text-amber-200">'+t('معاينة للفترة المعروضة فقط، دون رصيد افتتاحي أو ترحيل مالي.','Displayed range only; no opening balance or payroll posting.')+' '+t('سجلات تحتاج مراجعة: ','Records requiring review: ')+x.flags.length+'</p><div class="overflow-x-auto"><table class="hr-feature-table w-full"><thead><tr>'+[t('تاريخ الاكتساب','Earned date'),t('النوع','Type'),t('خام','Raw'),t('المخصوم','Used'),t('المتبقي','Remaining')].map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+f.lots.map(l=>'<tr><td>'+lmAttSafe(l.date)+'</td><td>'+({day:t('نهاري','Day'),night:t('ليلي','Night'),rest:t('راحة','Rest'),unknown:t('غير محدد','Unknown')}[l.kind])+'</td><td>'+n(l.hours)+'</td><td>'+n(l.hours-l.remaining)+'</td><td>'+n(l.remaining)+'</td></tr>').join('')+'</tbody></table></div></details>';
