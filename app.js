@@ -5021,6 +5021,22 @@ function lmLeaveCloseFullReport(){
 })();
 
 /* Administrative decisions — phase 1: Firebase draft workspace. */
+let lmDecisionReviewRows=[],lmDecisionReviewSource='';
+function lmDecisionReviewFingerprint(){return JSON.stringify(['type','title','recitals','body'].map(k=>document.getElementById('lm-dec-'+k)?.value||''));}
+function lmDecisionReviewDate(dates){
+ if(dates.length!==1)return '';
+ const raw=dates[0];let y,m,d;const months=['يناير','فبراير','مارس','ابريل','مايو','يونيو','يوليو','اغسطس','سبتمبر','اكتوبر','نوفمبر','ديسمبر'];
+ let a=raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+ if(a){[,y,m,d]=a;}else if(a=raw.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/)){[,d,m,y]=a;}else if(a=raw.match(/^(\d{1,2})\s+(\S+)\s+(\d{4})$/)){d=a[1];m=months.indexOf(a[2])+1;y=a[3];}else return '';
+ const iso=y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');const dt=new Date(iso+'T12:00:00Z');return Number.isFinite(dt.getTime())&&dt.toISOString().slice(0,10)===iso?iso:'';
+}
+function lmDecisionReviewDetail(p){
+ if(!['promotion','transfer'].includes(p.type))return '';
+ const m=p.source.match(/(?:إلى|الى)\s+(.+?)(?=\s+(?:اعتبار[ًااً]*|بدء[ًااً]*|و(?:زيادة|زياده|صرف|منح|نقل|ترقية))|[،؛.]|$)/);
+ return m?m[1].trim():'';
+}
+function lmDecisionInvalidateReview(){if(lmDecisionReviewSource&&lmDecisionReviewSource!==lmDecisionReviewFingerprint()){lmDecisionReviewRows=[];lmDecisionReviewSource='';const host=document.getElementById('lm-dec-analysis');if(host)host.textContent=hrText('تغير النص أو النوع؛ أعد التحليل.','Text or type changed; analyze again.');}}
+
 const lmDecisionDrafts=new Map();
 let lmDecisionEditing=null;
 function lmDecisionPage(){
@@ -5034,6 +5050,8 @@ function lmDecisionPage(){
  const data=lmDecisionDrafts.get(lmDecisionEditing)||defaults;
  for(const key of ['number','year','issued','type','title','original','from','to','recitals','body','authority'])document.getElementById('lm-dec-'+key).value=data[key]||'';
  document.getElementById('lm-dec-recall').checked=!!data.recall;
+ lmDecisionReviewRows=[];lmDecisionReviewSource='';
+ for(const k of ['type','title','recitals','body']){const el=document.getElementById('lm-dec-'+k);el.addEventListener('input',lmDecisionInvalidateReview);el.addEventListener('change',lmDecisionInvalidateReview);}
  document.getElementById('lm-dec-number').readOnly=true;document.getElementById('lm-dec-year').readOnly=true;lmDecisionToggleHoliday();lmDecisionList();lmDecisionLoad();
 }
 function lmDecisionCandidateEffects(body){
@@ -5077,11 +5095,25 @@ function lmDecisionAnalyzeUI(){
  if(get('effect').value==='holiday'&&a.dates.length===1){get('from').value=a.dates[0];get('to').value=a.dates[0];}
  get('analysis').textContent=(instruction?t('تعليمات دون تنفيذ. ','Instructions without execution. '):'')+t('الآثار المقترحة: ','Suggested effects: ')+(a.effects.map(x=>names[x]).join(' / ')||t('لم يتم التعرف على أثر','No recognized effect'))+' | '+t('التواريخ: ','Dates: ')+(a.dates.join(' / ')||'—')+' | '+t('الأكواد: ','Codes: ')+(a.codes.join(' / ')||'—')+' | '+t('القيم: ','Amounts: ')+(a.amounts.join(' / ')||'—')+' — '+t('راجع الأثر والتواريخ والنطاق قبل الاعتماد؛ الآثار الأخرى لا تنفذ آليًا.','Verify effect, dates and scope before approval; other effects are not executed automatically.');
  const candidates=instruction?[]:lmDecisionCandidateEffects(get('body').value);
+ lmDecisionReviewSource=lmDecisionReviewFingerprint();
+ lmDecisionReviewRows=[];
  for(const p of candidates){
-  const row=document.createElement('div');row.className='rounded border border-sky-500/30 p-2 mt-2';
-  row.textContent=(names[p.type]||p.type)+' — '+t('اقتراح للمراجعة فقط','Candidate for review only')+' | '+t('أكواد محتملة: ','Candidate codes: ')+(p.candidateCodes.join(' / ')||'—')+' | '+t('تواريخ محتملة: ','Candidate dates: ')+(p.candidateDates.join(' / ')||'—')+' | '+t('قيم محتملة: ','Candidate amounts: ')+(p.candidateAmounts.map(x=>x.text+' '+x.unit).join(' / ')||'—');
-  const source=document.createElement('div');source.className='text-xs opacity-80 mt-1';source.textContent=p.source;row.append(source);get('analysis').append(row);
+  const row=document.createElement('div');row.className='rounded border border-sky-500/30 p-3 mt-2';
+  const heading=document.createElement('strong');heading.textContent=names[p.type]||p.type;row.append(heading);
+  const source=document.createElement('div');source.className='text-xs opacity-80 mt-1';source.textContent=p.source;row.append(source);
+  const fields=document.createElement('div');fields.className='grid grid-cols-1 md:grid-cols-2 gap-2 mt-2';row.append(fields);
+  const add=(key,ar,en,value='',type='text')=>{const label=document.createElement('label');label.className='block text-sm';label.textContent=t(ar,en);const input=document.createElement('input');input.type=type;input.className='hr-feature-input block w-full mt-1';input.value=value;label.append(input);fields.append(label);input.addEventListener('input',()=>{status.value='pending';});return input;};
+  const status=document.createElement('select');status.className='hr-feature-input block w-full mt-2';
+  for(const [v,ar,en] of [['pending','بانتظار المراجعة','Pending review'],['accepted','قبول المقترح للمراجعة','Accept proposal for review'],['rejected','رفض المقترح','Reject proposal']]){const opt=document.createElement('option');opt.value=v;opt.textContent=t(ar,en);status.append(opt);}
+  const code=add('code','كود الموظف / النطاق','Employee code / scope',p.candidateCodes.length===1?p.candidateCodes[0]:'');
+  const date=add('date','تاريخ السريان (تحقق يدوي)','Effective date (verify manually)',lmDecisionReviewDate(p.candidateDates),'date');
+  const detail=add('detail','التغيير المقترح / التفاصيل','Proposed change / details',lmDecisionReviewDetail(p));
+  const amount=add('amount','القيمة أو النسبة المقترحة','Proposed amount or percentage',p.candidateAmounts.length===1?p.candidateAmounts[0].text+' '+p.candidateAmounts[0].unit:'');
+  const note=add('note','ملاحظات المسؤول','Reviewer notes');
+  row.append(status);get('analysis').append(row);
+  lmDecisionReviewRows.push({type:p.type,source:p.source,code,date,detail,amount,note,status});
  }
+ if(candidates.length){const hint=document.createElement('p');hint.className='text-sm mt-2';hint.textContent=t('هذه معاينة فقط. قبول المقترح لا ينفذ أي تعديل ولا يحفظه في قاعدة البيانات.','Preview only. Accepting a proposal neither executes nor persists changes.');get('analysis').append(hint);}
  lmDecisionToggleHoliday();
 }
 async function lmDecisionAudit(action,key,d,ip,code=''){
