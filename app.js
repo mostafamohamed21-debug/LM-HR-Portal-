@@ -5149,8 +5149,18 @@ function lmDecisionCollectReviews(rows,documentType,effect){
  return {id:'effect-'+(i+1),type:r.type,source:r.source,scope:code,effectiveDate:date,detail,amount,note:r.note.value.trim(),reviewStatus:status,executionStatus:status==='rejected'?'REJECTED':r.type==='holiday'&&effect==='holiday'?'ATTENDANCE_RULE_REGISTERED':'REVIEW_ONLY'};
  });
 }
+let lmDecisionSaving=false;
 async function lmDecisionSave(){
- if(!portalIsAdmin())return;
+ if(lmDecisionSaving)return;
+ lmDecisionSaving=true;
+ const button=document.querySelector('#hr-administrative-decisions-view button[onclick="lmDecisionSave()"]');
+ if(button)button.disabled=true;
+ try{await lmDecisionSaveInternal();}
+ catch(e){console.error('Decision registration',e);await lmDialog(hrText('تعذر تسجيل القرار: ','Decision registration failed: ')+(e.code||e.message||String(e)));}
+ finally{lmDecisionSaving=false;if(button&&!button.dataset.registered)button.disabled=false;}
+}
+async function lmDecisionSaveInternal(){
+ if(!portalIsAdmin())throw Error(hrText('جلسة المسؤول غير متاحة','Administrator session unavailable'));
  const t=hrText,out=document.getElementById('lm-dec-status'),d={};
  for(const key of ['number','year','issued','type','title','original','from','to','recitals','body','authority'])d[key]=document.getElementById('lm-dec-'+key).value.trim();
  d.documentType=d.type==='instruction'?'instruction':'decision';
@@ -5165,7 +5175,7 @@ async function lmDecisionSave(){
   if(effect==='holiday'&&d.reviewedEffects.some(r=>r.type==='holiday_change'))throw Error('HOLIDAY_CHANGE');
   if(effect==='none'&&d.reviewedEffects.some(r=>r.reviewStatus==='accepted'))throw Error('REVIEW_MODE');
   d.reviewVersion=2;
- }catch(e){const messages={REVIEW_PENDING:t('حلل النص وراجع جميع الآثار أولاً','Analyze text and review every effect first'),HOLIDAY_REJECTED:t('لا يمكن تنفيذ إجازة مرفوضة','Rejected holiday cannot be applied'),MIXED_HOLIDAY:t('القرار المركب يحتاج مراجعة منفصلة قبل تفعيل الإجازة','Mixed decision requires separate review before activating holiday'),REVIEW_FIELDS:t('استكمل بيانات الأثر المقبول','Complete accepted effect fields'),HOLIDAY_SCOPE:t('الإجازة الحالية عامة فقط؛ راجع النطاق','Current holiday rule is company-wide only'),HOLIDAY_CHANGE:t('ترحيل الإجازة غير مفعل؛ اختر المراجعة فقط','Holiday changes are not enabled; select review only'),REVIEW_MODE:t('اختر المراجعة فقط أو الإجازة المؤكدة للآثار المقبولة','Select review only or confirmed holiday for accepted effects')};out.textContent=messages[e.message]||e.message;return;}
+ }catch(e){const messages={REVIEW_PENDING:t('حلل النص وراجع جميع الآثار أولاً','Analyze text and review every effect first'),HOLIDAY_REJECTED:t('لا يمكن تنفيذ إجازة مرفوضة','Rejected holiday cannot be applied'),MIXED_HOLIDAY:t('القرار المركب يحتاج مراجعة منفصلة قبل تفعيل الإجازة','Mixed decision requires separate review before activating holiday'),REVIEW_FIELDS:t('استكمل بيانات الأثر المقبول','Complete accepted effect fields'),HOLIDAY_SCOPE:t('الإجازة الحالية عامة فقط؛ راجع النطاق','Current holiday rule is company-wide only'),HOLIDAY_CHANGE:t('ترحيل الإجازة غير مفعل؛ اختر المراجعة فقط','Holiday changes are not enabled; select review only'),REVIEW_MODE:t('اختر المراجعة فقط أو الإجازة المؤكدة للآثار المقبولة','Select review only or confirmed holiday for accepted effects')};out.textContent=messages[e.message]||e.message;await lmDialog(out.textContent);return;}
  d.type=d.executionEffect==='holiday'?'holiday':'general';
  if(d.documentType==='decision'&&analysis.effects.length&&effect==='none'&&!await lmDialog(t('تم اكتشاف أثر محتمل. هل تؤكد التسجيل دون تنفيذ؟','Possible effect detected. Confirm registration without execution?'),true))return;
  if(d.type==='holiday'&&!await lmDialog(t('تأكيد إجازة رسمية لجميع العاملين من ','Confirm company-wide official holiday from ')+d.from+' → '+d.to,true))return;
@@ -5207,7 +5217,7 @@ async function lmDecisionSave(){
  if(btn)btn.dataset.registered='1';
  out.textContent=t('تم تسجيل القرار؛ جاري إرسال الإشعار','Registered; sending notification');
  try{await lmDecisionAudit('DECISION_REGISTER',saved.key,saved.data,saved.data.workstationIP);await lmDecisionDeliver(saved.key,saved.data);out.textContent=t('تم التسجيل وإرسال الإشعار','Registered and notification sent');}catch(e){out.textContent=t('تم التسجيل؛ تعذر الإرسال. استخدم إعادة الإرسال من السجل: ','Registered; delivery failed. Retry from register: ')+(e.code||e.message);}
- }catch(e){out.textContent=t('تعذر التسجيل: ','Registration failed: ')+(e.code||e.message);}
+ }catch(e){out.textContent=t('تعذر التسجيل: ','Registration failed: ')+(e.code||e.message);console.error('Decision registration',e);await lmDialog(out.textContent);}
  finally{if(btn&&!btn.dataset.registered)btn.disabled=false;}
 }
 async function lmDecisionDeliver(key,d){
@@ -5232,6 +5242,7 @@ async function lmDecisionRemoveDraft(key){
  updates['decision_cleanup_audit/'+db.ref('decision_cleanup_audit').push().key]={decisionId:key,actorUid:portalAuth.currentUser.uid,createdAt:firebase.database.ServerValue.TIMESTAMP,action:'DELETE_TEST',number:d.number,year:d.year};
  updates['shift_audit/'+db.ref('shift_audit').push().key]={action:'DECISION_DELETE_TEST',key,code:'',date:d.issued||'',reason:d.number+'/'+d.year+' — '+d.title,actorUid:portalAuth.currentUser.uid,actorCode:'778',actorRole:'ADMIN',at:firebase.database.ServerValue.TIMESTAMP,workstationIP:await lmAuditWorkstation(),decisionId:key};
  await db.ref().update(updates);await lmDecisionLoad();
+ const saveButton=document.querySelector('#hr-administrative-decisions-view button[onclick="lmDecisionSave()"]');if(saveButton?.dataset.registered==='1'){lmDecisionEditing=null;lmDecisionPage();}
  lmAttReadCache=null;
  try{await lmAttAfterShiftSave();}catch(e){console.warn('Attendance refresh after decision deletion',e);}
  }catch(e){await lmDialog(hrText('تعذر حذف القرار التجريبي: ','Test deletion failed: ')+(e.code||e.message));}
