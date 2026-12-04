@@ -5245,6 +5245,7 @@ async function lmDecisionRemoveDraft(key){
  try{
  const d=(await db.ref('administrative_decisions/'+key).once('value')).val();
  if(!lmDecisionCanRemove(key,d))throw Error('NOT_TEST');
+ for(const e of Object.values(d.reviewedEffects||{})){if(!['promotion','transfer'].includes(e.type)||!/^\d+$/.test(e.scope))continue;const applied=(await db.ref(PORTAL_EMPLOYEE_COLLECTION+'/'+e.scope+'/hr_decision_executions/'+key+'_'+e.id).once('value')).val();if(applied)throw Error(hrText('لا يمكن حذف قرار منفذ؛ يلزم قرار تصحيحي','Executed decision cannot be deleted; corrective decision required'));}
  const notification='notifications/2/decision-'+key;
  const msg=(await db.ref(notification).once('value')).val();
  if(msg&&msg.decisionId!==key)throw Error('NOTIFICATION_MISMATCH');
@@ -5259,6 +5260,37 @@ async function lmDecisionRemoveDraft(key){
  }catch(e){await lmDialog(hrText('تعذر حذف القرار التجريبي: ','Test deletion failed: ')+(e.code||e.message));}
 }
 
+function lmDecisionPersonnelPlan(emp,type,ar,en){
+ if(!emp||!ar.trim()||!en.trim())throw Error('MISSING_FIELDS');
+ const aliases=type==='promotion'?[['الوظيفة'],['job title']]:type==='transfer'?[['الإدارة','department_ar'],['department','department_en']]:null;
+ if(!aliases)throw Error('UNSUPPORTED');
+ const norm=k=>k.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+ const keys=aliases.map(a=>Object.keys(emp).filter(k=>a.includes(norm(k))));
+ if(keys.some(k=>!k.length))throw Error('BILINGUAL_FIELDS_MISSING');
+ const before={},after={};keys.forEach((ks,i)=>ks.forEach(k=>{before[k]=emp[k];after[k]=i?en.trim():ar.trim();}));return {before,after};
+}
+async function lmDecisionApplyPersonnel(key,effectId,ar,en){
+ const t=hrText;
+ if(!portalIsAdmin())return;
+ try{
+ const d=(await db.ref('administrative_decisions/'+key).once('value')).val();
+ const e=Object.values(d?.reviewedEffects||{}).find(x=>x.id===effectId);
+ if(d?.status!=='REGISTERED'||d.documentType!=='decision'||e?.reviewStatus!=='accepted'||!['promotion','transfer'].includes(e.type)||!/^\d+$/.test(e.scope)||!e.effectiveDate||e.effectiveDate>essCairoDay(Date.now()))throw Error(t('الأثر غير مستحق التنفيذ أو غير معتمد','Effect not due or not approved'));
+ const ref=db.ref(PORTAL_EMPLOYEE_COLLECTION+'/'+e.scope),emp=(await ref.once('value')).val(),marker=key+'_'+effectId;
+ if(!emp||String(getEmployeeCode(emp))!==e.scope)throw Error(t('تعذر مطابقة الموظف','Employee mismatch'));
+ if(emp.hr_decision_executions?.[marker]){await lmDialog(t('تم تنفيذ الأثر سابقًا','Effect already executed'));return;}
+ const p=lmDecisionPersonnelPlan(emp,e.type,ar,en);
+ if(!await lmDialog(t('تأكيد التنفيذ للموظف ','Confirm execution for employee ')+e.scope+' | '+JSON.stringify(p.before)+' → '+JSON.stringify(p.after),true))return;
+ const uid=portalAuth.currentUser.uid,ip=await lmAuditWorkstation();
+ const result=await ref.transaction(current=>{
+ if(!current||current.hr_decision_executions?.[marker]||Object.keys(p.before).some(k=>current[k]!==p.before[k]))return;
+ return {...current,...p.after,hr_decision_executions:{...(current.hr_decision_executions||{}),[marker]:{decisionId:key,effectId,type:e.type,effectiveDate:e.effectiveDate,before:p.before,after:p.after,actorUid:uid,workstationIP:ip||'',at:firebase.database.ServerValue.TIMESTAMP}}};
+ },undefined,false);
+ if(!result.committed)throw Error(t('تغيرت البيانات أو سبق التنفيذ؛ أعد المراجعة','Data changed or already applied; review again'));
+ await loadEmployeesFromFirebase();await lmDecisionLoad();await lmDialog(t('تم تنفيذ الأثر وحفظ سجل التغيير في ملف الموظف','Effect applied and change recorded in employee record'));
+ }catch(err){await lmDialog(t('تعذر تنفيذ الأثر: ','Effect execution failed: ')+(err.code||err.message));}
+}
+
 function lmDecisionList(){
  const host=document.getElementById('lm-dec-list');if(!host)return;
  host.replaceChildren();
@@ -5266,8 +5298,15 @@ function lmDecisionList(){
   const row=document.createElement('div');row.className='flex flex-wrap items-center gap-3 border-b border-slate-600 py-3';
   const label=document.createElement('span');label.textContent=d.number+'/'+d.year+' — '+(d.documentType==='instruction'?hrText('تعليمات إدارية','Instructions'):hrText('قرار إداري','Decision'))+' — '+d.title+(d.type==='holiday'?' | '+d.from+' → '+d.to:'');
   if(d.reviewedEffects){const details=document.createElement('details');details.className='w-full text-sm';const summary=document.createElement('summary');summary.textContent=hrText('الآثار المسجلة للمراجعة','Recorded reviewed effects');details.append(summary);for(const r of Object.values(d.reviewedEffects)){const line=document.createElement('div');line.textContent=[r.type,r.scope,r.effectiveDate,r.detail,r.amount,r.reviewStatus==='rejected'?hrText('مرفوض','Rejected'):['ATTENDANCE_RULE_REGISTERED','ATTENDANCE_CORRECTION_REGISTERED'].includes(r.executionStatus)?hrText('قاعدة حضور مسجلة','Attendance rule registered'):hrText('مراجعة فقط — غير منفذ','Review only — not executed'),r.note].filter(Boolean).join(' | ');details.append(line);}label.append(details);}
+  for(const e of Object.values(d.reviewedEffects||{})){
+   if(d.status!=='REGISTERED'||e.reviewStatus!=='accepted'||!['promotion','transfer'].includes(e.type))continue;
+   const panel=document.createElement('div');panel.className='w-full border border-sky-500/30 rounded p-3';
+   const emp=allEmployees.find(x=>String(getEmployeeCode(x))===e.scope),done=emp?.hr_decision_executions?.[key+'_'+e.id];
+   const title=document.createElement('p');title.textContent=e.type+' | '+e.scope+' | '+e.effectiveDate+' | '+(done?hrText('تم التنفيذ','Executed'):hrText('تنفيذ يدوي بعد السريان','Manual execution after effective date'));panel.append(title);
+   if(!done){const ar=document.createElement('input'),en=document.createElement('input');for(const [el,ph] of [[ar,'القيمة العربية'],[en,'English value']]){el.className='hr-feature-input';el.placeholder=ph;panel.append(el);}ar.value=e.detail||'';const apply=document.createElement('button');apply.className='portal-action-btn';apply.textContent=hrText('معاينة وتنفيذ','Preview and apply');apply.disabled=!e.effectiveDate||e.effectiveDate>essCairoDay(Date.now());apply.onclick=()=>lmDecisionApplyPersonnel(key,e.id,ar.value,en.value);panel.append(apply);}row.append(panel);
+  }
   const btn=document.createElement('button');btn.className='portal-ghost-btn';btn.textContent=d.status==='DRAFT'?hrText('حذف المسودة','Delete draft'):hrText('إعادة إرسال / متابعة الإقرار','Retry delivery / check acknowledgement');btn.onclick=async()=>{if(d.status==='DRAFT')return lmDecisionRemoveDraft(key);try{await lmDecisionDeliver(key,d);const a=(await db.ref('notifications/2/decision-'+key+'/acknowledgement').once('value')).val();await lmDialog(a?.status==='ACKNOWLEDGED'?hrText('تم الإقرار بالاطلاع','Acknowledged'):hrText('لم يتم الإقرار بالاطلاع بعد','Not acknowledged yet'));}catch(e){await lmDialog(e.code||e.message);}};
-  if(lmDecisionCanRemove(key,d)){label.textContent+=' — '+hrText('تجريبي','TEST');const del=document.createElement('button');del.className='portal-ghost-btn';del.textContent=hrText('حذف تجريبي','Delete test');del.onclick=()=>lmDecisionRemoveDraft(key);row.append(label);if(d.status!=='DRAFT')row.append(btn);row.append(del);}else{row.append(label);if(d.status!=='DRAFT')row.append(btn);}host.append(row);
+  if(lmDecisionCanRemove(key,d)){label.append(document.createTextNode(' — '+hrText('تجريبي','TEST')));const del=document.createElement('button');del.className='portal-ghost-btn';del.textContent=hrText('حذف تجريبي','Delete test');del.onclick=()=>lmDecisionRemoveDraft(key);row.append(label);if(d.status!=='DRAFT')row.append(btn);row.append(del);}else{row.append(label);if(d.status!=='DRAFT')row.append(btn);}host.append(row);
  }
  if(!lmDecisionDrafts.size)host.textContent=hrText('لا توجد قرارات','No decisions');
 }
