@@ -5120,6 +5120,20 @@ async function lmDecisionAudit(action,key,d,ip,code=''){
  const ref=db.ref('shift_audit').push();
  await ref.set({action,key,code,date:d.issued||'',reason:d.number+'/'+d.year+' — '+d.title,actorUid:portalAuth.currentUser.uid,actorCode:'778',actorRole:'ADMIN',at:firebase.database.ServerValue.TIMESTAMP,workstationIP:ip,decisionId:key});
 }
+function lmDecisionCollectReviews(rows,documentType,effect){
+ if(documentType==='instruction')return [];
+ return rows.map((r,i)=>{
+ const status=r.status.value;
+ if(!['accepted','rejected'].includes(status))throw Error('REVIEW_PENDING');
+ if(effect==='holiday'&&r.type==='holiday'&&status!=='accepted')throw Error('HOLIDAY_REJECTED');
+ if(effect==='holiday'&&r.type!=='holiday'&&status==='accepted')throw Error('MIXED_HOLIDAY');
+ const code=r.code.value.trim(),date=r.date.value,detail=r.detail.value.trim(),amount=r.amount.value.trim();
+ if(status==='accepted'&&r.type!=='holiday'&&(!date||(!code&&!['holiday_change','schedule'].includes(r.type))))throw Error('REVIEW_FIELDS');
+ if(status==='accepted'&&['promotion','transfer','schedule','holiday_change'].includes(r.type)&&!detail)throw Error('REVIEW_FIELDS');
+ if(status==='accepted'&&['salary','bonus','penalty'].includes(r.type)&&!amount)throw Error('REVIEW_FIELDS');
+ return {id:'effect-'+(i+1),type:r.type,source:r.source,scope:code,effectiveDate:date,detail,amount,note:r.note.value.trim(),reviewStatus:status,executionStatus:status==='rejected'?'REJECTED':r.type==='holiday'&&effect==='holiday'?'ATTENDANCE_RULE_REGISTERED':'REVIEW_ONLY'};
+ });
+}
 async function lmDecisionSave(){
  if(!portalIsAdmin())return;
  const t=hrText,out=document.getElementById('lm-dec-status'),d={};
@@ -5128,6 +5142,15 @@ async function lmDecisionSave(){
  const effect=document.getElementById('lm-dec-effect').value,analysis=lmDecisionAnalyzeText(d.title,d.body);
  d.executionEffect=d.documentType==='instruction'?'none':effect;
  d.analysis=analysis;
+ try{
+  const candidates=d.documentType==='instruction'?[]:lmDecisionCandidateEffects(d.body);
+  if(candidates.length&&(lmDecisionReviewSource!==lmDecisionReviewFingerprint()||lmDecisionReviewRows.length!==candidates.length))throw Error('REVIEW_PENDING');
+  d.reviewedEffects=lmDecisionCollectReviews(lmDecisionReviewRows,d.documentType,effect);
+  if(effect==='holiday'&&d.reviewedEffects.some(r=>r.type==='holiday'&&r.reviewStatus==='accepted'&&r.scope&&r.scope!=='ALL'))throw Error('HOLIDAY_SCOPE');
+  if(effect==='holiday'&&d.reviewedEffects.some(r=>r.type==='holiday_change'))throw Error('HOLIDAY_CHANGE');
+  if(effect==='none'&&d.reviewedEffects.some(r=>r.reviewStatus==='accepted'))throw Error('REVIEW_MODE');
+  d.reviewVersion=2;
+ }catch(e){const messages={REVIEW_PENDING:t('حلل النص وراجع جميع الآثار أولاً','Analyze text and review every effect first'),HOLIDAY_REJECTED:t('لا يمكن تنفيذ إجازة مرفوضة','Rejected holiday cannot be applied'),MIXED_HOLIDAY:t('القرار المركب يحتاج مراجعة منفصلة قبل تفعيل الإجازة','Mixed decision requires separate review before activating holiday'),REVIEW_FIELDS:t('استكمل بيانات الأثر المقبول','Complete accepted effect fields'),HOLIDAY_SCOPE:t('الإجازة الحالية عامة فقط؛ راجع النطاق','Current holiday rule is company-wide only'),HOLIDAY_CHANGE:t('ترحيل الإجازة غير مفعل؛ اختر المراجعة فقط','Holiday changes are not enabled; select review only'),REVIEW_MODE:t('اختر المراجعة فقط أو الإجازة المؤكدة للآثار المقبولة','Select review only or confirmed holiday for accepted effects')};out.textContent=messages[e.message]||e.message;return;}
  d.type=d.executionEffect==='holiday'?'holiday':'general';
  if(d.documentType==='decision'&&analysis.effects.length&&effect==='none'&&!await lmDialog(t('تم اكتشاف أثر محتمل. هل تؤكد التسجيل دون تنفيذ؟','Possible effect detected. Confirm registration without execution?'),true))return;
  if(d.type==='holiday'&&!await lmDialog(t('تأكيد إجازة رسمية لجميع العاملين من ','Confirm company-wide official holiday from ')+d.from+' → '+d.to,true))return;
@@ -5194,6 +5217,7 @@ function lmDecisionList(){
  for(const [key,d] of lmDecisionDrafts){
   const row=document.createElement('div');row.className='flex flex-wrap items-center gap-3 border-b border-slate-600 py-3';
   const label=document.createElement('span');label.textContent=d.number+'/'+d.year+' — '+(d.documentType==='instruction'?hrText('تعليمات إدارية','Instructions'):hrText('قرار إداري','Decision'))+' — '+d.title+(d.type==='holiday'?' | '+d.from+' → '+d.to:'');
+  if(d.reviewedEffects){const details=document.createElement('details');details.className='w-full text-sm';const summary=document.createElement('summary');summary.textContent=hrText('الآثار المسجلة للمراجعة','Recorded reviewed effects');details.append(summary);for(const r of Object.values(d.reviewedEffects)){const line=document.createElement('div');line.textContent=[r.type,r.scope,r.effectiveDate,r.detail,r.amount,r.reviewStatus==='rejected'?hrText('مرفوض','Rejected'):r.executionStatus==='ATTENDANCE_RULE_REGISTERED'?hrText('قاعدة حضور مسجلة','Attendance rule registered'):hrText('مراجعة فقط — غير منفذ','Review only — not executed'),r.note].filter(Boolean).join(' | ');details.append(line);}label.append(details);}
   const btn=document.createElement('button');btn.className='portal-ghost-btn';btn.textContent=d.status==='DRAFT'?hrText('حذف المسودة','Delete draft'):hrText('إعادة إرسال / متابعة الإقرار','Retry delivery / check acknowledgement');btn.onclick=async()=>{if(d.status==='DRAFT')return lmDecisionRemoveDraft(key);try{await lmDecisionDeliver(key,d);const a=(await db.ref('notifications/2/decision-'+key+'/acknowledgement').once('value')).val();await lmDialog(a?.status==='ACKNOWLEDGED'?hrText('تم الإقرار بالاطلاع','Acknowledged'):hrText('لم يتم الإقرار بالاطلاع بعد','Not acknowledged yet'));}catch(e){await lmDialog(e.code||e.message);}};
   if(lmDecisionCanRemove(key,d)){label.textContent+=' — '+hrText('تجريبي','TEST');const del=document.createElement('button');del.className='portal-ghost-btn';del.textContent=hrText('حذف تجريبي','Delete test');del.onclick=()=>lmDecisionRemoveDraft(key);row.append(label);if(d.status!=='DRAFT')row.append(btn);row.append(del);}else{row.append(label);if(d.status!=='DRAFT')row.append(btn);}host.append(row);
  }
