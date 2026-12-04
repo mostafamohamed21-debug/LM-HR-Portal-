@@ -5104,7 +5104,11 @@ function lmDecisionAnalyzeUI(){
   const panel=document.createElement('div');panel.className='rounded border border-amber-500/40 p-3 mt-2';
   const heading=document.createElement('strong');heading.textContent=t('تصحيح إجازة رسمية — اختياري بعد المراجعة','Official holiday correction — optional after review');panel.append(heading);
   const add=(id,ar,en,type='text')=>{const label=document.createElement('label');label.className='block text-sm mt-2';label.textContent=t(ar,en);const input=document.createElement('input');input.id='lm-dec-correction-'+id;input.type=type;input.className='hr-feature-input block w-full';label.append(input);panel.append(label);return input;};
-  const original=add('original','رقم سجل القرار الأصلي (مثال 2026-3)','Original decision record ID (e.g. 2026-3)');
+  const originalLabel=document.createElement('label');originalLabel.className='block text-sm mt-2';originalLabel.textContent=t('اختر قرار الإجازة الأصلي','Select original holiday decision');
+  const original=document.createElement('select');original.id='lm-dec-correction-original';original.className='hr-feature-input block w-full';
+  const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent=t('اختر القرار الأصلي','Select original decision');original.append(placeholder);
+  for(const [key,d] of lmDecisionDrafts){if(d.type!=='holiday'||d.status!=='REGISTERED')continue;const opt=document.createElement('option');opt.value=key;opt.textContent=key+' — '+d.title+' | '+d.from+' → '+d.to;original.append(opt);}
+  originalLabel.append(original);panel.append(originalLabel);
   const action=document.createElement('select');action.id='lm-dec-correction-action';action.className='hr-feature-input block w-full mt-2';
   for(const [v,ar,en] of [['none','مراجعة فقط','Review only'],['cancel','إلغاء كامل الإجازة','Cancel entire holiday'],['replace','استبدال فترة الإجازة','Replace holiday period']]){const opt=document.createElement('option');opt.value=v;opt.textContent=t(ar,en);action.append(opt);}panel.append(action);
   add('from','بداية الفترة البديلة','Replacement start','date');add('to','نهاية الفترة البديلة','Replacement end','date');
@@ -5194,7 +5198,14 @@ async function lmDecisionSaveInternal(){
   const rows=(d.reviewedEffects||[]).filter(r=>r.type==='holiday_change'&&r.reviewStatus==='accepted');
   const originalId=document.getElementById('lm-dec-correction-original')?.value.trim()||'',from=document.getElementById('lm-dec-correction-from')?.value||'',to=document.getElementById('lm-dec-correction-to')?.value||'';
   const records=snap.val()||{},original=records[originalId],today=essCairoDay(Date.now());
-  if(effect!=='review'||rows.length!==1||!/^\d{4}-\d+$/.test(originalId)||original?.type!=='holiday'||original.status!=='REGISTERED'||!rows[0].effectiveDate||rows[0].effectiveDate>today||Object.values(records).some(x=>x?.status==='REGISTERED'&&x.holidayCorrection?.approved===true&&x.holidayCorrection.originalId===originalId))throw Error(t('راجع القرار الأصلي والأثر وتاريخ السريان؛ لا يسمح بتكرار التصحيح','Check original decision, accepted effect and effective date; repeated corrections are blocked'));
+  if(effect!=='review')throw Error(t('اختر أثر آخر — مراجعة دون تنفيذ','Select other effect — review only'));
+  if(rows.length!==1)throw Error(t('يجب قبول أثر ترحيل أو إلغاء واحد فقط. العدد المقبول: ','Accept exactly one holiday correction effect. Accepted count: ')+rows.length);
+  if(!/^\d{4}-\d+$/.test(originalId))throw Error(t('رقم سجل القرار الأصلي يجب أن يكون مثل 2026-1','Original record ID must look like 2026-1'));
+  if(!original)throw Error(t('القرار الأصلي غير موجود في السجل: ','Original decision not found: ')+originalId);
+  if(original.type!=='holiday'||original.status!=='REGISTERED')throw Error(t('القرار الأصلي ليس إجازة رسمية مسجلة: ','Original is not a registered holiday: ')+originalId);
+  if(!rows[0].effectiveDate)throw Error(t('حدد تاريخ السريان داخل بطاقة الأثر المقبول','Set effective date inside the accepted effect card'));
+  if(rows[0].effectiveDate>today)throw Error(t('تاريخ السريان مستقبلي: ','Effective date is in the future: ')+rows[0].effectiveDate+' > '+today);
+  if(Object.values(records).some(x=>x?.status==='REGISTERED'&&x.holidayCorrection?.approved===true&&x.holidayCorrection.originalId===originalId))throw Error(t('يوجد بالفعل تصحيح مسجل لهذا القرار: ','A correction already exists for: ')+originalId);
   if(!['cancel','replace'].includes(action)||(action==='replace'&&(!from||!to||from>to)))throw Error(t('راجع الفترة البديلة','Check replacement period'));
   if(!await lmDialog(t('تأكيد تصحيح الإجازة الأصلية ','Confirm original holiday correction ')+originalId+' | '+original.from+' → '+original.to+' | '+(action==='cancel'?t('إلغاء','Cancel'):from+' → '+to),true))return;
   d.holidayCorrection={approved:true,originalId,action,from:action==='replace'?from:'',to:action==='replace'?to:'',effectiveDate:rows[0].effectiveDate,beforeFrom:original.from,beforeTo:original.to};
