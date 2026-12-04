@@ -5036,6 +5036,22 @@ function lmDecisionPage(){
  document.getElementById('lm-dec-recall').checked=!!data.recall;
  document.getElementById('lm-dec-number').readOnly=true;document.getElementById('lm-dec-year').readOnly=true;lmDecisionToggleHoliday();lmDecisionList();lmDecisionLoad();
 }
+function lmDecisionCandidateEffects(body){
+ const normalize=v=>String(v||'').replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[أإآ]/g,'ا').replace(/[\u064B-\u065F\u0640]/g,'').replace(/ة/g,'ه');
+ const patterns=[['holiday_change',/(?:الغاء|ترحيل|تاجيل|استبدال).{0,50}اجازه/],['holiday',/اجازه\s+رسميه/],['schedule',/مواعيد العمل|تعديل الوردي|ساعات العمل/],['promotion',/ترقيه|ترقيت/],['transfer',/نقل\s+(?:الموظف|العامل|السيد)/],['salary',/علاوه|زياده.{0,30}(?:راتب|اجر)|تعديل الراتب/],['bonus',/مكافاه|حافز/],['penalty',/جزاء|خصم مالي|خصم من الراتب/]];
+ const result=[];
+ for(const raw of String(body||'').split(/[\n؛;]+|[.!؟](?=\s|$)/).map(x=>x.trim()).filter(Boolean)){
+  const n=normalize(raw), matches=patterns.flatMap(([type,re])=>{const m=re.exec(n);return m?[{type,index:m.index}]:[]}).filter(x=>x.type!=='holiday'||!patterns[0][1].test(n)).sort((a,b)=>a.index-b.index);
+  const codes=[...new Set([...n.matchAll(/(?:كود|رقم الموظف)\s*[:：]?\s*(\d+)/g)].map(m=>m[1]))];
+  const dates=[...n.matchAll(/(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4}|\d{1,2}\s+(?:يناير|فبراير|مارس|ابريل|مايو|يونيو|يوليو|اغسطس|سبتمبر|اكتوبر|نوفمبر|ديسمبر)\s+\d{4})/g)].map(m=>m[0]);
+  for(let i=0;i<matches.length;i++){
+   const m=matches[i],part=n.slice(m.index,matches[i+1]?.index??n.length);
+   const amounts=[...part.matchAll(/(\d+(?:[.,]\d+)*)\s*(جنيها?|%|٪)/g)].map(x=>({text:x[1],unit:x[2]}));
+   result.push({type:m.type,source:raw,candidateCodes:codes,candidateDates:dates,candidateAmounts:amounts,reviewRequired:true});
+  }
+ }
+ return result;
+}
 function lmDecisionAnalyzeText(title,body){
  const norm=v=>String(v||'').replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[أإآ]/g,'ا').replace(/[\u064B-\u065F\u0640]/g,'').replace(/ة/g,'ه');
  const text=norm(title+' '+body), dates=[];
@@ -5060,6 +5076,12 @@ function lmDecisionAnalyzeUI(){
  get('effect').value=instruction?'none':a.effects.length===1&&a.effects[0]==='holiday'?'holiday':a.effects.length?'review':'none';
  if(get('effect').value==='holiday'&&a.dates.length===1){get('from').value=a.dates[0];get('to').value=a.dates[0];}
  get('analysis').textContent=(instruction?t('تعليمات دون تنفيذ. ','Instructions without execution. '):'')+t('الآثار المقترحة: ','Suggested effects: ')+(a.effects.map(x=>names[x]).join(' / ')||t('لم يتم التعرف على أثر','No recognized effect'))+' | '+t('التواريخ: ','Dates: ')+(a.dates.join(' / ')||'—')+' | '+t('الأكواد: ','Codes: ')+(a.codes.join(' / ')||'—')+' | '+t('القيم: ','Amounts: ')+(a.amounts.join(' / ')||'—')+' — '+t('راجع الأثر والتواريخ والنطاق قبل الاعتماد؛ الآثار الأخرى لا تنفذ آليًا.','Verify effect, dates and scope before approval; other effects are not executed automatically.');
+ const candidates=instruction?[]:lmDecisionCandidateEffects(get('body').value);
+ for(const p of candidates){
+  const row=document.createElement('div');row.className='rounded border border-sky-500/30 p-2 mt-2';
+  row.textContent=(names[p.type]||p.type)+' — '+t('اقتراح للمراجعة فقط','Candidate for review only')+' | '+t('أكواد محتملة: ','Candidate codes: ')+(p.candidateCodes.join(' / ')||'—')+' | '+t('تواريخ محتملة: ','Candidate dates: ')+(p.candidateDates.join(' / ')||'—')+' | '+t('قيم محتملة: ','Candidate amounts: ')+(p.candidateAmounts.map(x=>x.text+' '+x.unit).join(' / ')||'—');
+  const source=document.createElement('div');source.className='text-xs opacity-80 mt-1';source.textContent=p.source;row.append(source);get('analysis').append(row);
+ }
  lmDecisionToggleHoliday();
 }
 async function lmDecisionAudit(action,key,d,ip,code=''){
