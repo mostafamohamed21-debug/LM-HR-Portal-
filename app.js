@@ -5310,9 +5310,11 @@ async function lmDecisionApplyPersonnel(key,effectId,ar,en){
 async function lmDecisionCorrectPersonnel(key,effectId,reason,mode,ar,en){
  const t=hrText;
  if(!portalIsAdmin()||!reason.trim())return lmDialog(t('سبب التصحيح إجباري','Correction reason required'));
+ let stage='READ_DECISIONS';
  try{
  const records=(await db.ref('administrative_decisions').once('value')).val()||{},d=records[key],e=Object.values(d?.reviewedEffects||{}).find(x=>x.id===effectId);
  if(d?.status!=='REGISTERED'||e?.reviewStatus!=='accepted'||!['promotion','transfer'].includes(e.type)||!/^\d+$/.test(e.scope))throw Error('INVALID_EFFECT');
+ stage='READ_EMPLOYEE';
  const ref=db.ref(PORTAL_EMPLOYEE_COLLECTION+'/'+e.scope),emp=(await ref.once('value')).val(),marker=key+'_'+effectId;
  if(!emp||String(getEmployeeCode(emp))!==e.scope)throw Error('EMPLOYEE_MISMATCH');
  const applied=emp.hr_decision_executions?.[marker];
@@ -5331,11 +5333,14 @@ async function lmDecisionCorrectPersonnel(key,effectId,reason,mode,ar,en){
  for(let i=0;i<20;i++){
  const number=String(++n),id=year+'-'+number;
  const rec={number,year,issued:essCairoDay(Date.now()),title:t('تصحيح القرار ','Correction of decision ')+key,body:reason,authority:d.authority||'',documentType:'decision',type:'general',status:'REGISTERED',testMode:year==='2026',requiresAcknowledgement:true,createdBy:uid,createdAt:stamp,workstationIP:ip||'',personnelCorrection:{originalId:key,effectId,scope:e.scope,mode,reason,before,after}};
- const res=await db.ref('administrative_decisions/'+id).transaction(old=>old===null?rec:undefined,undefined,false);
+ stage='REGISTER_CORRECTION';
+ const full={...rec,original:'',from:'',to:'',recitals:'',recall:false,executionEffect:'none',reviewVersion:2,revision:1,updatedBy:uid,updatedAt:stamp};
+ const res=await db.ref('administrative_decisions/'+id).transaction(old=>old===null?{...full,history:{1:full}}:undefined,undefined,false);
  if(res.committed){correctionId=id;record=res.snapshot.val();break;}
  }
  }
  if(!correctionId)throw Error('NUMBER_CONFLICT');
+ stage='RESTORE_EMPLOYEE';
  const res=await ref.transaction(current=>{
  if(current===null)return null;
  const old=current.hr_decision_executions?.[marker];
@@ -5343,10 +5348,11 @@ async function lmDecisionCorrectPersonnel(key,effectId,reason,mode,ar,en){
  return {...current,...after,hr_decision_executions:{...(current.hr_decision_executions||{}),[marker]:{...(old||{decisionId:key,effectId,type:e.type,executionStatus:'CANCELLED_BEFORE_EXECUTION'}),correction:{decisionId:correctionId,mode,reason,before,after,actorUid:uid,at:stamp,workstationIP:ip||''}}}};
  },undefined,false);
  if(!res.committed||res.snapshot.val()?.hr_decision_executions?.[marker]?.correction?.decisionId!==correctionId)throw Error(t('تم تسجيل التصحيح لكن لم ينفذ؛ راجع البيانات وأعد المحاولة','Correction registered but not applied; review and retry'));
+ stage='REFRESH';
  await loadEmployeesFromFirebase();await lmDecisionLoad();
  try{await lmDecisionAudit('DECISION_PERSONNEL_CORRECTION',correctionId,record,ip,e.scope);}catch(err){console.warn('Correction audit mirror',err);}
  await lmDialog(t('تم تنفيذ التصحيح رقم ','Correction applied: ')+correctionId);
- }catch(err){await lmDialog(t('تعذر التصحيح: ','Correction failed: ')+(err.code||err.message));}
+ }catch(err){await lmDialog(t('تعذر التصحيح: ','Correction failed: ')+' ['+stage+'] '+(err.code||err.message));}
 }
 
 function lmDecisionList(){
