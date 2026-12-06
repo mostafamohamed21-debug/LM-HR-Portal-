@@ -1217,8 +1217,8 @@ async function essSendNotification(){
 function lmDialog(message,ask=false){
  return new Promise(resolve=>{
   const lang=currentLang==='en'?'en':'ar';
-  const overlay=document.createElement('div');
-  overlay.style.cssText='position:fixed;inset:0;z-index:2147483647;background:rgba(2,6,23,.84);display:grid;place-items:center;padding:20px';
+  const overlay=document.createElement('dialog');const previous=document.activeElement;
+  overlay.style.cssText='position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;background:rgba(2,6,23,.84);display:grid;place-items:center;padding:20px';
   const card=document.createElement('div');
   card.setAttribute('role','dialog');card.setAttribute('aria-modal','true');
   card.setAttribute('aria-label',lang==='ar'?'رسالة النظام':'System message');
@@ -1227,13 +1227,13 @@ function lmDialog(message,ask=false){
   const msg=document.createElement('div');msg.style.cssText='line-height:1.8;white-space:pre-wrap;margin-bottom:22px;overflow-wrap:anywhere';
   msg.textContent=message;
   const row=document.createElement('div');row.style.cssText='display:flex;justify-content:center;gap:12px';
-  const close=(result)=>{document.removeEventListener('keydown',onKey,true);overlay.remove();resolve(result)};
-  const onKey=(event)=>{if(event.key==='Escape'){event.preventDefault();close(false)}};
+  const close=(result)=>{document.removeEventListener('keydown',onKey,true);overlay.close();overlay.remove();if(previous?.isConnected)previous.focus();resolve(result)};
+  const onKey=(event)=>{if(event.key==='Escape'){if(document.querySelector('dialog[open]:last-of-type')!==overlay)return;event.preventDefault();event.stopImmediatePropagation();close(false)}};
   document.addEventListener('keydown',onKey,true);
   function add(label,result,color){const button=document.createElement('button');button.type='button';button.textContent=label;button.style.cssText='padding:11px 22px;border-radius:12px;border:0;background:'+color+';color:white;font-weight:700;cursor:pointer';button.onclick=()=>close(result);row.append(button);return button}
   if(ask)add(lang==='ar'?'إلغاء':'Cancel',false,'#475569');
   const primary=add(ask?(lang==='ar'?'تأكيد':'Confirm'):(lang==='ar'?'حسنًا':'OK'),true,'#167bb7');
-  card.append(msg,row);overlay.append(card);document.body.append(overlay);primary.focus();
+  card.append(msg,row);overlay.append(card);document.body.append(overlay);overlay.addEventListener('cancel',event=>{event.preventDefault();close(false)});overlay.showModal();primary.focus();
  });
 }
 
@@ -5425,11 +5425,13 @@ function lmDecisionWindow(title){
 }
 function lmDecisionDocument(d){
  const w=window.open('','_blank');if(!w){lmDialog(hrText('اسمح بالنوافذ المنبثقة','Allow popups'));return;}
- const doc=w.document;doc.title=(d.documentType==='instruction'?'تعليمات إدارية':'قرار إداري')+' '+d.number+'-'+d.year;
- const style=doc.createElement('style');style.textContent='@page{size:A4;margin:20mm}body{font:18px Arial,sans-serif;color:#111;background:#eee;margin:0}main{background:white;max-width:170mm;min-height:240mm;margin:20px auto;padding:20mm;box-sizing:content-box;direction:rtl;line-height:1.8}h1,h2{text-align:center}h1{font-size:25px}h2{font-size:22px}p{white-space:pre-wrap}nav{text-align:center;padding:12px}button{padding:8px 18px;margin:4px}@media print{nav{display:none}body{background:white}main{margin:0;padding:0;max-width:none;min-height:0}}';doc.head.append(style);
+ const doc=w.document;doc.documentElement.lang='ar';doc.title=(d.documentType==='instruction'?'تعليمات إدارية':'قرار إداري')+' '+d.number+'-'+d.year;
+ const style=doc.createElement('style');style.textContent='@page{size:A4;margin:18mm}*{box-sizing:border-box}body{font:16px Arial,sans-serif;color:#222;background:#e5e7eb;margin:0}main{background:#fff;width:210mm;min-height:297mm;margin:18px auto;padding:18mm;direction:rtl;line-height:1.9;box-shadow:0 3px 16px #0002}.company{text-align:center;color:#173d65;font-size:22px;font-weight:bold;border-bottom:2px solid #173d65;padding-bottom:12px;margin:0 0 26px}h1,h2{text-align:center;color:#111}h1{font-size:24px;margin:0 0 16px}h2{font-size:20px;margin:22px 0 18px}.authority{text-align:center;font-weight:bold;margin:0 0 24px}.recital,.article{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0}.issued{margin-top:48px;font-size:15px}nav{text-align:center;padding:12px}button{padding:10px 20px;margin:4px;background:#173d65;color:white;border:0;border-radius:6px;cursor:pointer}@media screen and (max-width:820px){main{width:96%;min-height:0;padding:7vw}}@media print{nav{display:none}body{background:white}main{width:auto;min-height:0;margin:0;padding:0;box-shadow:none}.company{color:#173d65;print-color-adjust:exact;-webkit-print-color-adjust:exact}h1,h2,.authority{break-after:avoid}.issued{break-inside:avoid}}';doc.head.append(style);
  const nav=doc.createElement('nav'),print=doc.createElement('button');print.textContent='طباعة / حفظ PDF';print.onclick=()=>w.print();nav.append(print);doc.body.append(nav);const paper=doc.createElement('main');doc.body.append(paper);
- const add=(tag,value)=>{const el=doc.createElement(tag);el.textContent=value||'';paper.append(el);return el;};
- add('h1',(d.documentType==='instruction'?'تعليمات إدارية':'قرار إدارى')+' رقم ( '+d.number+' ) لسنة '+d.year);add('h2',d.authority);add('p',d.recitals);add('h2',d.documentType==='instruction'?'تعليمات':'قــــــــــــرر');add('p',d.body);add('p','تحريراً في : '+(d.issued||''));
+ const add=(tag,value,cls)=>{const el=doc.createElement(tag);el.textContent=value||'';if(cls)el.className=cls;paper.append(el);return el;};
+ add('div','شركة لاكتو مصر','company');add('h1',(d.documentType==='instruction'?'تعليمات إدارية':'قرار إداري')+' رقم ( '+d.number+' ) لسنة '+d.year);add('p',d.authority,'authority');
+ for(const line of String(d.recitals||'').split(/\n+/).map(x=>x.trim()).filter(Boolean))add('p',/^[◄•▪-]/.test(line)?line:'◄ '+line,'recital');
+ add('h2',d.documentType==='instruction'?'تعليمات':'قــــــــــــرر');for(const line of String(d.body||'').split(/\n+/).filter(x=>x.trim()))add('p',line,'article');const date=/^\d{4}-\d{2}-\d{2}$/.test(d.issued||'')?d.issued.split('-').reverse().join('/'):d.issued||'';add('p','تحريرًا في: '+date,'issued');
 }
 function lmDecisionList(){
  const host=document.getElementById('lm-dec-list');if(!host)return;
