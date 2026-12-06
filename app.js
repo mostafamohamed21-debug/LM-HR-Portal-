@@ -3348,7 +3348,7 @@ async function lmDecisionCorrectHours(key,action,reason,effectiveDate,from,to,st
  if(Object.values(records).some(v=>v.status==='REGISTERED'&&v.temporaryHoursCorrection?.originalId===key))throw Error(t('سبق تصحيح القرار','Already corrected'));
  const replacement=action==='replace'?{from,to,start,end,reason:reason.trim()}:null;
  if(replacement&&(!from||!to||from<effectiveDate||from>to||!start||!end||start===end))throw Error(t('راجع المواعيد والفترة البديلة','Check replacement dates and times'));
- if(replacement&&lmTemporaryHoursRules(records,today).some(v=>v.id!==key&&v.from<=to&&v.to>=from&&(v.shift==='ALL'||x.shift==='ALL'||v.shift===x.shift)&&v.codes.some(c=>x.codes.includes(c))))throw Error(t('توجد فترة متعارضة','Overlapping period'));
+ if(replacement&&lmTemporaryHoursRules(records,today).some(v=>v.id!==key&&v.from<=to&&v.to>=from&&(v.shift==='ALL'||x.shift==='ALL'||v.shift===x.shift)&&lmTemporaryHoursOverlap(v,x)))throw Error(t('توجد فترة متعارضة','Overlapping period'));
  if(!await lmDialog(t('تأكيد إصدار قرار تصحيحي مستقل اعتبارًا من ','Confirm independent corrective decision effective ')+effectiveDate+' | '+reason,true))return;
  const year=today.slice(0,4),uid=portalAuth.currentUser.uid,ip=await lmAuditWorkstation(),stamp=firebase.database.ServerValue.TIMESTAMP;
  let n=Math.max(0,...Object.values(records).filter(v=>v.year===year).map(v=>Number(v.number)||0)),saved;
@@ -3359,7 +3359,17 @@ async function lmDecisionCorrectHours(key,action,reason,effectiveDate,from,to,st
  }catch(e){await lmDialog(t('تعذر التصحيح: ','Correction failed: ')+(e.code||e.message));}
 }
 
-function lmTemporaryHoursFor(rules,code,date,shift){return rules.find(r=>r.from<=date&&date<=r.to&&r.codes.includes(String(code))&&(r.shift==='ALL'||r.shift===shift))||null;}
+function lmTemporaryHoursMatches(r,emp,code){
+ if(r.scope==='ALL')return true;
+ if(r.scope==='DEPARTMENTS')return !!emp&&Array.isArray(r.departments)&&r.departments.includes(lmV5ShiftDept(emp));
+ return (r.codes||[]).includes(String(code));
+}
+function lmTemporaryHoursOverlap(a,b){
+ if(a.scope==='ALL'||b.scope==='ALL')return true;
+ if(a.scope==='DEPARTMENTS'&&b.scope==='DEPARTMENTS')return (a.departments||[]).some(d=>(b.departments||[]).includes(d));
+ return allEmployees.some(e=>lmTemporaryHoursMatches(a,e,getEmployeeCode(e))&&lmTemporaryHoursMatches(b,e,getEmployeeCode(e)))||(a.codes||[]).some(c=>(b.codes||[]).includes(c));
+}
+function lmTemporaryHoursFor(rules,code,date,shift,emp){return rules.find(r=>r.from<=date&&date<=r.to&&lmTemporaryHoursMatches(r,emp,code)&&(r.shift==='ALL'||r.shift===shift))||null;}
 function lmDecisionCorrectionRanges(records,today){
  const valid=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T12:00:00Z'))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
  const ranges=new Map(Object.entries(records||{}).filter(([,d])=>d?.type==='holiday'&&d.status==='REGISTERED'&&valid(d.from)&&valid(d.to)&&d.from<=d.to).map(([k,d])=>[k,{from:d.from,to:d.to}]));
@@ -5007,6 +5017,7 @@ function lmLeaveCloseFullReport(){
   const extensionPreview=lmAttExtensionPreview(lmAttWorkspace.rows,lmAttWorkspace.shiftPlans||{},lmAttWorkspace.shiftExceptions||{});
    const orderedGroups=[...groups].sort((a,b)=>b[0].localeCompare(a[0]));
   const pageSize=100,pageCount=Math.max(1,Math.ceil(orderedGroups.length/pageSize));
+  const temporaryEmployees=new Map(allEmployees.map(e=>[String(getEmployeeCode(e)),e]));
   const renderPage=page=>{
   page=Math.max(0,Math.min(pageCount-1,page));
   const tableRows=orderedGroups.slice(page*pageSize,(page+1)*pageSize).map(([key,items])=>{
@@ -5022,7 +5033,7 @@ function lmLeaveCloseFullReport(){
    const exceptionReason=exception?.reason||items.find(r=>r.origin==='exception')?.exceptionReason||'';
    const dayPlan=(lmAttWorkspace.shiftPlans||{})[lmV5ShiftKey(items[0].code,day)];
    const extension=dayPlan?.extension;
-   const temporary=shift?.shift==='D'||weeklyRestPlaceholder(dayPlan,day)||dayPlan?.kind==='REST'||dayPlan?.kind==='LEAVE'||exceptionKind==='CANCEL'||lmIsHoliday(day,lmAttHolidayRanges)?null:lmTemporaryHoursFor(lmAttTemporaryHours,items[0].code,day,shift?.shift||'A');
+   const temporary=shift?.shift==='D'||weeklyRestPlaceholder(dayPlan,day)||dayPlan?.kind==='REST'||dayPlan?.kind==='LEAVE'||exceptionKind==='CANCEL'||lmIsHoliday(day,lmAttHolidayRanges)?null:lmTemporaryHoursFor(lmAttTemporaryHours,items[0].code,day,shift?.shift||'A',temporaryEmployees.get(String(items[0].code)));
    const actionLabel=[temporary?hrText('مواعيد مؤقتة ','Temporary hours ')+temporary.start+'–'+temporary.end+' ('+temporary.id+')':'',exceptionKind?lmAttExceptionLabel(exceptionKind):'',extension?hrText('استمرار عمل حتى ','Shift extension until ')+extension.endDate+' '+extension.endTime:''].filter(Boolean).join(' / ')||'—';
    const actionReason=[temporary?.reason,exceptionReason,extension?.reason].filter(Boolean).join(' / ');
    const weeklyRest=['A','B'].includes(String(dayPlan?.shift||'A'))&&[5,6].includes(new Date(day+'T12:00:00Z').getUTCDay());
@@ -5241,7 +5252,7 @@ async function lmDecisionSaveInternal(){
  if(d.reviewedEffects.some(x=>x.type==='schedule'&&x.reviewStatus==='rejected'))throw Error(t('راجع قبول أثر تعديل المواعيد','Review acceptance of schedule effect'));
  const codes=allEmployees.filter(e=>scope==='ALL'||departments.includes(lmV5ShiftDept(e))).map(e=>String(getEmployeeCode(e))).filter(Boolean);
  if(!codes.length)throw Error(t('لا يوجد موظفون مطابقون','No matching employees'));
- if(lmTemporaryHoursRules(snap.val()||{},essCairoDay(Date.now())).some(x=>{return x.from<=to&&x.to>=from&&(x.shift==='ALL'||shift==='ALL'||x.shift===shift)&&x.codes.some(c=>codes.includes(c));}))throw Error(t('توجد فترة متعارضة','Overlapping temporary hours'));
+ if(lmTemporaryHoursRules(snap.val()||{},essCairoDay(Date.now())).some(x=>{return x.from<=to&&x.to>=from&&(x.shift==='ALL'||shift==='ALL'||x.shift===shift)&&lmTemporaryHoursOverlap(x,{scope,departments,codes});}))throw Error(t('توجد فترة متعارضة','Overlapping temporary hours'));
  if(!await lmDialog(t('تأكيد المواعيد المؤقتة لعدد ','Confirm temporary hours for ')+codes.length+' | '+from+' → '+to+' | '+start+'–'+end+' | '+t('العودة: ','Resume: ')+lmV5ShiftAdd(to,1),true))return;
  d.temporaryHours={approved:true,from,to,start,end,reason,scope,departments:scope==='DEPARTMENTS'?departments:[],shift,codes:[...new Set(codes)]};
  for(const x of d.reviewedEffects)if(x.type==='schedule'&&x.reviewStatus==='accepted')x.executionStatus='ATTENDANCE_RULE_REGISTERED';
