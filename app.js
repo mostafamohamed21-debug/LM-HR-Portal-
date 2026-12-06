@@ -5283,10 +5283,17 @@ async function lmDecisionApplyPersonnel(key,effectId,ar,en){
  if(!await lmDialog(t('تأكيد التنفيذ للموظف ','Confirm execution for employee ')+e.scope+' | '+JSON.stringify(p.before)+' → '+JSON.stringify(p.after),true))return;
  const uid=portalAuth.currentUser.uid,ip=await lmAuditWorkstation();
  const result=await ref.transaction(current=>{
- if(!current||current.hr_decision_executions?.[marker]||Object.keys(p.before).some(k=>current[k]!==p.before[k]))return;
+ if(current===null)return null; // Firebase transaction may initially see an empty local cache; allow server retry.
+ if(current.hr_decision_executions?.[marker]||Object.keys(p.before).some(k=>current[k]!==p.before[k]))return;
  return {...current,...p.after,hr_decision_executions:{...(current.hr_decision_executions||{}),[marker]:{decisionId:key,effectId,type:e.type,effectiveDate:e.effectiveDate,before:p.before,after:p.after,actorUid:uid,workstationIP:ip||'',at:firebase.database.ServerValue.TIMESTAMP}}};
  },undefined,false);
- if(!result.committed)throw Error(t('تغيرت البيانات أو سبق التنفيذ؛ أعد المراجعة','Data changed or already applied; review again'));
+ if(!result.committed){
+ const live=(await ref.once('value')).val();
+ if(!live)throw Error(t('سجل الموظف غير موجود','Employee record missing'));
+ if(live.hr_decision_executions?.[marker])throw Error(t('سبق تنفيذ الأثر؛ القيم الحالية: ','Already executed; current values: ')+Object.keys(p.after).map(k=>k+': '+live[k]).join(' | '));
+ const changed=Object.keys(p.before).filter(k=>live[k]!==p.before[k]);
+ throw Error(changed.length?t('تغيرت الحقول أثناء التنفيذ: ','Fields changed during execution: ')+changed.join(' | '):t('توقفت المعاملة رغم تطابق البيانات؛ راجع اتصال Firebase','Transaction aborted despite matching fields; check Firebase connection'));
+ }
  const verified=(await ref.once('value')).val();
  if(!verified?.hr_decision_executions?.[marker]||Object.keys(p.after).some(k=>verified[k]!==p.after[k]))throw Error(t('لم تتطابق القراءة بعد الحفظ؛ راجع السجل قبل إعادة التنفيذ','Read-back mismatch; review record before retry'));
  const fresh=portalSafeRecord(verified,e.scope,PORTAL_EMPLOYEE_COLLECTION+'/'+e.scope);
