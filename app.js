@@ -3335,6 +3335,30 @@ async function lmExcludePunchOpen(){
 let lmAttReadCache=null;
 let lmAttHolidayRanges=null, lmAttTemporaryHours=[];
 function weeklyRestPlaceholder(plan,date){return ['A','B'].includes(plan?.shift||'A')&&[5,6].includes(new Date(date+'T12:00:00Z').getUTCDay());}
+function lmTemporaryHoursRules(records,today){
+ const rules=new Map(Object.entries(records).filter(([k,d])=>d.status==='REGISTERED'&&d.documentType==='decision'&&d.temporaryHours?.approved).map(([k,d])=>[k,{...d.temporaryHours,id:k}]));
+ const corrections=Object.entries(records).filter(([k,d])=>d.status==='REGISTERED'&&d.temporaryHoursCorrection?.approved&&d.temporaryHoursCorrection.effectiveDate<=today).sort((a,b)=>(Number(a[1].createdAt)||0)-(Number(b[1].createdAt)||0)||a[0].localeCompare(b[0]));
+ const seen=new Set();for(const [id,d] of corrections){const c=d.temporaryHoursCorrection,x=rules.get(c.originalId);if(!x||seen.has(c.originalId))continue;seen.add(c.originalId);const oldTo=x.to<c.effectiveDate?x.to:lmV5ShiftAdd(c.effectiveDate,-1);rules.delete(c.originalId);if(x.from<=oldTo)rules.set(c.originalId,{...x,to:oldTo});if(c.action==='replace')rules.set(id,{...x,...c.replacement,id});}return [...rules.values()];
+}
+async function lmDecisionCorrectHours(key,action,reason,effectiveDate,from,to,start,end){
+ const t=hrText;if(!portalIsAdmin())return;
+ try{
+ const records=(await db.ref('administrative_decisions').once('value')).val()||{},d=records[key],x=d?.temporaryHours,today=essCairoDay(Date.now());
+ if(d?.status!=='REGISTERED'||!x?.approved||!reason.trim()||!effectiveDate||effectiveDate!==today||effectiveDate>x.to||!['cancel','replace'].includes(action))throw Error(t('راجع السبب وتاريخ السريان؛ التصحيح من اليوم فقط وقبل انتهاء الفترة','Check reason and effective date; correction starts today before expiry'));
+ if(Object.values(records).some(v=>v.status==='REGISTERED'&&v.temporaryHoursCorrection?.originalId===key))throw Error(t('سبق تصحيح القرار','Already corrected'));
+ const replacement=action==='replace'?{from,to,start,end,reason:reason.trim()}:null;
+ if(replacement&&(!from||!to||from<effectiveDate||from>to||!start||!end||start===end))throw Error(t('راجع المواعيد والفترة البديلة','Check replacement dates and times'));
+ if(replacement&&lmTemporaryHoursRules(records,today).some(v=>v.id!==key&&v.from<=to&&v.to>=from&&(v.shift==='ALL'||x.shift==='ALL'||v.shift===x.shift)&&v.codes.some(c=>x.codes.includes(c))))throw Error(t('توجد فترة متعارضة','Overlapping period'));
+ if(!await lmDialog(t('تأكيد إصدار قرار تصحيحي مستقل اعتبارًا من ','Confirm independent corrective decision effective ')+effectiveDate+' | '+reason,true))return;
+ const year=today.slice(0,4),uid=portalAuth.currentUser.uid,ip=await lmAuditWorkstation(),stamp=firebase.database.ServerValue.TIMESTAMP;
+ let n=Math.max(0,...Object.values(records).filter(v=>v.year===year).map(v=>Number(v.number)||0)),saved;
+ for(let i=0;i<20;i++){const number=String(++n),id=year+'-'+number,record={number,year,issued:today,title:t('تصحيح مواعيد العمل — ','Working hours correction — ')+key,body:reason.trim()+(replacement?' | '+from+' → '+to+' | '+start+'–'+end:''),authority:d.authority||'',documentType:'decision',type:'general',status:'REGISTERED',testMode:year==='2026',requiresAcknowledgement:true,createdBy:uid,createdAt:stamp,updatedBy:uid,updatedAt:stamp,workstationIP:ip||'',original:'',from:'',to:'',recitals:'',recall:false,executionEffect:'none',reviewVersion:2,revision:1,temporaryHoursCorrection:{approved:true,originalId:key,action,effectiveDate,reason:reason.trim(),...(replacement?{replacement}:{})}};
+ const res=await db.ref('administrative_decisions/'+id).transaction(old=>old===null?{...record,history:{1:record}}:undefined,undefined,false);if(res.committed){saved={id,record:res.snapshot.val()};break;}}
+ if(!saved)throw Error('NUMBER_CONFLICT');
+ lmAttReadCache=null;await lmDecisionLoad();try{await lmAttAfterShiftSave();await lmDecisionAudit('DECISION_REGISTER',saved.id,saved.record,ip);await lmDecisionDeliver(saved.id,saved.record);}catch(e){await lmDialog(t('تم التسجيل؛ راجع التحديث أو الإرسال: ','Registered; check refresh or delivery: ')+(e.code||e.message));return;}await lmDialog(t('تم تسجيل التصحيح رقم ','Correction registered: ')+saved.id);
+ }catch(e){await lmDialog(t('تعذر التصحيح: ','Correction failed: ')+(e.code||e.message));}
+}
+
 function lmTemporaryHoursFor(rules,code,date,shift){return rules.find(r=>r.from<=date&&date<=r.to&&r.codes.includes(String(code))&&(r.shift==='ALL'||r.shift===shift))||null;}
 function lmDecisionCorrectionRanges(records,today){
  const valid=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T12:00:00Z'))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
@@ -3377,7 +3401,7 @@ async function lmAttLoad(){
  try{
   const jobs=[['attendance_requests/2','ess'],['approved_attendance/2','approved'],['hr_imports/attendance','imports'],['shift_plans','plans'],['shift_exceptions','exceptions'],['manual_attendance_punches','manual'],['attendance_punch_exclusions','exclusions'],['administrative_decisions','holidays']];
   const results=await Promise.allSettled(jobs.map(([path])=>db.ref(path).once('value')));
-  const holidayResult=results[jobs.length-1];lmAttTemporaryHours=[];if(holidayResult.status==='fulfilled'){const records=holidayResult.value.val()||{};lmAttHolidayRanges=lmHolidayRanges(records);lmAttTemporaryHours=Object.entries(records).filter(([k,d])=>d.status==='REGISTERED'&&d.documentType==='decision'&&d.temporaryHours?.approved).map(([k,d])=>({...d.temporaryHours,id:k}));}
+  const holidayResult=results[jobs.length-1];lmAttTemporaryHours=[];if(holidayResult.status==='fulfilled'){const records=holidayResult.value.val()||{};lmAttHolidayRanges=lmHolidayRanges(records);lmAttTemporaryHours=lmTemporaryHoursRules(records,essCairoDay(Date.now()));}
   if(cacheUid&&results.every(res=>res.status==='fulfilled')){
    cacheSignature=JSON.stringify(results.map(res=>res.value.val()));
    if(lmAttReadCache?.uid===cacheUid&&lmAttReadCache.signature===cacheSignature){
@@ -5053,7 +5077,7 @@ function lmDecisionPage(){
  if(!portalIsAdmin()){root.textContent=hrText('غير مصرح بالدخول','Access denied');return;}
  const t=hrText;
  const field=(id,ar,en,type='text')=>'<label class="block text-sm">'+t(ar,en)+'<input id="lm-dec-'+id+'" type="'+type+'" class="hr-feature-input block w-full mt-1"></label>';
- root.innerHTML='<h1 class="text-2xl font-bold mb-4">'+t('القرارات والتعليمات الإدارية','Administrative decisions & instructions')+'</h1><div class="glass-card rounded-xl p-4 mb-4"><p class="text-amber-300 text-sm mb-4">'+t('تسجيل رسمي وإرسال إلى حساب ESS التجريبي (2)؛ الإجازة الرسمية تؤثر على معاينة الحضور.','Official registration and pilot ESS delivery (2); official holidays affect attendance preview.')+'</p><div class="grid grid-cols-1 md:grid-cols-3 gap-3">'+field('number','رقم القرار','Decision number','number')+field('year','السنة','Year','number')+field('issued','تاريخ التحرير','Issue date','date')+'<label>'+t('نوع القرار','Decision type')+'<select id="lm-dec-type" class="hr-feature-input block w-full" onchange="lmDecisionToggleHoliday()"><option value="general">'+t('قرار إداري','Administrative decision')+'</option><option value="instruction">'+t('تعليمات إدارية','Administrative instructions')+'</option></select></label>'+field('title','موضوع القرار','Subject')+'</div><div id="lm-dec-holiday" class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3" hidden>'+field('original','تاريخ المناسبة الأصلي','Original occasion date','date')+field('from','بداية الإجازة الفعلية','Actual holiday start','date')+field('to','نهاية الإجازة الفعلية','Actual holiday end','date')+'<label><input id="lm-dec-recall" type="checkbox"> '+t('السماح بالتكليف بالعمل','Work assignment permitted')+'</label></div><label class="block mt-3">'+t('الحيثيات والمراجع','Recitals and references')+'<textarea id="lm-dec-recitals" rows="4" class="hr-feature-input block w-full"></textarea></label><label class="block mt-3">'+t('مواد القرار','Decision articles')+'<textarea id="lm-dec-body" rows="6" class="hr-feature-input block w-full"></textarea></label><div class="rounded-lg border border-sky-500/30 p-3 mt-3"><button type="button" class="portal-ghost-btn" onclick="lmDecisionAnalyzeUI()">'+t('تحليل الأثر التنفيذي','Analyze executive effects')+'</button><div id="lm-dec-analysis" class="mt-2"></div><label class="block mt-2">'+t('الأثر المؤكد','Confirmed effect')+'<select id="lm-dec-effect" class="hr-feature-input block w-full" onchange="lmDecisionToggleHoliday()"><option value="none">'+t('لا أثر تنفيذي','No executive effect')+'</option><option value="holiday">'+t('إجازة رسمية','Official holiday')+'</option><option value="schedule">'+t('تعديل مواعيد العمل مؤقتًا','Temporary working hours')+'</option><option value="review">'+t('أثر آخر — مراجعة دون تنفيذ','Other effect — review only')+'</option></select></label><div id="lm-dec-hours" class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3" hidden>'+field('hours-reason','سبب التعديل','Reason')+field('hours-from','بداية التطبيق','First day','date')+field('hours-to','آخر يوم للتطبيق','Last day','date')+field('hours-start','الحضور المؤقت','Temporary start','time')+field('hours-end','الانصراف المؤقت','Temporary end','time')+field('hours-scope','النطاق: ALL أو أكواد الموظفين أو اسم الإدارة','Scope: ALL, employee codes or department')+'<label>'+t('الوردية','Shift')+'<select id="lm-dec-hours-shift" class="hr-feature-input"><option>ALL</option><option>A</option><option>B</option><option>C</option></select></label><p id="lm-dec-hours-return"></p></div></div><label class="block mt-3">'+t('صفة جهة الاعتماد','Approving authority title')+'<input id="lm-dec-authority" class="hr-feature-input block w-full"></label><p class="text-sm text-sky-300 mt-3">'+t('إقرار الاطلاع إلزامي عند النشر.','Acknowledgement is mandatory upon publishing.')+'</p><div class="flex flex-wrap gap-2 mt-4"><button class="portal-action-btn" onclick="lmDecisionSave()">'+t('اعتماد وتسجيل القرار','Register decision')+'</button><button class="portal-ghost-btn" onclick="lmDecisionEditing=null;lmDecisionPage()">'+t('قرار جديد','New decision')+'</button></div><p id="lm-dec-status" class="mt-3 text-sm" aria-live="polite"></p></div><div class="glass-card rounded-xl p-4"><h2 class="font-bold mb-3">'+t('سجل القرارات','Decision register')+'</h2><div id="lm-dec-list"></div></div>';
+ root.innerHTML='<h1 class="text-2xl font-bold mb-4">'+t('القرارات والتعليمات الإدارية','Administrative decisions & instructions')+'</h1><div class="glass-card rounded-xl p-4 mb-4"><p class="text-amber-300 text-sm mb-4">'+t('تسجيل رسمي وإرسال إلى حساب ESS التجريبي (2)؛ الإجازة الرسمية تؤثر على معاينة الحضور.','Official registration and pilot ESS delivery (2); official holidays affect attendance preview.')+'</p><div class="grid grid-cols-1 md:grid-cols-3 gap-3">'+field('number','رقم القرار','Decision number','number')+field('year','السنة','Year','number')+field('issued','تاريخ التحرير','Issue date','date')+'<label>'+t('نوع القرار','Decision type')+'<select id="lm-dec-type" class="hr-feature-input block w-full" onchange="lmDecisionToggleHoliday()"><option value="general">'+t('قرار إداري','Administrative decision')+'</option><option value="instruction">'+t('تعليمات إدارية','Administrative instructions')+'</option></select></label>'+field('title','موضوع القرار','Subject')+'</div><div id="lm-dec-holiday" class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3" hidden>'+field('original','تاريخ المناسبة الأصلي','Original occasion date','date')+field('from','بداية الإجازة الفعلية','Actual holiday start','date')+field('to','نهاية الإجازة الفعلية','Actual holiday end','date')+'<label><input id="lm-dec-recall" type="checkbox"> '+t('السماح بالتكليف بالعمل','Work assignment permitted')+'</label></div><label class="block mt-3">'+t('الحيثيات والمراجع','Recitals and references')+'<textarea id="lm-dec-recitals" rows="4" class="hr-feature-input block w-full"></textarea></label><label class="block mt-3">'+t('مواد القرار','Decision articles')+'<textarea id="lm-dec-body" rows="6" class="hr-feature-input block w-full"></textarea></label><div class="rounded-lg border border-sky-500/30 p-3 mt-3"><button type="button" class="portal-ghost-btn" onclick="lmDecisionAnalyzeUI()">'+t('تحليل الأثر التنفيذي','Analyze executive effects')+'</button><div id="lm-dec-analysis" class="mt-2"></div><label class="block mt-2">'+t('الأثر المؤكد','Confirmed effect')+'<select id="lm-dec-effect" class="hr-feature-input block w-full" onchange="lmDecisionToggleHoliday()"><option value="none">'+t('لا أثر تنفيذي','No executive effect')+'</option><option value="holiday">'+t('إجازة رسمية','Official holiday')+'</option><option value="schedule">'+t('تعديل مواعيد العمل مؤقتًا','Temporary working hours')+'</option><option value="annual_raise">'+t('العلاوة الدورية','Annual raise')+'</option><option value="review">'+t('أثر آخر — مراجعة دون تنفيذ','Other effect — review only')+'</option></select></label><div id="lm-dec-raise" hidden>'+field('raise-date','تاريخ سريان العلاوة','Raise effective date','date')+field('raise-rate','النسبة المعتمدة %','Approved rate %','number')+'</div><div id="lm-dec-hours" class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3" hidden>'+field('hours-reason','سبب التعديل','Reason')+field('hours-from','بداية التطبيق','First day','date')+field('hours-to','آخر يوم للتطبيق','Last day','date')+field('hours-start','الحضور المؤقت','Temporary start','time')+field('hours-end','الانصراف المؤقت','Temporary end','time')+field('hours-scope','النطاق: ALL أو أكواد الموظفين أو اسم الإدارة','Scope: ALL, employee codes or department')+'<label>'+t('الوردية','Shift')+'<select id="lm-dec-hours-shift" class="hr-feature-input"><option>ALL</option><option>A</option><option>B</option><option>C</option></select></label><p id="lm-dec-hours-return"></p></div></div><label class="block mt-3">'+t('صفة جهة الاعتماد','Approving authority title')+'<input id="lm-dec-authority" class="hr-feature-input block w-full"></label><p class="text-sm text-sky-300 mt-3">'+t('إقرار الاطلاع إلزامي عند النشر.','Acknowledgement is mandatory upon publishing.')+'</p><div class="flex flex-wrap gap-2 mt-4"><button class="portal-action-btn" onclick="lmDecisionSave()">'+t('اعتماد وتسجيل القرار','Register decision')+'</button><button class="portal-ghost-btn" onclick="lmDecisionEditing=null;lmDecisionPage()">'+t('قرار جديد','New decision')+'</button></div><p id="lm-dec-status" class="mt-3 text-sm" aria-live="polite"></p></div><div class="glass-card rounded-xl p-4"><h2 class="font-bold mb-3">'+t('سجل القرارات','Decision register')+'</h2><div id="lm-dec-list"></div></div>';
  const today=essCairoDay(Date.now());
  const defaults={year:today.slice(0,4),issued:today,type:'general',authority:t('رئيس مجلس الإدارة والعضو المنتدب','Chairman and Managing Director')};
  const data=lmDecisionDrafts.get(lmDecisionEditing)||defaults;
@@ -5065,7 +5089,7 @@ function lmDecisionPage(){
 }
 function lmDecisionCandidateEffects(body){
  const normalize=v=>String(v||'').replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[أإآ]/g,'ا').replace(/[\u064B-\u065F\u0640]/g,'').replace(/ة/g,'ه');
- const patterns=[['holiday_change',/(?:الغاء|ترحيل|تاجيل|استبدال).{0,50}اجازه/],['holiday',/اجازه\s+رسميه/],['schedule',/مواعيد العمل|تعديل الوردي|ساعات العمل/],['promotion',/ترقيه|ترقيت/],['transfer',/نقل\s+(?:الموظف|العامل|السيد)/],['salary',/علاوه|زياده.{0,30}(?:راتب|اجر)|تعديل الراتب/],['bonus',/مكافاه|حافز/],['penalty',/جزاء|خصم مالي|خصم من الراتب/]];
+ const patterns=[['holiday_change',/(?:الغاء|ترحيل|تاجيل|استبدال).{0,50}اجازه/],['holiday',/اجازه\s+رسميه/],['schedule',/مواعيد العمل|تعديل الوردي|ساعات العمل/],['promotion',/ترقيه|ترقيت/],['transfer',/نقل\s+(?:الموظف|العامل|السيد)/],['salary',/علاوه\s+دوريه/]];
  const result=[];
  for(const raw of String(body||'').split(/[\n؛;]+|[.!؟](?=\s|$)/).map(x=>x.trim()).filter(Boolean)){
   const n=normalize(raw), matches=patterns.flatMap(([type,re])=>{const m=re.exec(n);return m?[{type,index:m.index}]:[]}).filter(x=>x.type!=='holiday'||!patterns[0][1].test(n)).sort((a,b)=>a.index-b.index);
@@ -5086,7 +5110,7 @@ function lmDecisionAnalyzeText(title,body){
  for(const m of text.matchAll(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b|\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/g)){if(m[1])add(m[1],m[2],m[3]);else add(m[6],m[5],m[4]);}
  const months=['يناير','فبراير','مارس','ابريل','مايو','يونيو','يوليو','اغسطس','سبتمبر','اكتوبر','نوفمبر','ديسمبر'];
  for(const m of text.matchAll(/(\d{1,2})\s+(يناير|فبراير|مارس|ابريل|مايو|يونيو|يوليو|اغسطس|سبتمبر|اكتوبر|نوفمبر|ديسمبر)\s+(\d{4})/g))add(m[3],months.indexOf(m[2])+1,m[1]);
- const effects=[];for(const [key,re] of [['holiday_change',/(الغاء|ترحيل|تاجيل|استبدال).{0,50}اجازه/],['holiday',/اجازه\s+رسميه/],['schedule',/مواعيد العمل|تعديل الوردي|ساعات العمل/],['promotion',/ترقيه|ترقيت/],['transfer',/نقل الموظف|نقل العامل|نقل السيد/],['salary',/علاوه|زياده.{0,30}(راتب|اجر)|تعديل الراتب/],['bonus',/مكافاه|حافز/],['penalty',/جزاء|خصم مالي|خصم من الراتب/]])if(re.test(text))effects.push(key);
+ const effects=[];for(const [key,re] of [['holiday_change',/(الغاء|ترحيل|تاجيل|استبدال).{0,50}اجازه/],['holiday',/اجازه\s+رسميه/],['schedule',/مواعيد العمل|تعديل الوردي|ساعات العمل/],['promotion',/ترقيه|ترقيت/],['transfer',/نقل الموظف|نقل العامل|نقل السيد/],['salary',/علاوه\s+دوريه/]])if(re.test(text))effects.push(key);
  const codes=[...new Set([...text.matchAll(/(?:كود|رقم الموظف)\s*[:：]?\s*(\d+)/g)].map(m=>m[1]))];
  const amounts=[...text.matchAll(/(\d+(?:[.,]\d+)?)\s*(?:جنيه|جنيها|%)/g)].map(m=>m[0]);
  return {effects,dates,codes,amounts};
@@ -5094,13 +5118,13 @@ function lmDecisionAnalyzeText(title,body){
 function lmDecisionToggleHoliday(){
  const instruction=document.getElementById('lm-dec-type').value==='instruction',effect=document.getElementById('lm-dec-effect'),el=document.getElementById('lm-dec-holiday');
  if(instruction)effect.value='none';effect.disabled=instruction;
- const holiday=!instruction&&effect.value==='holiday';el.hidden=!holiday;el.style.display=holiday?'grid':'none';const h=document.getElementById('lm-dec-hours');if(h){h.hidden=instruction||effect.value!=='schedule';h.style.display=h.hidden?'none':'grid';}
+ const raise=document.getElementById('lm-dec-raise');if(raise){raise.hidden=instruction||effect.value!=='annual_raise';raise.style.display=raise.hidden?'none':'block';}const holiday=!instruction&&effect.value==='holiday';el.hidden=!holiday;el.style.display=holiday?'grid':'none';const h=document.getElementById('lm-dec-hours');if(h){h.hidden=instruction||effect.value!=='schedule';h.style.display=h.hidden?'none':'grid';}
 }
 function lmDecisionAnalyzeUI(){
  const get=id=>document.getElementById('lm-dec-'+id),a=lmDecisionAnalyzeText(get('title').value,get('body').value),t=hrText;
  const names={holiday:t('إجازة رسمية','Official holiday'),holiday_change:t('إلغاء أو ترحيل إجازة','Holiday change'),schedule:t('مواعيد العمل','Schedule'),promotion:t('ترقية','Promotion'),transfer:t('نقل','Transfer'),salary:t('راتب / علاوة','Salary'),bonus:t('مكافأة','Bonus'),penalty:t('جزاء','Penalty')};
  const instruction=get('type').value==='instruction';
- get('effect').value=instruction?'none':a.effects.length===1&&a.effects[0]==='holiday'?'holiday':a.effects.length===1&&a.effects[0]==='schedule'?'schedule':a.effects.length?'review':'none';
+ get('effect').value=instruction?'none':a.effects.length===1&&a.effects[0]==='holiday'?'holiday':a.effects.length===1&&a.effects[0]==='schedule'?'schedule':a.effects.length===1&&a.effects[0]==='salary'?'annual_raise':a.effects.length?'review':'none';
  if(get('effect').value==='holiday'&&a.dates.length===1){get('from').value=a.dates[0];get('to').value=a.dates[0];}
  get('analysis').textContent=(instruction?t('تعليمات دون تنفيذ. ','Instructions without execution. '):'')+t('الآثار المقترحة: ','Suggested effects: ')+(a.effects.map(x=>names[x]).join(' / ')||t('لم يتم التعرف على أثر','No recognized effect'))+' | '+t('التواريخ: ','Dates: ')+(a.dates.join(' / ')||'—')+' | '+t('الأكواد: ','Codes: ')+(a.codes.join(' / ')||'—')+' | '+t('القيم: ','Amounts: ')+(a.amounts.join(' / ')||'—')+' — '+t('راجع الأثر والتواريخ والنطاق قبل الاعتماد؛ الآثار الأخرى لا تنفذ آليًا.','Verify effect, dates and scope before approval; other effects are not executed automatically.');
  const candidates=instruction?[]:lmDecisionCandidateEffects(get('body').value);
@@ -5151,9 +5175,9 @@ function lmDecisionCollectReviews(rows,documentType,effect){
  if(effect==='holiday'&&r.type==='holiday'&&status!=='accepted')throw Error('HOLIDAY_REJECTED');
  if(effect==='holiday'&&r.type!=='holiday'&&status==='accepted')throw Error('MIXED_HOLIDAY');
  const code=r.code.value.trim(),date=r.date.value,detail=r.detail.value.trim(),amount=r.amount.value.trim();
- if(status==='accepted'&&r.type!=='holiday'&&(!date||(!code&&!['holiday_change','schedule'].includes(r.type))))throw Error('REVIEW_FIELDS');
+ if(status==='accepted'&&r.type!=='holiday'&&(!date||(!code&&!['holiday_change','schedule','salary'].includes(r.type))))throw Error('REVIEW_FIELDS');
  if(status==='accepted'&&['promotion','transfer','schedule','holiday_change'].includes(r.type)&&!detail)throw Error('REVIEW_FIELDS');
- if(status==='accepted'&&['salary','bonus','penalty'].includes(r.type)&&!amount)throw Error('REVIEW_FIELDS');
+ if(status==='accepted'&&['bonus','penalty'].includes(r.type)&&!amount)throw Error('REVIEW_FIELDS');
  return {id:'effect-'+(i+1),type:r.type,source:r.source,scope:code,effectiveDate:date,detail,amount,note:r.note.value.trim(),reviewStatus:status,executionStatus:status==='rejected'?'REJECTED':r.type==='holiday'&&effect==='holiday'?'ATTENDANCE_RULE_REGISTERED':'REVIEW_ONLY'};
  });
 }
@@ -5197,13 +5221,22 @@ async function lmDecisionSaveInternal(){
  try{
  const uid=portalAuth.currentUser.uid;
  const snap=await db.ref('administrative_decisions').once('value');
+ if(d.documentType==='decision'&&effect==='annual_raise'){
+ const date=document.getElementById('lm-dec-raise-date').value,raw=document.getElementById('lm-dec-raise-rate').value,rate=Number(raw),year=Number(date.slice(0,4));
+ if(!date||!raw.trim()||!Number.isFinite(rate)||rate<=0||rate>100||year<2020||year>2100)throw Error(t('راجع تاريخ ونسبة العلاوة','Check raise date and rate'));
+ if(d.reviewedEffects.some(x=>x.reviewStatus==='accepted'&&x.type!=='salary')||d.reviewedEffects.some(x=>x.type==='salary'&&x.reviewStatus==='rejected'))throw Error(t('راجع الآثار أو سجلها بقرار مستقل','Review effects or register separately'));
+ if(Object.values(snap.val()||{}).some(v=>v.status==='REGISTERED'&&v.annualRaise?.year===year))throw Error(t('توجد علاوة دورية مسجلة لهذه السنة','Annual raise already registered for this year'));
+ if(!await lmDialog(t('تأكيد ربط العلاوة بمحرك المعاينة دون تعديل الأجور: ','Link raise to preview without changing wages: ')+date+' | '+rate+'%',true))return;
+ d.annualRaise={year,rate,effectiveDate:date,mode:'PREVIEW_ONLY'};
+ for(const x of d.reviewedEffects)if(x.type==='salary'&&x.reviewStatus==='accepted')x.executionStatus='RAISE_PREVIEW_LINKED';
+ }
  if(d.documentType==='decision'&&effect==='schedule'){
  const get=k=>document.getElementById('lm-dec-hours-'+k).value.trim(),from=get('from'),to=get('to'),start=get('start'),end=get('end'),reason=get('reason'),scope=get('scope'),shift=get('shift');
  if(!from||!to||from>to||!start||!end||start===end||!reason||!scope)throw Error(t('استكمل فترة ومواعيد وسبب ونطاق التعديل','Complete temporary hours fields'));
  if(d.reviewedEffects.some(x=>x.reviewStatus==='accepted'&&x.type!=='schedule'))throw Error(t('سجل الآثار الأخرى بقرار مستقل','Register other effects separately'));
  const tokens=scope.split(/[,،\s]+/),codes=allEmployees.filter(e=>scope.toUpperCase()==='ALL'||tokens.includes(String(getEmployeeCode(e)))||lmV5ShiftDept(e)===lmV5Norm(scope)).map(e=>String(getEmployeeCode(e))).filter(Boolean);
  if(!codes.length)throw Error(t('لا يوجد موظفون مطابقون','No matching employees'));
- if(Object.values(snap.val()||{}).some(v=>{const x=v.temporaryHours;return v.status==='REGISTERED'&&x?.approved&&x.from<=to&&x.to>=from&&(x.shift==='ALL'||shift==='ALL'||x.shift===shift)&&x.codes.some(c=>codes.includes(c));}))throw Error(t('توجد فترة متعارضة','Overlapping temporary hours'));
+ if(lmTemporaryHoursRules(snap.val()||{},essCairoDay(Date.now())).some(x=>{return x.from<=to&&x.to>=from&&(x.shift==='ALL'||shift==='ALL'||x.shift===shift)&&x.codes.some(c=>codes.includes(c));}))throw Error(t('توجد فترة متعارضة','Overlapping temporary hours'));
  if(!await lmDialog(t('تأكيد المواعيد المؤقتة لعدد ','Confirm temporary hours for ')+codes.length+' | '+from+' → '+to+' | '+start+'–'+end+' | '+t('العودة: ','Resume: ')+lmV5ShiftAdd(to,1),true))return;
  d.temporaryHours={approved:true,from,to,start,end,reason,scope,shift,codes:[...new Set(codes)]};
  for(const x of d.reviewedEffects)if(x.type==='schedule'&&x.reviewStatus==='accepted')x.executionStatus='ATTENDANCE_RULE_REGISTERED';
@@ -5259,22 +5292,22 @@ async function lmDecisionRemoveDraft(key){
  if(!await lmDialog(hrText('حذف القرار التجريبي وإشعاره وإقراره نهائيًا؟','Permanently delete test decision and its notification and acknowledgement?'),true))return;
  try{
  const records=(await db.ref('administrative_decisions').once('value')).val()||{};
- const selected=records[key],originalKey=selected?.personnelCorrection?.originalId||key,d=records[originalKey];
+ const selected=records[key],originalKey=selected?.personnelCorrection?.originalId||selected?.temporaryHoursCorrection?.originalId||key,d=records[originalKey];
  if(!lmDecisionCanRemove(key,selected)||!lmDecisionCanRemove(originalKey,d))throw Error('NOT_TEST');
- const linked=Object.entries(records).filter(([id,v])=>v.personnelCorrection?.originalId===originalKey);
+ const linked=Object.entries(records).filter(([id,v])=>v.personnelCorrection?.originalId===originalKey||v.temporaryHoursCorrection?.originalId===originalKey);
  const ids=[originalKey,...linked.map(([id])=>id)],updates={},markers=[];
  if(linked.some(([id,v])=>!lmDecisionCanRemove(id,v)))throw Error('NOT_TEST');
  for(const e of Object.values(d.reviewedEffects||{})){
  if(!['promotion','transfer'].includes(e.type)||!/^\d+$/.test(e.scope))continue;
  const path=PORTAL_EMPLOYEE_COLLECTION+'/'+e.scope,emp=(await db.ref(path).once('value')).val(),marker=originalKey+'_'+e.id,applied=emp?.hr_decision_executions?.[marker];
  if(!emp)throw Error('EMPLOYEE_MISSING');
- const related=linked.filter(([id,v])=>v.personnelCorrection.effectId===e.id);
+ const related=linked.filter(([id,v])=>v.personnelCorrection?.effectId===e.id);
  if(!applied){if(related.length)throw Error(hrText('يوجد تصحيح غير مكتمل','Incomplete correction'));continue;}
  const c=applied.correction;
  if(!c||c.mode!=='cancel'||related.length!==1||related[0][0]!==c.decisionId||Object.keys(applied.before||{}).some(k=>emp[k]!==applied.before[k]))throw Error(hrText('يلزم إلغاء الأثر واستعادة القيم الأصلية قبل التنظيف','Cancel effect and restore original values before cleanup'));
  markers.push(path+'/hr_decision_executions/'+marker);
  }
- if(linked.some(([id,v])=>!Object.values(d.reviewedEffects||{}).some(e=>e.id===v.personnelCorrection.effectId)))throw Error('ORPHAN_CORRECTION');
+ if(linked.some(([id,v])=>v.personnelCorrection&&!Object.values(d.reviewedEffects||{}).some(e=>e.id===v.personnelCorrection.effectId)))throw Error('ORPHAN_CORRECTION');
  if(ids.length>1&&!await lmDialog(hrText('سيتم حذف القرار الأصلي والتصحيحات التجريبية المرتبطة معًا بعد التحقق من استعادة البيانات: ','Delete original and linked test corrections together after verifying restoration: ')+ids.join(' / '),true))return;
  for(const path of markers)updates[path]=null;
  const ip=await lmAuditWorkstation();
@@ -5392,7 +5425,8 @@ function lmDecisionList(){
  for(const [key,d] of lmDecisionDrafts){
   const row=document.createElement('div');row.className='flex flex-wrap items-center gap-3 border-b border-slate-600 py-3';
   const label=document.createElement('span');label.textContent=d.number+'/'+d.year+' — '+(d.documentType==='instruction'?hrText('تعليمات إدارية','Instructions'):hrText('قرار إداري','Decision'))+' — '+d.title+(d.type==='holiday'?' | '+d.from+' → '+d.to:'');
-  if(d.temporaryHours){const p=document.createElement('p'),x=d.temporaryHours;p.textContent=x.reason+' | '+x.from+' → '+x.to+' | '+x.start+'–'+x.end+' | '+hrText('العودة: ','Resume: ')+lmV5ShiftAdd(x.to,1);label.append(p);}if(d.reviewedEffects){const details=document.createElement('details');details.className='w-full text-sm';const summary=document.createElement('summary');summary.textContent=hrText('الآثار المسجلة للمراجعة','Recorded reviewed effects');details.append(summary);for(const r of Object.values(d.reviewedEffects)){const line=document.createElement('div');line.textContent=[r.type,r.scope,r.effectiveDate,r.detail,r.amount,r.reviewStatus==='rejected'?hrText('مرفوض','Rejected'):['ATTENDANCE_RULE_REGISTERED','ATTENDANCE_CORRECTION_REGISTERED'].includes(r.executionStatus)?hrText('قاعدة حضور مسجلة','Attendance rule registered'):hrText('مراجعة فقط — غير منفذ','Review only — not executed'),r.note].filter(Boolean).join(' | ');details.append(line);}label.append(details);}
+  if(d.annualRaise){const x=d.annualRaise,p=document.createElement('p');p.textContent=hrText('العلاوة الدورية — معاينة فقط: ','Annual raise — preview only: ')+x.effectiveDate+' | '+x.rate+'%';label.append(p);const open=document.createElement('button');open.className='portal-action-btn';open.textContent=hrText('فتح محرك العلاوات','Open raise engine');open.onclick=()=>{lmRaiseDraft.year=x.year;lmRaiseDraft.rate=x.rate;showHRPage('payroll');lmPayRaisePage();};row.append(open);}
+  if(d.temporaryHours){const p=document.createElement('p'),x=d.temporaryHours;const correction=[...lmDecisionDrafts].find(([id,v])=>v.temporaryHoursCorrection?.originalId===key);if(correction){const note=document.createElement('p');note.textContent=hrText('تم التصحيح بالقرار ','Corrected by ')+correction[0];label.append(note);}else if(x.to>=essCairoDay(Date.now())){const panel=document.createElement('div');panel.className='w-full border rounded p-3';const add=(type,placeholder,value='')=>{const el=document.createElement('input');el.type=type;el.placeholder=placeholder;el.value=value;el.className='hr-feature-input';panel.append(el);return el;};const reason=add('text',hrText('سبب التصحيح','Correction reason')),date=add('date','',essCairoDay(Date.now())),from=add('date','',x.from>date.value?x.from:date.value),to=add('date','',x.to),start=add('time','',x.start),end=add('time','',x.end);for(const [mode,ar,en] of [['cancel','إلغاء المواعيد من اليوم','Cancel hours from today'],['replace','تصحيح المواعيد','Correct hours']]){const btn=document.createElement('button');btn.className='portal-ghost-btn';btn.textContent=hrText(ar,en);btn.onclick=()=>lmDecisionCorrectHours(key,mode,reason.value,date.value,from.value,to.value,start.value,end.value);panel.append(btn);}row.append(panel);}p.textContent=x.reason+' | '+x.from+' → '+x.to+' | '+x.start+'–'+x.end+' | '+hrText('العودة: ','Resume: ')+lmV5ShiftAdd(x.to,1);label.append(p);}if(d.reviewedEffects){const details=document.createElement('details');details.className='w-full text-sm';const summary=document.createElement('summary');summary.textContent=hrText('الآثار المسجلة للمراجعة','Recorded reviewed effects');details.append(summary);for(const r of Object.values(d.reviewedEffects)){const line=document.createElement('div');line.textContent=[r.type,r.scope,r.effectiveDate,r.detail,r.amount,r.reviewStatus==='rejected'?hrText('مرفوض','Rejected'):['ATTENDANCE_RULE_REGISTERED','ATTENDANCE_CORRECTION_REGISTERED'].includes(r.executionStatus)?hrText('قاعدة حضور مسجلة','Attendance rule registered'):hrText('مراجعة فقط — غير منفذ','Review only — not executed'),r.note].filter(Boolean).join(' | ');details.append(line);}label.append(details);}
   for(const e of Object.values(d.reviewedEffects||{})){
    if(d.status!=='REGISTERED'||e.reviewStatus!=='accepted'||!['promotion','transfer'].includes(e.type))continue;
    const panel=document.createElement('div');panel.className='w-full border border-sky-500/30 rounded p-3';
@@ -5558,8 +5592,6 @@ function lmPortalTimePicker(input){
 }
 
 
-
-/* Disciplinary catalogue — verified initial sample, no payroll writes. */
 const lmDisciplinaryCatalogue=[
  {id:'5',group:1,ar:'مغادرة موقع العمل المحدد له أثناء ساعات العمل المقررة دون إذن أو مبرر مشروع',max:['إنذار','ربع يوم','نصف يوم','يوم']},
  {id:'6',group:1,ar:'ترك العمل والانصراف منه قبل المواعيد المحددة دون إذن أو عذر مقبول ولم يترتب عليه تعطيل سير العمل',max:['إنذار','يوم','يومان','ثلاثة أيام']},
