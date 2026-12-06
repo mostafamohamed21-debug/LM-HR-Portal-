@@ -5245,7 +5245,12 @@ async function lmDecisionSaveInternal(){
  }
  if(d.documentType==='decision'&&effect==='schedule'){
  const get=k=>document.getElementById('lm-dec-hours-'+k).value.trim(),from=get('from'),to=get('to'),start=get('start'),end=get('end'),reason=get('reason'),scope=get('scope'),shift=get('shift');
- if(!from||!to||from>to||!start||!end||start===end||!reason||!scope)throw Error(t('استكمل فترة ومواعيد وسبب ونطاق التعديل','Complete temporary hours fields'));
+ if(!from||!to)throw Error(t('حدد بداية ونهاية التطبيق','Select start and end dates'));
+ if(from>to)throw Error(t('آخر يوم للتطبيق يسبق البداية','End date precedes start date'));
+ if(!start)throw Error(t('حدد ساعة الحضور المؤقت','Select temporary arrival time'));
+ if(!end)throw Error(t('حدد ساعة الانصراف المؤقت','Select temporary departure time'));
+ if(start===end)throw Error(t('لا يمكن تطابق الحضور والانصراف','Arrival and departure cannot match'));
+ if(!reason||!scope)throw Error(t('حدد سبب التعديل ونطاقه','Select reason and scope'));
  if(d.reviewedEffects.some(x=>x.reviewStatus==='accepted'&&x.type!=='schedule'))throw Error(t('سجل الآثار الأخرى بقرار مستقل','Register other effects separately'));
  const departments=[...document.querySelectorAll('#lm-dec-hours-depts input:checked')].map(el=>el.value);
  if(scope==='DEPARTMENTS'&&!departments.length)throw Error(t('اختر إدارة واحدة على الأقل','Select at least one department'));
@@ -5617,7 +5622,7 @@ function lmPortalTimePicker(input){
  const h=unit(12,1,t('ساعة','Hour')),m=unit(59,0,t('دقيقة','Minute'));
  const period=button('',t('تبديل صباحاً ومساءً','Toggle AM/PM'),()=>{pm=!pm;paint();commit()});period.className='lm-time-period';
  function paint(){period.textContent=pm?t('مساءً','PM'):t('صباحًا','AM');period.setAttribute('aria-pressed',String(pm))}
- function commit(){const a=Number(h.field.value),b=Number(m.field.value);const valid=h.field.value!==''&&m.field.value!==''&&Number.isInteger(a)&&a>=1&&a<=12&&Number.isInteger(b)&&b>=0&&b<=59;input.value=valid?String(a%12+(pm?12:0)).padStart(2,'0')+':'+String(b).padStart(2,'0'):'';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));}
+ function commit(){if(h.field.value!==''&&m.field.value==='')m.field.value='00';const a=Number(h.field.value),b=Number(m.field.value);const valid=h.field.value!==''&&m.field.value!==''&&Number.isInteger(a)&&a>=1&&a<=12&&Number.isInteger(b)&&b>=0&&b<=59;input.value=valid?String(a%12+(pm?12:0)).padStart(2,'0')+':'+String(b).padStart(2,'0'):'';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));}
  const colon=document.createElement('span');colon.className='lm-time-colon';colon.textContent=':';
  if(input.value){const [a,b]=input.value.split(':').map(Number);h.field.value=String(a%12||12).padStart(2,'0');m.field.value=String(b).padStart(2,'0');pm=a>=12;}else{h.field.placeholder='--';m.field.placeholder='--';}
  paint();root.append(h.col,colon,m.col,period);input.after(root);input.style.display='none';
