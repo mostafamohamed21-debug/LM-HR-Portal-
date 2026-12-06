@@ -5257,17 +5257,33 @@ async function lmDecisionRemoveDraft(key){
  if(!portalIsAdmin()||!lmDecisionCanRemove(key,lmDecisionDrafts.get(key)))return;
  if(!await lmDialog(hrText('حذف القرار التجريبي وإشعاره وإقراره نهائيًا؟','Permanently delete test decision and its notification and acknowledgement?'),true))return;
  try{
- const d=(await db.ref('administrative_decisions/'+key).once('value')).val();
- if(!lmDecisionCanRemove(key,d))throw Error('NOT_TEST');
- if(d.personnelCorrection)throw Error(hrText('لا يمكن حذف قرار تصحيحي','Corrective decision cannot be deleted'));
- for(const e of Object.values(d.reviewedEffects||{})){if(!['promotion','transfer'].includes(e.type)||!/^\d+$/.test(e.scope))continue;const applied=(await db.ref(PORTAL_EMPLOYEE_COLLECTION+'/'+e.scope+'/hr_decision_executions/'+key+'_'+e.id).once('value')).val();if(applied)throw Error(hrText('لا يمكن حذف قرار منفذ؛ يلزم قرار تصحيحي','Executed decision cannot be deleted; corrective decision required'));}
- const notification='notifications/2/decision-'+key;
- const msg=(await db.ref(notification).once('value')).val();
- if(msg&&msg.decisionId!==key)throw Error('NOTIFICATION_MISMATCH');
- const updates={['administrative_decisions/'+key]:null};
- if(msg)updates[notification]=null;
- updates['decision_cleanup_audit/'+db.ref('decision_cleanup_audit').push().key]={decisionId:key,actorUid:portalAuth.currentUser.uid,createdAt:firebase.database.ServerValue.TIMESTAMP,action:'DELETE_TEST',number:d.number,year:d.year};
- updates['shift_audit/'+db.ref('shift_audit').push().key]={action:'DECISION_DELETE_TEST',key,code:'',date:d.issued||'',reason:d.number+'/'+d.year+' — '+d.title,actorUid:portalAuth.currentUser.uid,actorCode:'778',actorRole:'ADMIN',at:firebase.database.ServerValue.TIMESTAMP,workstationIP:await lmAuditWorkstation(),decisionId:key};
+ const records=(await db.ref('administrative_decisions').once('value')).val()||{};
+ const selected=records[key],originalKey=selected?.personnelCorrection?.originalId||key,d=records[originalKey];
+ if(!lmDecisionCanRemove(key,selected)||!lmDecisionCanRemove(originalKey,d))throw Error('NOT_TEST');
+ const linked=Object.entries(records).filter(([id,v])=>v.personnelCorrection?.originalId===originalKey);
+ const ids=[originalKey,...linked.map(([id])=>id)],updates={},markers=[];
+ if(linked.some(([id,v])=>!lmDecisionCanRemove(id,v)))throw Error('NOT_TEST');
+ for(const e of Object.values(d.reviewedEffects||{})){
+ if(!['promotion','transfer'].includes(e.type)||!/^\d+$/.test(e.scope))continue;
+ const path=PORTAL_EMPLOYEE_COLLECTION+'/'+e.scope,emp=(await db.ref(path).once('value')).val(),marker=originalKey+'_'+e.id,applied=emp?.hr_decision_executions?.[marker];
+ if(!emp)throw Error('EMPLOYEE_MISSING');
+ const related=linked.filter(([id,v])=>v.personnelCorrection.effectId===e.id);
+ if(!applied){if(related.length)throw Error(hrText('يوجد تصحيح غير مكتمل','Incomplete correction'));continue;}
+ const c=applied.correction;
+ if(!c||c.mode!=='cancel'||related.length!==1||related[0][0]!==c.decisionId||Object.keys(applied.before||{}).some(k=>emp[k]!==applied.before[k]))throw Error(hrText('يلزم إلغاء الأثر واستعادة القيم الأصلية قبل التنظيف','Cancel effect and restore original values before cleanup'));
+ markers.push(path+'/hr_decision_executions/'+marker);
+ }
+ if(linked.some(([id,v])=>!Object.values(d.reviewedEffects||{}).some(e=>e.id===v.personnelCorrection.effectId)))throw Error('ORPHAN_CORRECTION');
+ if(ids.length>1&&!await lmDialog(hrText('سيتم حذف القرار الأصلي والتصحيحات التجريبية المرتبطة معًا بعد التحقق من استعادة البيانات: ','Delete original and linked test corrections together after verifying restoration: ')+ids.join(' / '),true))return;
+ for(const path of markers)updates[path]=null;
+ const ip=await lmAuditWorkstation();
+ for(const id of ids){
+ const rec=records[id],notification='notifications/2/decision-'+id,msg=(await db.ref(notification).once('value')).val();
+ if(msg&&msg.decisionId!==id)throw Error('NOTIFICATION_MISMATCH');
+ updates['administrative_decisions/'+id]=null;if(msg)updates[notification]=null;
+ updates['decision_cleanup_audit/'+db.ref('decision_cleanup_audit').push().key]={decisionId:id,actorUid:portalAuth.currentUser.uid,createdAt:firebase.database.ServerValue.TIMESTAMP,action:'DELETE_TEST',number:rec.number,year:rec.year};
+ updates['shift_audit/'+db.ref('shift_audit').push().key]={action:'DECISION_DELETE_TEST',key:id,code:'',date:rec.issued||'',reason:rec.number+'/'+rec.year+' — '+rec.title,actorUid:portalAuth.currentUser.uid,actorCode:'778',actorRole:'ADMIN',at:firebase.database.ServerValue.TIMESTAMP,workstationIP:ip,decisionId:id};
+ }
  await db.ref().update(updates);await lmDecisionLoad();
  const saveButton=document.querySelector('#hr-administrative-decisions-view button[onclick="lmDecisionSave()"]');if(saveButton?.dataset.registered==='1'){lmDecisionEditing=null;lmDecisionPage();}
  lmAttReadCache=null;
@@ -5384,7 +5400,7 @@ function lmDecisionList(){
    if(!done){const hint=document.createElement('p');hint.textContent=hrText('تسجيل القرار وحده لا يعدل الملف؛ أدخل القيمتين واضغط معاينة وتنفيذ.','Registration alone does not update the profile; enter both values and apply.');panel.append(hint);const ar=document.createElement('input'),en=document.createElement('input');for(const [el,ph] of [[ar,'القيمة العربية'],[en,'English value']]){el.className='hr-feature-input';el.placeholder=ph;panel.append(el);}ar.value=e.detail||'';const apply=document.createElement('button');apply.className='portal-action-btn';apply.textContent=hrText('معاينة وتنفيذ','Preview and apply');apply.disabled=!e.effectiveDate||e.effectiveDate>essCairoDay(Date.now());apply.onclick=()=>lmDecisionApplyPersonnel(key,e.id,ar.value,en.value);panel.append(apply);}if(!done?.correction){const reason=document.createElement('input');reason.className='hr-feature-input';reason.placeholder=hrText('سبب الإلغاء أو التصحيح','Cancellation or correction reason');panel.append(reason);const cancel=document.createElement('button');cancel.className='portal-ghost-btn';cancel.textContent=hrText('إلغاء الأثر','Cancel effect');cancel.onclick=()=>lmDecisionCorrectPersonnel(key,e.id,reason.value,'cancel','','');panel.append(cancel);if(done){const ar=document.createElement('input'),en=document.createElement('input');ar.placeholder='القيمة العربية المصححة';en.placeholder='Corrected English value';ar.className=en.className='hr-feature-input';panel.append(ar,en);const fix=document.createElement('button');fix.className='portal-ghost-btn';fix.textContent=hrText('تصحيح الأثر','Correct effect');fix.onclick=()=>lmDecisionCorrectPersonnel(key,e.id,reason.value,'replace',ar.value,en.value);panel.append(fix);}}else{const note=document.createElement('p');note.textContent=hrText('تم الإلغاء / التصحيح بالقرار ','Cancelled / corrected by ')+done.correction.decisionId;panel.append(note);}row.append(panel);
   }
   const btn=document.createElement('button');btn.className='portal-ghost-btn';btn.textContent=d.status==='DRAFT'?hrText('حذف المسودة','Delete draft'):hrText('إعادة إرسال / متابعة الإقرار','Retry delivery / check acknowledgement');btn.onclick=async()=>{if(d.status==='DRAFT')return lmDecisionRemoveDraft(key);try{await lmDecisionDeliver(key,d);const a=(await db.ref('notifications/2/decision-'+key+'/acknowledgement').once('value')).val();await lmDialog(a?.status==='ACKNOWLEDGED'?hrText('تم الإقرار بالاطلاع','Acknowledged'):hrText('لم يتم الإقرار بالاطلاع بعد','Not acknowledged yet'));}catch(e){await lmDialog(e.code||e.message);}};
-  if(lmDecisionCanRemove(key,d)&&!d.personnelCorrection){label.append(document.createTextNode(' — '+hrText('تجريبي','TEST')));const del=document.createElement('button');del.className='portal-ghost-btn';del.textContent=hrText('حذف تجريبي','Delete test');del.onclick=()=>lmDecisionRemoveDraft(key);row.append(label);if(d.status!=='DRAFT')row.append(btn);row.append(del);}else{row.append(label);if(d.status!=='DRAFT')row.append(btn);}host.append(row);
+  if(lmDecisionCanRemove(key,d)){label.append(document.createTextNode(' — '+hrText('تجريبي','TEST')));const del=document.createElement('button');del.className='portal-ghost-btn';del.textContent=hrText('حذف تجريبي','Delete test');del.onclick=()=>lmDecisionRemoveDraft(key);row.append(label);if(d.status!=='DRAFT')row.append(btn);row.append(del);}else{row.append(label);if(d.status!=='DRAFT')row.append(btn);}host.append(row);
  }
  if(!lmDecisionDrafts.size)host.textContent=hrText('لا توجد قرارات','No decisions');
 }
