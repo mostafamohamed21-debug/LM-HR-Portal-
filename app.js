@@ -867,10 +867,10 @@ const hrText=(ar,en)=>currentLang==='ar'?ar:en;
 function showHRPage(page){
     if(page!=='employees' && fahdHasUnsavedChanges()&&!window.fahdNavigationApproved){fahdGuardNavigation(()=>showHRPage(page));return;}
 
-    if(!['dashboard','employees','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions'].includes(page))return;
+    if(!['dashboard','employees','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions','disciplinary'].includes(page))return;
     hrActivePage=page;
     if(portalInitialized&&portalIsAdmin())sessionStorage.setItem('lm_active_page',page);
-    ['dashboard','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions'].forEach(p=>document.getElementById('hr-'+p+'-view')?.classList.toggle('hidden',p!==page));
+    ['dashboard','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions','disciplinary'].forEach(p=>document.getElementById('hr-'+p+'-view')?.classList.toggle('hidden',p!==page));
     const list=document.getElementById('employees-list-view'),profile=document.getElementById('employee-profile-view');
     if(page==='employees'){if(activeEmployeeCode!==null){if(profile){profile.classList.remove('hidden');profile.style.display='block';}if(list){list.classList.add('hidden');list.style.display='none';}}else{if(list){list.classList.remove('hidden');list.style.display='block';}if(profile){profile.classList.add('hidden');profile.style.display='none';}}}
     else {if(list){list.classList.add('hidden');list.style.display='none';}if(profile){profile.classList.add('hidden');profile.style.display='none';}}
@@ -882,6 +882,7 @@ function renderHRWorkspace(){
     document.querySelectorAll('.hr-nav [data-ar]').forEach(el=>{el.textContent=el.dataset[currentLang]});
     if(hrActivePage==='reports')lmReportsCenter();
     if(hrActivePage==='administrative-decisions')lmDecisionPage();
+    if(hrActivePage==='disciplinary')lmDisciplinaryPage();
     if(hrActivePage==='dashboard'){renderRichDashboard();}
     if(hrActivePage==='service-center') lm29ServiceCenter();
     if(['clinic','complaints','chat'].includes(hrActivePage)) lmPhase2Standalone(hrActivePage);
@@ -5556,3 +5557,27 @@ function lmPortalTimePicker(input){
  paint();root.append(h.col,colon,m.col,period);input.after(root);input.style.display='none';
 }
 
+
+
+/* Disciplinary catalogue — verified initial sample, no payroll writes. */
+const lmDisciplinaryCatalogue=[
+ {id:'5',group:1,ar:'مغادرة موقع العمل المحدد له أثناء ساعات العمل المقررة دون إذن أو مبرر مشروع',max:['إنذار','ربع يوم','نصف يوم','يوم']},
+ {id:'6',group:1,ar:'ترك العمل والانصراف منه قبل المواعيد المحددة دون إذن أو عذر مقبول ولم يترتب عليه تعطيل سير العمل',max:['إنذار','يوم','يومان','ثلاثة أيام']},
+ {id:'10',group:1,ar:'الغياب عن العمل دون عذر مقبول',max:['يوم','يومان','ثلاثة أيام','خمسة أيام']},
+ {id:'15',group:2,ar:'عدم تخصيص وقت العمل لأداء واجبات ومهام العمل أو التواجد في غير محل العمل دون إذن أو عذر مقبول',max:['يوم','يومان','ثلاثة أيام','أربعة أيام']},
+ {id:'65',group:3,ar:'ممارسة أي فعل يعد تمييزاً أو تفرقة غير مشروعة في المعاملة أو فرص العمل أو التدريب أو الترقية أو الأجور أو المزايا الوظيفية بين العاملين',max:['إنذار','يوم','يومان','خمسة أيام']},
+ {id:'84',group:4,ar:'استخدام البريد الإلكتروني أو الأنظمة أو التطبيقات الإلكترونية الخاصة بالمنشأة في غير الأغراض المصرح بها أو بالمخالفة للتعليمات',max:['إنذار','يوم','يومان','ثلاثة أيام']},
+ {id:'95',group:5,ar:'مخالفة القواعد والتعليمات الصحية المقررة في أماكن العمل أو التابعة للعمل',max:['يوم','يومان','ثلاثة أيام','أربعة أيام']}
+];
+function lmDisciplinaryPage(){
+ const root=document.getElementById('hr-disciplinary-view');if(!root)return;
+ if(!portalIsAdmin()){root.textContent=hrText('غير مصرح بالدخول','Access denied');return;}
+ const t=hrText,groups=['مواعيد العمل','نظام العمل والانضباط الوظيفي','السلوك الوظيفي','التحول الرقمي وأمن المعلومات','السلامة والصحة المهنية وتأمين بيئة العمل'];
+ root.innerHTML='<h1 class="text-2xl font-bold mb-4">'+t('الجزاءات والمخالفات التأديبية','Disciplinary offences and sanctions')+'</h1><div class="glass-card rounded-xl p-4 mb-4"><p class="text-amber-300">'+t('معاينة أولية: سبعة بنود مختارة من اللائحة المصورة؛ لا حفظ أو اعتماد أو خصم.','Initial preview: seven selected catalogue entries; no saving, approval or deduction.')+'</p><div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3"><label>'+t('الموظف','Employee')+'<select id="lm-disc-employee" class="hr-feature-input block w-full"></select></label><label>'+t('المجموعة','Group')+'<select id="lm-disc-group" class="hr-feature-input block w-full"></select></label><label>'+t('المخالفة','Offence')+'<select id="lm-disc-offence" class="hr-feature-input block w-full"></select></label><label>'+t('تاريخ الواقعة','Incident date')+'<input type="date" id="lm-disc-date" class="hr-feature-input block w-full"></label><label>'+t('مرة الارتكاب (معاينة يدوية فقط)','Occurrence (manual preview only)')+'<select id="lm-disc-count" class="hr-feature-input block w-full"><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option></select></label></div><div id="lm-disc-result" class="mt-4"></div></div>';
+ const get=id=>document.getElementById('lm-disc-'+id),add=(el,v,label)=>{const o=document.createElement('option');o.value=v;o.textContent=label;el.append(o);};
+ add(get('employee'),'','—');for(const e of allEmployees){const c=String(getEmployeeCode(e)||'');if(c)add(get('employee'),c,c+' — '+(e['الاسم']||e['الاسم ']||e['اسم الموظف']||''));}
+ groups.forEach((g,i)=>add(get('group'),String(i+1),g));get('date').value=essCairoDay(Date.now());
+ const preview=()=>{const x=lmDisciplinaryCatalogue.find(x=>x.id===get('offence').value);get('result').textContent=x?x.ar+' | '+t('الحد الأقصى للجزاء: ','Maximum sanction: ')+x.max[Number(get('count').value)]+' — '+t('للمراجعة فقط','Review only'):'';};
+ const fill=()=>{get('offence').replaceChildren();lmDisciplinaryCatalogue.filter(x=>x.group===Number(get('group').value)).forEach(x=>add(get('offence'),x.id,x.id+' — '+x.ar));preview();};
+ get('group').onchange=fill;get('offence').onchange=get('count').onchange=preview;fill();
+}
