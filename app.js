@@ -3367,7 +3367,7 @@ function lmTemporaryHoursMatches(r,emp,code){
 function lmTemporaryHoursOverlap(a,b){
  if(a.scope==='ALL'||b.scope==='ALL')return true;
  if(a.scope==='DEPARTMENTS'&&b.scope==='DEPARTMENTS')return (a.departments||[]).some(d=>(b.departments||[]).includes(d));
- return allEmployees.some(e=>lmTemporaryHoursMatches(a,e,getEmployeeCode(e))&&lmTemporaryHoursMatches(b,e,getEmployeeCode(e)))||(a.codes||[]).some(c=>(b.codes||[]).includes(c));
+ return allEmployees.some(e=>lmTemporaryHoursMatches(a,e,getEmployeeCode(e))&&lmTemporaryHoursMatches(b,e,getEmployeeCode(e)))||(a.scope!=='DEPARTMENTS'&&b.scope!=='DEPARTMENTS'&&(a.codes||[]).some(c=>(b.codes||[]).includes(c)));
 }
 function lmTemporaryHoursFor(rules,code,date,shift,emp){return rules.find(r=>r.from<=date&&date<=r.to&&lmTemporaryHoursMatches(r,emp,code)&&(r.shift==='ALL'||r.shift===shift))||null;}
 function lmDecisionCorrectionRanges(records,today){
@@ -5313,9 +5313,9 @@ async function lmDecisionRemoveDraft(key){
  if(!await lmDialog(hrText('حذف القرار التجريبي وإشعاره وإقراره نهائيًا؟','Permanently delete test decision and its notification and acknowledgement?'),true))return;
  try{
  const records=(await db.ref('administrative_decisions').once('value')).val()||{};
- const selected=records[key],originalKey=selected?.personnelCorrection?.originalId||selected?.temporaryHoursCorrection?.originalId||key,d=records[originalKey];
+ const selected=records[key],originalKey=selected?.personnelCorrection?.originalId||selected?.temporaryHoursCorrection?.originalId||selected?.holidayCorrection?.originalId||key,d=records[originalKey];
  if(!lmDecisionCanRemove(key,selected)||!lmDecisionCanRemove(originalKey,d))throw Error('NOT_TEST');
- const linked=Object.entries(records).filter(([id,v])=>v.personnelCorrection?.originalId===originalKey||v.temporaryHoursCorrection?.originalId===originalKey);
+ const linked=Object.entries(records).filter(([id,v])=>v.personnelCorrection?.originalId===originalKey||v.temporaryHoursCorrection?.originalId===originalKey||v.holidayCorrection?.originalId===originalKey);
  const ids=[originalKey,...linked.map(([id])=>id)],updates={},markers=[];
  if(linked.some(([id,v])=>!lmDecisionCanRemove(id,v)))throw Error('NOT_TEST');
  for(const e of Object.values(d.reviewedEffects||{})){
@@ -5436,6 +5436,7 @@ async function lmDecisionCorrectPersonnel(key,effectId,reason,mode,ar,en){
  stage='REFRESH';
  await loadEmployeesFromFirebase();await lmDecisionLoad();
  try{await lmDecisionAudit('DECISION_PERSONNEL_CORRECTION',correctionId,record,ip,e.scope);}catch(err){console.warn('Correction audit mirror',err);}
+ try{await lmDecisionDeliver(correctionId,record);}catch(err){await lmDialog(t('تم تنفيذ التصحيح؛ تعذر إرسال الإشعار. استخدم إعادة الإرسال من السجل: ','Correction applied; notification failed. Retry delivery from register: ')+correctionId+' | '+(err.code||err.message));return;}
  await lmDialog(t('تم تنفيذ التصحيح رقم ','Correction applied: ')+correctionId);
  }catch(err){await lmDialog(t('تعذر التصحيح: ','Correction failed: ')+' ['+stage+'] '+(err.code||err.message));}
 }
