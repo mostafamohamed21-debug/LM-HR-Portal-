@@ -1376,6 +1376,13 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
 })();
 </script>
 <style>.lacto-connect-panel{padding:12px;min-width:0;overflow:auto;color:inherit}.lacto-connect-panel input,.lacto-connect-panel textarea{width:100%;box-sizing:border-box;color:inherit;background:transparent;border:1px solid currentColor;border-radius:8px;padding:8px}.lacto-connect-panel button{margin:4px;padding:7px 12px;border-radius:8px;cursor:pointer}.lacto-connect-panel h2{font-size:1rem}</style>
+<style>
+.lc-shell{--lc-accent:#168ca5;--lc-line:var(--border-color,#64748b55);--lc-surface:var(--card-bg,transparent);display:flex;flex-direction:column;gap:12px;min-height:0}
+.lc-header{padding:14px 18px;border-bottom:1px solid var(--lc-line)}.lc-header h2{margin:0;font-size:1.15rem;letter-spacing:.04em}.lc-header small{opacity:.7}
+.lc-layout{display:grid;grid-template-columns:minmax(180px,30%) minmax(0,1fr);direction:rtl;gap:12px;min-height:360px}.lc-sidebar,.lc-thread{border:1px solid var(--lc-line);border-radius:14px;background:var(--lc-surface);padding:12px;min-width:0;display:flex;flex-direction:column;gap:8px}.lc-sidebar h3,.lc-thread h3{font-size:.9rem;margin:0 0 6px}.lc-inbox,.lc-results{display:flex;flex-direction:column;gap:5px;max-height:220px;overflow:auto}.lc-inbox button,.lc-results button{text-align:start;background:transparent;color:inherit;border:1px solid var(--lc-line)}.lc-messages{display:flex;flex-direction:column;gap:10px;overflow:auto;min-height:180px;max-height:45vh;flex:1;white-space:pre-wrap}.lc-bubble{align-self:flex-start;max-width:85%;overflow-wrap:anywhere;padding:10px 13px;border-radius:14px;background:#64748b25}.lc-bubble.lc-mine{align-self:flex-end;background:#168ca5;color:white}.lc-bubble small{display:block;opacity:.75;font-size:.68rem;margin-top:5px}.lc-composer{display:flex;align-items:center;gap:8px}.lc-composer textarea{min-height:44px;resize:vertical}.lc-composer button{background:var(--lc-accent);color:white;border:0;white-space:nowrap}.lc-composer button:disabled{opacity:.45}.lc-shell button:focus-visible{outline:2px solid var(--lc-accent)}
+#chatbot-window:has(.lc-shell){width:min(850px,calc(100vw - 24px));max-height:85vh;overflow:auto}
+@media(max-width:600px){.lc-layout{grid-template-columns:1fr;min-height:0}.lc-inbox,.lc-results{max-height:110px}.lc-messages{max-height:32vh}.lc-header{padding:8px}}
+</style>
 </body>
 </html>
 <style id="lm-pending-summary-only">
