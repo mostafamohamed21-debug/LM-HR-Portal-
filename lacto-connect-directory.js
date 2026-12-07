@@ -14,7 +14,15 @@ async function sync(db){
   records[code]={status:a.status,authUid:a.authUid,departmentId:field(e,'الإدارة','department'),sectionId:field(e,'القسم','section')};
   directory[code]={uid:a.authUid,name:field(e,'اسم الموظف','name'),nameEn:field(e,'emp_name _en'),department:records[code].departmentId};
  }
+ const adminUid=g.firebase.auth().currentUser?.uid;
+ if(adminUid!=='iwiAJHISsqaMAVtT3NG3SNqaQ7m2')throw Error('Authorized Portal session required');
+ if(!Object.values(records).some(r=>r.authUid===adminUid)){
+  if(directory.HR)throw Error('Reserved HR directory code already used');
+  records.HR={status:'Active',authUid:adminUid,departmentId:'',sectionId:''};
+  directory.HR={uid:adminUid,name:'الموارد البشرية',nameEn:'Human Resources',department:''};
+ }
  const plan=g.planLactoConnectMembership(records);
+ plan.groups.company.publishers={[adminUid]:true};
  const base=db.ref('lacto_connect');
  const conversations=(await base.child('conversations').once('value')).val()||{};
  const active_codes=Object.fromEntries(Object.entries(directory).map(([code,e])=>[e.uid,code]));
