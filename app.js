@@ -3147,6 +3147,32 @@ async function lmZkCheckHealth(){
  catch(e){el.textContent=hrText('Bridge غير متصل — افحص الخدمة والمتصفح','Bridge offline — check service/browser');el.className='text-xs text-amber-300';}
 }
 // Local ZKTeco bridge: explicit user-triggered read-only pull, staged for existing Firebase import approval.
+
+ // Clock incident preview: no database writes; bounds are ORIGINAL device timestamps.
+ let lmClockPreviewRows=[];
+ function lmClockShiftStamp(value,minutes){
+ const m=String(value).match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})$/);
+ if(!m)return null;
+ const t=Date.parse(m[1]+'T'+m[2]+'Z');
+ if(!Number.isFinite(t)||new Date(t).toISOString().slice(0,19)!==m[1]+'T'+m[2])return null;
+ return new Date(t+minutes*60000).toISOString().slice(0,19).replace('T',' ');
+ }
+ function lmClockDevice(r){const m=String(r.source||'').trim().match(/^(?:ZKTeco\s*#?\s*)?([1-4])$/i);return m?m[1]:'';}
+ function lmClockPreviewPanel(){
+ return '<div class="hr-panel mt-3"><h3 class="text-sky-300 font-bold">'+hrText('معاينة تصحيح توقيت البصمات','Clock correction preview')+'</h3><p class="text-amber-200 text-xs">'+hrText('معاينة فقط. الحدود حسب التاريخ والوقت الأصلي المسجل بالجهاز، وليست الساعة الفعلية. لا يتم الحفظ.','Preview only. Bounds use original recorded device time, not actual time. No saving.')+'</p><div class="grid grid-cols-1 md:grid-cols-2 gap-2"><label>'+hrText('الجهاز','Device')+'<select id="lm-clock-device" class="hr-feature-input"><option value="">—</option>'+[1,2,3,4].map(n=>'<option>'+n+'</option>').join('')+'</select></label><label>'+hrText('التصحيح بالدقائق (سالب أو موجب)','Correction minutes (signed)')+'<input id="lm-clock-minutes" type="number" step="1" min="-1440" max="1440" class="hr-feature-input"></label><label>'+hrText('أول توقيت أصلي شامل','First original timestamp inclusive')+'<input id="lm-clock-from" type="datetime-local" step="1" class="hr-feature-input"></label><label>'+hrText('نهاية النطاق غير شاملة','End of original range exclusive')+'<input id="lm-clock-to" type="datetime-local" step="1" class="hr-feature-input"></label></div><button class="portal-ghost-btn mt-2" onclick="lmClockPreviewRun()">'+hrText('معاينة التصحيح','Preview correction')+'</button><div id="lm-clock-result" class="mt-2"></div></div>';
+ }
+ function lmClockPreviewRun(){
+ if(!portalIsAdmin())return;
+ const out=document.getElementById('lm-clock-result');if(!out)return;
+ const get=id=>document.getElementById(id)?.value||'';
+ const norm=v=>lmClockShiftStamp(v.length===16?v+':00':v,0);
+ const dev=get('lm-clock-device'),from=norm(get('lm-clock-from')),to=norm(get('lm-clock-to')),raw=get('lm-clock-minutes'),minutes=Number(raw);
+ if(!dev||!from||!to||from>=to||!raw||!Number.isInteger(minutes)||!minutes||Math.abs(minutes)>1440){out.textContent=hrText('راجع الجهاز والنطاق ومعامل التصحيح','Check device, bounds and correction');return;}
+ const rows=lmClockPreviewRows.filter(r=>lmClockDevice(r)===dev).map(r=>({r,original:lmClockShiftStamp(r.timestamp,0)})).filter(x=>x.original&&x.original>=from&&x.original<to);
+ const esc=hrEscape;
+ out.innerHTML='<p>'+hrText('عدد البصمات المطابقة في السحب الحالي','Matching punches in current pull')+': '+rows.length+'</p><div style="max-height:400px;overflow:auto"><table class="hr-feature-table"><thead><tr><th>Code</th><th>Device</th><th>Original</th><th>Proposed</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.r.code)+'</td><td>'+esc(dev)+'</td><td>'+esc(x.original)+'</td><td>'+esc(lmClockShiftStamp(x.original,minutes))+'</td></tr>').join('')+'</tbody></table></div>';
+ }
+
 async function lmZkPull(){
  const status=document.getElementById('lm-zk-status'),button=document.getElementById('lm-zk-pull');
  if(!portalIsAdmin()){status.textContent=hrText('يلزم حساب الإدارة','Admin required');return;}
@@ -3157,7 +3183,7 @@ async function lmZkPull(){
  const allCodes=new Set((allEmployees||[]).map(e=>String(getEmployeeCode(e))));
  const devices=[...document.querySelectorAll('.lm-zk-device:checked')].map(e=>e.value);
  if(!devices.length){status.textContent=hrText('اختر جهازًا واحدًا على الأقل','Select a device');return;}
- button.disabled=true;status.textContent=hrText('جاري سحب السجلات...','Pulling records...');
+ lmClockPreviewRows=[];button.disabled=true;status.textContent=hrText('جاري سحب السجلات...','Pulling records...');
  try{
   const qs=new URLSearchParams({from,to,devices:devices.join(',')});
   const res=await fetch(LM_ZK_BRIDGE+'/api/punches?'+qs,{signal:AbortSignal.timeout(180000)});
@@ -3172,9 +3198,11 @@ async function lmZkPull(){
   const duplicates=rows.length-unique.size;
   const clean=[...unique.values()];
   const parsed=clean.length?hrImportRows('attendance',clean):{result:[],errors:[]};
+  lmClockPreviewRows=incomplete?[]:rows.map(r=>({...r}));
   hrImportState.attendance={records:incomplete?[]:parsed.result,errors:parsed.errors,filename:'ZKTeco_'+from+'_'+to+'.csv'};
   const preview=document.getElementById('hr-import-preview-attendance');
   if(preview)preview.innerHTML='<p>'+hrEscape(hrText('معاينة السحب','Pull preview'))+': '+parsed.result.length+' / '+data.records.length+'</p><p class="text-xs text-amber-200">'+hrText('أكواد غير موجودة','Unknown employee codes')+': '+unknown+' · '+hrText('خارج الفلاتر','Filtered out')+': '+filtered+' · '+hrText('مكرر مطابق','Exact duplicates')+': '+duplicates+' · '+hrText('أخطاء البيانات','Validation errors')+': '+parsed.errors.length+'</p>'+(parsed.errors.length?'<p class="text-rose-300">'+parsed.errors.slice(0,10).map(hrEscape).join('; ')+'</p>':'')+'<div class="overflow-x-auto"><table class="hr-feature-table"><thead><tr><th>Code</th><th>Timestamp</th><th>Source</th></tr></thead><tbody>'+parsed.result.slice(0,30).map(r=>'<tr><td>'+hrEscape(r.code)+'</td><td>'+hrEscape(r.timestamp)+'</td><td>'+hrEscape(r.source)+'</td></tr>').join('')+'</tbody></table></div>'+(!incomplete&&parsed.result.length&&!parsed.errors.length?'<button class="portal-action-btn px-4 py-2 mt-3 rounded-xl" onclick="hrCommitImport(\'attendance\')">'+hrText('مراجعة وحفظ الدفعة في Firebase','Review and save to Firebase')+'</button>':'');
+  if(preview&&!incomplete&&lmClockPreviewRows.length)preview.insertAdjacentHTML('beforeend',lmClockPreviewPanel());
   status.textContent=(incomplete?hrText('تحذير: سحب غير مكتمل، الحفظ معطل. ','Warning: incomplete pull; saving disabled. '):'')+(data.devices||[]).map(d=>'#'+d.id+': '+(d.ok?d.count+' OK':hrText('خطأ: ','Error: ')+d.error)).join(' | ');
   document.getElementById('lm-zk-devices-status').textContent=status.textContent;
  }catch(e){hrImportState.attendance={records:[],errors:[String(e.message||e)],filename:''};status.textContent=hrText('تعذر السحب: ','Pull failed: ')+e.message;}
