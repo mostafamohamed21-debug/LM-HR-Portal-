@@ -3223,7 +3223,7 @@ async function lmZkPull(){
   hrImportState.attendance={records:incomplete?[]:parsed.result,errors:parsed.errors,filename:'ZKTeco_'+from+'_'+to+'.csv'};
   const preview=document.getElementById('hr-import-preview-attendance');
   if(preview)preview.innerHTML='<p>'+hrEscape(hrText('معاينة السحب','Pull preview'))+': '+parsed.result.length+' / '+data.records.length+'</p><p class="text-xs text-amber-200">'+hrText('أكواد غير موجودة','Unknown employee codes')+': '+unknown+' · '+hrText('خارج الفلاتر','Filtered out')+': '+filtered+' · '+hrText('مكرر مطابق','Exact duplicates')+': '+duplicates+' · '+hrText('أخطاء البيانات','Validation errors')+': '+parsed.errors.length+'</p>'+(parsed.errors.length?'<p class="text-rose-300">'+parsed.errors.slice(0,10).map(hrEscape).join('; ')+'</p>':'')+'<div class="overflow-x-auto"><table class="hr-feature-table"><thead><tr><th>Code</th><th>Timestamp</th><th>Source</th></tr></thead><tbody>'+parsed.result.slice(0,30).map(r=>'<tr><td>'+hrEscape(r.code)+'</td><td>'+hrEscape(r.timestamp)+'</td><td>'+hrEscape(r.source)+'</td></tr>').join('')+'</tbody></table></div>'+(!incomplete&&parsed.result.length&&!parsed.errors.length?'<button class="portal-action-btn px-4 py-2 mt-3 rounded-xl" onclick="hrCommitImport(\'attendance\')">'+hrText('مراجعة وحفظ الدفعة في Firebase','Review and save to Firebase')+'</button>':'');
-  if(preview&&!incomplete&&lmClockPreviewRows.length)preview.insertAdjacentHTML('beforeend',lmClockPreviewPanel());
+  if(preview&&!incomplete&&lmClockPreviewRows.length){preview.insertAdjacentHTML('beforeend',lmClockPreviewPanel());for(const id of ['lm-clock-from-time','lm-clock-to-time'])lmPortalTimePicker(document.getElementById(id),{hour24:true,seconds:true});}
   status.textContent=(incomplete?hrText('تحذير: سحب غير مكتمل، الحفظ معطل. ','Warning: incomplete pull; saving disabled. '):'')+(data.devices||[]).map(d=>'#'+d.id+': '+(d.ok?d.count+' OK':hrText('خطأ: ','Error: ')+d.error)).join(' | ');
   document.getElementById('lm-zk-devices-status').textContent=status.textContent;
  }catch(e){hrImportState.attendance={records:[],errors:[String(e.message||e)],filename:''};status.textContent=hrText('تعذر السحب: ','Pull failed: ')+e.message;}
@@ -5704,7 +5704,7 @@ function lmFifoAuditImpact(plan,previous,next){
 
 
 /* Portal presentation only: ESS wheel time selector, retaining native input value. */
-function lmPortalTimePicker(input){
+function lmPortalTimePicker(input,options={}){
  if(!input||input.dataset.lmWheelReady)return;
  input.dataset.lmWheelReady='1';
  const ar=currentLang==='ar',t=(a,b)=>ar?a:b;
@@ -5721,7 +5721,7 @@ function lmPortalTimePicker(input){
  .lm-digital-time .lm-time-caption{font-size:10px;color:#94a3b8}
  `;document.head.append(style);}
  const button=(label,aria,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('aria-label',aria);b.onclick=fn;return b};
- let pm=false;
+ const h24=options.hour24===true,seconds=options.seconds===true;let pm=false;
  const unit=(max,min,label)=>{
  const col=document.createElement('div');col.className='lm-time-unit';
  const field=document.createElement('input');field.type='text';field.inputMode='numeric';field.maxLength=2;field.className='lm-time-digit';field.setAttribute('aria-label',label);
@@ -5732,13 +5732,13 @@ function lmPortalTimePicker(input){
  field.addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();step(e.key==='ArrowUp'?1:-1)}});
  const cap=document.createElement('span');cap.className='lm-time-caption';cap.textContent=label;col.append(up,field,down,cap);return {col,field};
  };
- const h=unit(12,1,t('ساعة','Hour')),m=unit(59,0,t('دقيقة','Minute'));
+ const h=unit(h24?23:12,h24?0:1,t('ساعة','Hour')),m=unit(59,0,t('دقيقة','Minute')),sec=seconds?unit(59,0,t('ثانية','Second')):null;
  const period=button('',t('تبديل صباحاً ومساءً','Toggle AM/PM'),()=>{pm=!pm;paint();commit()});period.className='lm-time-period';
  function paint(){period.textContent=pm?t('مساءً','PM'):t('صباحًا','AM');period.setAttribute('aria-pressed',String(pm))}
- function commit(){if(h.field.value!==''&&m.field.value==='')m.field.value='00';const a=Number(h.field.value),b=Number(m.field.value);const valid=h.field.value!==''&&m.field.value!==''&&Number.isInteger(a)&&a>=1&&a<=12&&Number.isInteger(b)&&b>=0&&b<=59;input.value=valid?String(a%12+(pm?12:0)).padStart(2,'0')+':'+String(b).padStart(2,'0'):'';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));}
+ function commit(){if(h.field.value!==''&&m.field.value==='')m.field.value='00';if(sec&&h.field.value!==''&&sec.field.value==='')sec.field.value='00';const a=Number(h.field.value),b=Number(m.field.value),c=sec?Number(sec.field.value):0;const valid=h.field.value!==''&&m.field.value!==''&&Number.isInteger(a)&&a>=(h24?0:1)&&a<=(h24?23:12)&&Number.isInteger(b)&&b>=0&&b<=59&&(!sec||(sec.field.value!==''&&Number.isInteger(c)&&c>=0&&c<=59));input.value=valid?String(h24?a:a%12+(pm?12:0)).padStart(2,'0')+':'+String(b).padStart(2,'0')+(sec?':'+String(c).padStart(2,'0'):''):'';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));}
  const colon=document.createElement('span');colon.className='lm-time-colon';colon.textContent=':';
- if(input.value){const [a,b]=input.value.split(':').map(Number);h.field.value=String(a%12||12).padStart(2,'0');m.field.value=String(b).padStart(2,'0');pm=a>=12;}else{h.field.placeholder='--';m.field.placeholder='--';}
- paint();root.append(h.col,colon,m.col,period);input.after(root);input.style.display='none';
+ if(input.value){const [a,b,c=0]=input.value.split(':').map(Number);if(sec)sec.field.value=String(c).padStart(2,'0');h.field.value=String(h24?a:a%12||12).padStart(2,'0');m.field.value=String(b).padStart(2,'0');pm=a>=12;}else{h.field.placeholder='--';m.field.placeholder='--';}
+ paint();root.append(h.col,colon,m.col);if(sec)root.append(colon.cloneNode(true),sec.col);if(!h24)root.append(period);input.after(root);input.style.display='none';
 }
 
 
