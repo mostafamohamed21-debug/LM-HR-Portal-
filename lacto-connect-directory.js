@@ -16,15 +16,13 @@ async function sync(db){
  }
  const plan=g.planLactoConnectMembership(records);
  const base=db.ref('lacto_connect');
- await base.transaction(current=>{
-  const state=current||{};const conversations=state.conversations||{};
-  for(const [id,c] of Object.entries(conversations))if(['channel','department','section'].includes(c.type)&&!plan.groups[id])delete conversations[id];
-  for(const [id,c] of Object.entries(plan.groups))conversations[id]={...conversations[id],...c};
-  const active=new Set(Object.values(directory).map(e=>e.uid));
-  const inbox=plan.inbox;
-  for(const [id,c] of Object.entries(conversations))if(c.type==='direct')for(const uid of Object.keys(c.members||{}))if(active.has(uid)){if(!inbox[uid])inbox[uid]={};inbox[uid][id]=true;}
-  return {...state,conversations,directory,inbox};
- },undefined,false);
+ const conversations=(await base.child('conversations').once('value')).val()||{};
+ const active_codes=Object.fromEntries(Object.entries(directory).map(([code,e])=>[e.uid,code]));
+ for(const [id,c] of Object.entries(conversations))if(['channel','department','section'].includes(c.type)&&!plan.groups[id])delete conversations[id];
+ for(const [id,c] of Object.entries(plan.groups))conversations[id]={...conversations[id],...c};
+ const inbox=plan.inbox;
+ for(const [id,c] of Object.entries(conversations))if(c.type==='direct')for(const uid of Object.keys(c.members||{}))if(active_codes[uid]){inbox[uid] ||= {};inbox[uid][id]=true;}
+ await base.update({conversations,directory,inbox,active_codes});
  return Object.keys(directory).length;
 }
 function search(directory,query){const q=normalize(query);if(!q)return [];return Object.entries(directory||{}).filter(([code,e])=>[code,e.name,e.nameEn].some(v=>normalize(v).includes(q))).slice(0,30).map(([code,e])=>({code,...e}));}
