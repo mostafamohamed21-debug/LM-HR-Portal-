@@ -3166,7 +3166,7 @@ async function lmZkCheckHealth(){
  function lmClockSelectionCount(){
  const root=document.getElementById('lm-clock-result');if(!root)return;
  const boxes=[...root.querySelectorAll('.lm-clock-choice')];
- const count=root.querySelector('#lm-clock-selected-count');if(count)count.textContent=String(boxes.filter(x=>x.checked).length);const summary=root.querySelector('#lm-clock-review-summary');if(summary){const chosen=boxes.filter(x=>x.checked).map(x=>lmClockCandidates[Number(x.value)]).filter(Boolean);summary.textContent=hrText('الموظفون المحددون: ','Selected employees: ')+new Set(chosen.map(x=>String(x.r.code))).size+' · '+hrText('بصمات تنتقل إلى تاريخ مختلف: ','Punches moving to another date: ')+chosen.filter(x=>x.original.slice(0,10)!==x.proposed.slice(0,10)).length;}
+ const simulation=root.querySelector('#lm-clock-simulation');if(simulation)simulation.textContent='';const count=root.querySelector('#lm-clock-selected-count');if(count)count.textContent=String(boxes.filter(x=>x.checked).length);const summary=root.querySelector('#lm-clock-review-summary');if(summary){const chosen=boxes.filter(x=>x.checked).map(x=>lmClockCandidates[Number(x.value)]).filter(Boolean);summary.textContent=hrText('الموظفون المحددون: ','Selected employees: ')+new Set(chosen.map(x=>String(x.r.code))).size+' · '+hrText('بصمات تنتقل إلى تاريخ مختلف: ','Punches moving to another date: ')+chosen.filter(x=>x.original.slice(0,10)!==x.proposed.slice(0,10)).length;}
  }
  function lmClockSelectGroup(group,checked){
  const root=document.getElementById('lm-clock-result');if(!root)return;
@@ -3191,9 +3191,39 @@ async function lmZkCheckHealth(){
  out.innerHTML='<p>'+hrText('البصمات المطابقة','Matching punches')+': '+lmClockCandidates.length+' · '+hrText('الموظفون','Employees')+': '+groups.size+' · '+hrText('المحدد','Selected')+': <b id="lm-clock-selected-count">0</b></p><div class="flex gap-2 flex-wrap my-2"><button type="button" class="portal-ghost-btn" onclick="lmClockSelectGroup(\'all\',true)">'+hrText('تحديد الكل للمراجعة','Select all for review')+'</button><button type="button" class="portal-ghost-btn" onclick="lmClockSelectGroup(\'all\',false)">'+hrText('إلغاء التحديد','Clear selection')+'</button></div><p class="text-xs text-amber-200">'+hrText('الاختيار للمعاينة فقط، لا يتم اعتماد أو حفظ أي بصمة. البصمات الأخرى المعروضة من السحب الحالي فقط.','Selection is preview only; nothing is approved or saved. Other punches shown are from the current pull only.')+'</p><div style="max-height:480px;overflow:auto">'+[...groups].map(([code,items],g)=>{
  const other=lmClockPreviewRows.filter(r=>String(r.code)===code&&!items.some(({x})=>lmClockDevice(r)===dev&&lmClockShiftStamp(r.timestamp,0)===x.original));
  return '<div class="hr-panel my-2"><label><input type="checkbox" onchange="lmClockSelectGroup('+g+',this.checked)"> '+esc(code)+' — '+esc(lmBilingualName(code))+' ('+items.length+')</label><table class="hr-feature-table"><thead><tr><th>✓</th><th>Device</th><th>Original</th><th>Proposed</th></tr></thead><tbody>'+items.map(({x,i})=>'<tr><td><input type="checkbox" class="lm-clock-choice" data-group="'+g+'" value="'+i+'" onchange="lmClockSelectionCount()"></td><td>'+esc(dev)+'</td><td>'+esc(x.original)+'</td><td>'+esc(x.proposed)+'</td></tr>').join('')+'</tbody></table>'+(other.length?'<details><summary>'+hrText('بصمات أخرى في السحب','Other pulled punches')+' ('+other.length+')</summary>'+other.map(r=>'<p class="text-xs">'+esc(r.source)+' — '+esc(r.timestamp)+'</p>').join('')+'</details>':'')+'</div>';
- }).join('')+'</div><p id="lm-clock-review-summary" class="text-sky-300 mt-2"></p>';
+ }).join('')+'</div><p id="lm-clock-review-summary" class="text-sky-300 mt-2"></p><button type="button" class="portal-action-btn mt-2" onclick="lmClockSimulate()">'+hrText('محاكاة الحسابات','Simulate calculations')+'</button><div id="lm-clock-simulation" class="mt-2"></div>';
  lmClockSelectionCount();
  }
+
+
+async function lmClockSimulate(){
+ if(!portalIsAdmin())return;
+ const root=document.getElementById('lm-clock-result'),out=document.getElementById('lm-clock-simulation');if(!root||!out)return;
+ const chosen=[...root.querySelectorAll('.lm-clock-choice:checked')].map(x=>lmClockCandidates[Number(x.value)]).filter(Boolean);
+ if(!chosen.length){out.textContent=hrText('حدد بصمة أولاً','Select a punch first');return;}
+ const signature=JSON.stringify(chosen),codes=new Set(chosen.map(x=>String(x.r.code)));
+ const key=r=>JSON.stringify([String(r.code),lmClockDevice(r),lmClockShiftStamp(r.timestamp,0),String(r.type||'')]);
+ const changes=new Map(chosen.map(x=>[key(x.r),x.proposed]));
+ out.textContent=hrText('جاري قراءة بيانات المحاكاة','Loading simulation data');
+ try{
+ const paths=['hr_imports/attendance','shift_plans','shift_exceptions','manual_attendance_punches','attendance_punch_exclusions','administrative_decisions','attendance_requests/2','approved_attendance/2'];
+ const [imports,plans,exceptions,manual,exclusions,decisions,ess,approved]=(await Promise.all(paths.map(p=>db.ref(p).once('value')))).map(x=>x.val()||{});
+ if(!out.isConnected||signature!==JSON.stringify([...root.querySelectorAll('.lm-clock-choice:checked')].map(x=>lmClockCandidates[Number(x.value)]).filter(Boolean)))return;
+ const records=new Map();
+ for(const [batchId,batch] of Object.entries(imports))for(const [i,r] of Object.entries(batch?.records||{})){if(r&&codes.has(String(r.code))&&lmClockDevice(r))records.set(key(r),{...r,id:batchId+':'+i});}
+ for(const [i,r] of lmClockPreviewRows.entries())if(codes.has(String(r.code))&&lmClockDevice(r)&&!records.has(key(r)))records.set(key(r),{...r,id:'pull:'+i});
+ const make=after=>{const rows=[];for(const [k,r] of records){const stamp=lmClockShiftStamp(r.timestamp,0);if(!stamp)continue;const base={id:r.id,code:String(r.code),timestamp:stamp,date:stamp.slice(0,10),punch:r.type,origin:'device',status:'IMPORTED',device:lmClockDevice(r)};if(lmPunchExcluded(base,exclusions))continue;const t=after&&changes.has(k)?changes.get(k):stamp;rows.push({...base,timestamp:t,date:t.slice(0,10)});}
+ for(const [id,r] of Object.entries(manual))if(r&&codes.has(String(r.code))&&r.date&&r.time){const row={id,code:String(r.code),date:r.date,time:r.time,timestamp:r.date+'T'+r.time,punch:r.punchType,origin:'manual',status:'MANUAL'};if(!lmPunchExcluded(row,exclusions))rows.push(row);}
+ if(codes.has('2'))for(const [id,r] of Object.entries(ess))if(r)rows.push({id,code:'2',date:r.clientDate,time:r.clientTime,punch:r.punchType,origin:'ess',status:r.verificationStatus||'PENDING_REVIEW'});
+ return rows;};
+ const old=[lmAttWorkspace.rows,lmAttWorkspace.shiftPlans,lmAttWorkspace.shiftExceptions];const holidays=lmHolidayRanges(decisions);
+ const calculate=after=>{try{lmAttWorkspace.rows=make(after);lmAttWorkspace.shiftPlans=plans;lmAttWorkspace.shiftExceptions=exceptions;lmAttClassify();return lmAttWorkHourRows(lmAttWorkspace.rows,holidays);}finally{[lmAttWorkspace.rows,lmAttWorkspace.shiftPlans,lmAttWorkspace.shiftExceptions]=old;}};
+ const before=calculate(false),after=calculate(true),a=new Map(before.map(d=>[d.code+'|'+d.date,d])),b=new Map(after.map(d=>[d.code+'|'+d.date,d]));
+ const days=new Set();for(const x of chosen)for(const t of [x.original,x.proposed])for(const offset of [-1,0,1])days.add(String(x.r.code)+'|'+lmV5ShiftAdd(t.slice(0,10),offset));
+ const esc=hrEscape,fmt=d=>d?[d.shift,d.status,d.hours??'—',d.dayOt??'—',d.nightOt??'—',d.ot??'—'].map(esc).join(' / '):'—';
+ out.innerHTML='<p class="text-amber-200">'+hrText('محاكاة يومية أولية فقط؛ لا تشمل تسوية الدورة أو استمرار العمل أو مطابقة سجل ESS المعتمد. لا حفظ.','Preliminary daily simulation only; excludes cycle settlement, extensions and approved ESS ledger reconciliation. No save.')+'</p><div class="overflow-x-auto"><table class="hr-feature-table"><thead><tr><th>Code / Date</th><th>Before</th><th>After</th></tr></thead><tbody>'+[...days].sort().map(k=>'<tr><td>'+esc(k)+'</td><td>'+fmt(a.get(k))+'</td><td>'+fmt(b.get(k))+'</td></tr>').join('')+'</tbody></table></div><p>'+hrText('الترتيب: الوردية / الحالة / الساعات / نهاري / ليلي / إضافي','Order: shift / status / hours / day OT / night OT / total OT')+'</p>';
+ }catch(e){out.textContent=hrText('تعذرت المحاكاة: ','Simulation failed: ')+e.message;}
+}
 
 async function lmZkPull(){
  const status=document.getElementById('lm-zk-status'),button=document.getElementById('lm-zk-pull');
