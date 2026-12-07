@@ -1356,7 +1356,48 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
     
 <div id="fahd-dialog" class="fahd-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="fahd-dialog-title"><div class="fahd-dialog-card"><h3 id="fahd-dialog-title"></h3><p id="fahd-dialog-message"></p><div id="fahd-dialog-inputs"></div><div class="fahd-dialog-actions"><button type="button" id="fahd-dialog-no">إلغاء</button><button type="button" id="fahd-dialog-yes">تأكيد</button></div></div></div><script>
 (()=>{const c=document.getElementById('lm-auth-globe');if(!c)return;const ctx=c.getContext('2d'),img=new Image();img.src='logo.png';const n=296,R=140,mid=148,tex=document.createElement('canvas');tex.width=1024;tex.height=512;const t=tex.getContext('2d');let pixels=null;img.onload=()=>{t.fillStyle='#f7fbff';t.fillRect(0,0,1024,512);const w=360,hh=Math.min(230,w*img.height/img.width),ww=hh*img.width/img.height;for(const x of [256,768])t.drawImage(img,x-ww/2,256-hh/2,ww,hh);pixels=t.getImageData(0,0,1024,512).data};const frame=ctx.createImageData(n,n),out=frame.data;const points=[];for(let y=0;y<n;y++)for(let x=0;x<n;x++){const a=(x-mid)/R,b=(y-mid)/R,q=a*a+b*b;if(q<=1){const z=Math.sqrt(1-q);points.push([4*(y*n+x),Math.atan2(a,z)/(2*Math.PI),Math.asin(b)/Math.PI,Math.max(.25,Math.min(1.1,.45+.65*(-.35*a-.4*b+.85*z))),Math.min(1,(1-Math.sqrt(q))*R)]);}}let last=0;function draw(now){if(document.documentElement.classList.contains('lm-auth-pending')&&now-last>32){last=now;const rot=matchMedia('(prefers-reduced-motion: reduce)').matches?0:now/5000;for(const [i,u,v,l,alpha] of points){const tx=Math.floor(((u+rot+.25)%1+1)%1*1024),ty=Math.max(0,Math.min(511,Math.floor((v+.5)*512))),j=4*(ty*1024+tx);out[i]=Math.min(255,(pixels?pixels[j]:247)*l);out[i+1]=Math.min(255,(pixels?pixels[j+1]:251)*l);out[i+2]=Math.min(255,(pixels?pixels[j+2]:255)*l);out[i+3]=255*alpha;}ctx.putImageData(frame,0,0);}if(document.documentElement.classList.contains('lm-auth-pending'))requestAnimationFrame(draw);}requestAnimationFrame(draw);})();
-</script></body>
+</script><script src="./lacto-connect.js"></script>
+<script src="./lacto-connect-directory.js"></script>
+<script src="./lacto-connect-ui.js"></script>
+<script src="./lacto-connect-membership.js"></script>
+<script src="./lacto-connect-admin.js"></script>
+<script>
+(function(){
+ const start=()=>{const host=document.getElementById('hr-chat-view');if(!host||!window.firebase)return;
+ let cleanup=null, panel=null;
+ const reconcile=()=>{const visible=!host.classList.contains('hidden');const auth=firebase.auth();
+ if(!visible||!auth.currentUser){if(cleanup){cleanup();cleanup=null;}return;}
+ if(!panel||!host.contains(panel)){if(cleanup)cleanup();panel=document.createElement('div');panel.className='lacto-connect-panel';host.replaceChildren(panel);cleanup=null;}
+ if(!cleanup)cleanup=window.mountLactoConnect(panel,firebase.database(),auth);
+ };
+ new MutationObserver(reconcile).observe(host,{attributes:true,attributeFilter:['class'],childList:true});
+ firebase.auth().onAuthStateChanged(reconcile);reconcile();
+ };if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
+})();
+</script>
+<style>.lacto-connect-panel{padding:12px;min-width:0;overflow:auto;color:inherit}.lacto-connect-panel input,.lacto-connect-panel textarea{width:100%;box-sizing:border-box;color:inherit;background:transparent;border:1px solid currentColor;border-radius:8px;padding:8px}.lacto-connect-panel button{margin:4px;padding:7px 12px;border-radius:8px;cursor:pointer}.lacto-connect-panel h2{font-size:1rem}</style>
+<style>
+.lc-shell{--lc-accent:#168ca5;--lc-line:var(--border-color,#64748b55);--lc-surface:var(--card-bg,transparent);display:flex;flex-direction:column;gap:12px;min-height:0}
+.lc-header{padding:14px 18px;border-bottom:1px solid var(--lc-line)}.lc-header h2{margin:0;font-size:1.15rem;letter-spacing:.04em}.lc-header small{opacity:.7}
+.lc-layout{display:grid;grid-template-columns:minmax(180px,30%) minmax(0,1fr);direction:rtl;gap:12px;min-height:360px}.lc-sidebar,.lc-thread{border:1px solid var(--lc-line);border-radius:14px;background:var(--lc-surface);padding:12px;min-width:0;display:flex;flex-direction:column;gap:8px}.lc-sidebar h3,.lc-thread h3{font-size:.9rem;margin:0 0 6px}.lc-inbox,.lc-results{display:flex;flex-direction:column;gap:5px;max-height:220px;overflow:auto}.lc-inbox button,.lc-results button{text-align:start;background:transparent;color:inherit;border:1px solid var(--lc-line)}.lc-messages{display:flex;flex-direction:column;gap:10px;overflow:auto;min-height:180px;max-height:45vh;flex:1;white-space:pre-wrap}.lc-bubble{align-self:flex-start;max-width:85%;overflow-wrap:anywhere;padding:10px 13px;border-radius:14px;background:#64748b25}.lc-bubble.lc-mine{align-self:flex-end;background:#168ca5;color:white}.lc-bubble small{display:block;opacity:.75;font-size:.68rem;margin-top:5px}.lc-composer{display:flex;align-items:center;gap:8px}.lc-composer textarea{min-height:44px;resize:vertical}.lc-composer button{background:var(--lc-accent);color:white;border:0;white-space:nowrap}.lc-composer button:disabled{opacity:.45}.lc-shell button:focus-visible{outline:2px solid var(--lc-accent)}
+#chatbot-window:has(.lc-shell){width:min(850px,calc(100vw - 24px));max-height:85vh;overflow:auto}
+@media(max-width:600px){.lc-layout{grid-template-columns:1fr;min-height:0}.lc-inbox,.lc-results{max-height:110px}.lc-messages{max-height:32vh}.lc-header{padding:8px}}
+</style>
+<script src="./lacto-connect-notifications.js"></script>
+<script>
+(function(){const start=()=>{if(!window.firebase)return;let stop=null,timer;firebase.auth().onAuthStateChanged(user=>{if(stop){stop();stop=null;}clearTimeout(timer);document.getElementById('lc-notice')?.remove();if(!user)return;stop=window.startLactoNotifications(firebase.database(),firebase.auth(),()=>{let n=document.getElementById('lc-notice');if(!n){n=document.createElement('div');n.id='lc-notice';n.setAttribute('role','status');n.style.cssText='position:fixed;bottom:85px;inset-inline-end:20px;z-index:9999;background:#126b80;color:white;padding:12px 18px;border-radius:12px;box-shadow:0 4px 20px #0003';document.body.append(n);}n.textContent='Lacto Connect — رسالة جديدة / New message';clearTimeout(timer);timer=setTimeout(()=>n.remove(),5000);});});};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();})();
+</script>
+<script>
+(function(){
+const attach=()=>{const root=document.getElementById('hr-chat-view');if(!root||root.classList.contains('hidden')||!firebase.auth().currentUser||root.querySelector('[data-lc-admin]')||!root.querySelector('.lc-shell'))return;
+const bar=document.createElement('div');bar.dataset.lcAdmin='1';const status=document.createElement('span');const button=document.createElement('button');button.textContent='مزامنة العضويات';const approve=document.createElement('button');approve.textContent='معالجة طلبات المحادثات';bar.append(button,approve,status);root.querySelector('.lc-shell').prepend(bar);
+const run=async fn=>{button.disabled=approve.disabled=true;try{status.textContent=await fn();}catch(e){status.textContent=e.message;}finally{button.disabled=approve.disabled=false;}};
+button.onclick=()=>run(async()=> 'تمت مزامنة '+await window.LactoConnectDirectory.sync(firebase.database())+' حساب');
+approve.onclick=()=>run(async()=>{const db=firebase.database();const requests=(await db.ref('lacto_connect/direct_requests').once('value')).val()||{};let ok=0,failed=0;for(const [uid,items] of Object.entries(requests))for(const id of Object.keys(items||{})){try{await window.approveLactoDirect(db,uid,id);ok++;}catch(e){failed++;}}return 'تم: '+ok+' — تعذر: '+failed;});
+};const root=document.getElementById('hr-chat-view');if(root){new MutationObserver(attach).observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});attach();}
+})();
+</script>
+</body>
 </html>
 <style id="lm-pending-summary-only">
 #hr-dashboard-view .lm-notifications{height:140px}
