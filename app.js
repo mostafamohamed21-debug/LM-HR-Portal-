@@ -2001,10 +2001,11 @@ function renderRichDashboard(){
  const world=`<div class="lm-mapbody lm-world-real"><img src="world-map.svg" alt="${T('خريطة العالم','World map')}" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><p class="lm-map-missing" hidden>${T('ملف world-map.svg غير موجود بجانب البورتال — ضعه بجانب index.html','world-map.svg is missing — place it beside index.html')}</p><div class="lm-geo-tooltip">${T('جميع الموظفين المسجلين في مصر؛ لا توجد بيانات توزيع دولي','Recorded employees are in Egypt; no international distribution available')}</div></div>`;
  const notifications=`<div class="lm-notifications"><div class="lm-notify-head"><strong id="lm-notification-count">—</strong><span id="lm-notification-label">${T('يلزم اتصال إدارة ESS لقراءة الطلبات المعلقة','Connect ESS admin to read pending requests')}</span></div><div class="lm-notify-list" id="lm-notification-list" aria-live="polite"></div><button type="button" onclick="showHRPage('notifications')">${T('عرض جميع الطلبات','View all requests')} ↗</button></div>`;
  const overtimeKpi=lmDashboardOtKpiMarkup();
- root.innerHTML=`<div class="lm-board"><div class="lm-row lm-top">${stat('إجمالي الموظفين','Total Employees',total,T('موظف','Employees'),'users')}${stat('عدد الإدارات','Total Departments',departments.length,T('إدارة','Departments'),'building')}${stat('متوسط سنوات الخدمة','Average Service Years',avgTenure,T('سنة','Years'),'clock')}${stat('متوسط العمر','Average Age',avgAge,T('سنة','Years'),'users')}<section class="lm-card lm-attendance"><div class="lm-heading">${T('معدل الحضور العام','Attendance Rate')}<small>Attendance Rate</small></div><div class="lm-blank">${T('بانتظار ربط بيانات الحضور الفعلية','Awaiting verified attendance data')}</div></section>${overtimeKpi}</div><div class="lm-row lm-middle">${card('توزيع الموظفين حسب النوع','Employees by Gender',gender)}${card('توزيع الموظفين حسب الإدارات','Employees by Departments',org)}${card('التوزيع الجغرافي (العالم)','Employees by Country',world)}${card('التوزيع الجغرافي في مصر','Employees in Egypt',egypt)}</div><div class="lm-row lm-charts">${card('عدد الموظفين حسب الإدارات','Employees by Department',bar(departments))}${card('تطور عدد الموظفين','Employees Trend',trend)}${card('المؤهلات العلمية','Qualifications',qualificationGauge)}</div><div class="lm-row lm-bottom">${card('حالة التأمين','Insurance Status',ring(insurance,insurance.reduce((s,x)=>s+x[1],0)))}${card('الحالة الاجتماعية','Marital Status',ring(marital,marital.reduce((s,x)=>s+x[1],0)))}${card('سنوات الخدمة','Years of Service',bar(serviceBins,7))}${card('ملخص الإشعارات والطلبات','Requests & Notifications',notifications)}</div><div class="lm-note">${T('جميع الأرقام من بيانات الموظفين الحالية؛ الخرائط توضيحية وتظهر المحافظات المسجلة فقط.','All counts from current employee records; maps are illustrative and governorate markers use recorded values only.')}</div></div>`;
+ root.innerHTML=`<div class="lm-board"><div class="lm-row lm-top">${stat('إجمالي الموظفين','Total Employees',total,T('موظف','Employees'),'users')}${stat('عدد الإدارات','Total Departments',departments.length,T('إدارة','Departments'),'building')}${stat('متوسط سنوات الخدمة','Average Service Years',avgTenure,T('سنة','Years'),'clock')}${stat('متوسط العمر','Average Age',avgAge,T('سنة','Years'),'users')}${lmDashboardAttendanceMarkup()}${overtimeKpi}</div><div class="lm-row lm-middle">${card('توزيع الموظفين حسب النوع','Employees by Gender',gender)}${card('توزيع الموظفين حسب الإدارات','Employees by Departments',org)}${card('التوزيع الجغرافي (العالم)','Employees by Country',world)}${card('التوزيع الجغرافي في مصر','Employees in Egypt',egypt)}</div><div class="lm-row lm-charts">${card('عدد الموظفين حسب الإدارات','Employees by Department',bar(departments))}${card('تطور عدد الموظفين','Employees Trend',trend)}${card('المؤهلات العلمية','Qualifications',qualificationGauge)}</div><div class="lm-row lm-bottom">${card('حالة التأمين','Insurance Status',ring(insurance,insurance.reduce((s,x)=>s+x[1],0)))}${card('الحالة الاجتماعية','Marital Status',ring(marital,marital.reduce((s,x)=>s+x[1],0)))}${card('سنوات الخدمة','Years of Service',bar(serviceBins,7))}${card('ملخص الإشعارات والطلبات','Requests & Notifications',notifications)}</div><div class="lm-note">${T('جميع الأرقام من بيانات الموظفين الحالية؛ الخرائط توضيحية وتظهر المحافظات المسجلة فقط.','All counts from current employee records; maps are illustrative and governorate markers use recorded values only.')}</div></div>`;
  if(typeof hrRenderGeographicEgypt==='function')hrRenderGeographicEgypt(governorates.map(g=>g.n));
  lmRefreshNotificationUI();
  lmDashboardOtSchedule();
+ lmDashboardAttendanceSchedule();
 }
 
 // Read-only ESS pending request badge; no new Firebase writes or authentication bypass.
@@ -4393,6 +4394,65 @@ function lmDashboardOtKpiMarkup(){
 function lmDashboardOtUpdate(){
  const el=document.querySelector('#hr-dashboard-view .lm-ot-kpi');
  if(el){const markup=lmDashboardOtKpiMarkup();const wrapper=document.createElement('div');wrapper.innerHTML=markup;el.replaceWith(wrapper.firstElementChild);}
+}
+
+const lmDashboardAttendanceState={value:null,key:'',timer:null,busy:false,dirty:false,listening:false,error:false};
+function lmDashboardAttendanceMarkup(){
+ const x=lmDashboardAttendanceState.value,t=hrText;
+ const pct=x&&x.required&&x.present>0?100*x.present/x.required:x&&x.required&&x.evidence?0:null;
+ const color=pct===null?'#64748b':pct>=95?'#2dd4bf':pct>=85?'#38bdf8':'#f59e0b';
+ const n=v=>Number(v).toLocaleString('en-US');
+ const note=lmDashboardAttendanceState.error?t('تعذر قراءة بيانات الحضور','Attendance unavailable'):!x?t('جارٍ قراءة الحضور','Loading attendance'):pct===null?t('لا توجد بيانات كافية','Insufficient attendance data'):t('حتى آخر يوم مكتمل','Through last completed day');
+ return `<section class="lm-card lm-attendance"><div class="lm-heading">${t('معدل الحضور العام','Attendance Rate')}<small>Attendance Rate</small></div><div style="display:grid;justify-items:center;gap:4px"><svg viewBox="0 0 120 92" style="width:112px;max-width:100%;overflow:visible" role="img" aria-label="${pct===null?'—':pct.toFixed(1)+'%'}"><circle cx="60" cy="45" r="36" fill="none" stroke="#64748b" stroke-opacity=".23" stroke-width="8"/><circle cx="60" cy="45" r="36" fill="none" stroke="${color}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(pct||0)*2.26195} 226.195" transform="rotate(-90 60 45)"/><text x="60" y="50" text-anchor="middle" fill="currentColor" font-size="20" font-weight="700">${pct===null?'—':pct.toFixed(1)+'%'}</text></svg><div style="font-size:11px;text-align:center">${x?n(x.present)+' / '+n(x.required):'—'} · ${t('حضور / مطلوب','Present / required')}</div><div style="font-size:10px;text-align:center;opacity:.75">${note}${x?' · '+x.through:''}</div>${x&&x.review?'<div style="font-size:10px;color:#f59e0b">'+n(x.review)+' '+t('للمراجعة','to review')+'</div>':''}</div></section>`;
+}
+function lmDashboardAttendancePaint(){
+ const el=document.querySelector('#hr-dashboard-view .lm-attendance');if(!el)return;
+ const box=document.createElement('div');box.innerHTML=lmDashboardAttendanceMarkup();el.replaceWith(box.firstElementChild);
+}
+function lmDashboardAttendanceQueue(){
+ const st=lmDashboardAttendanceState;
+ if(!portalIsAdmin()||!document.querySelector('#hr-dashboard-view .lm-attendance'))return;
+ st.dirty=true;clearTimeout(st.timer);st.timer=setTimeout(lmDashboardAttendanceLoad,700);
+}
+async function lmDashboardAttendanceLoad(){
+ const st=lmDashboardAttendanceState;if(st.busy||!st.dirty||!portalIsAdmin())return;
+ st.busy=true;st.dirty=false;
+ try{
+ const period=LactoPayrollCycle.schedule(lmPayCurrentMonth(),lmSafeCycleSettings());
+ const today=essCairoDay(Date.now()),yesterday=lmV5ShiftAdd(today,-1),through=period.lastAttendanceDate<yesterday?period.lastAttendanceDate:yesterday;
+ const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests/2','administrative_decisions'];
+ const [imports,plans,manual,exclusions,exceptions,ess,decisions]=(await Promise.all(paths.map(p=>db.ref(p).once('value')))).map(x=>x.val()||{});
+ const rows=[],seen=new Set(),holidays=lmHolidayRanges(decisions);
+ for(const [batchId,batch] of Object.entries(imports))for(const [i,r] of Object.entries(batch?.records||{})){if(!r||typeof r!=='object')continue;const source=String(r.source||'').toLowerCase();if(!/zkteco|device|finger|zk|[1-4]/.test(source))continue;rows.push({id:batchId+':'+i,code:String(r.code||''),date:String(r.timestamp||'').slice(0,10),timestamp:r.timestamp,punch:r.type,status:'IMPORTED',origin:'device'});}
+ for(const [id,r] of Object.entries(manual))if(r?.code&&r.date&&r.time)rows.push({id,code:String(r.code),date:r.date,time:r.time,timestamp:r.date+'T'+(r.time.length===5?r.time+':00':r.time),punch:r.punchType,status:'MANUAL',origin:'manual'});
+ for(const [id,r] of Object.entries(ess))if(r&&typeof r==='object')rows.push({id,code:'2',date:r.clientDate,time:r.clientTime,punch:r.punchType,status:r.verificationStatus||'PENDING_REVIEW',origin:'ess'});
+ const windows=new Map(lmPayCycleEmployees(period).map(e=>[String(getEmployeeCode(e)),lmPayServiceWindow(e,period)]));
+ const unique=rows.filter(r=>{if(!windows.has(r.code)||lmPunchExcluded(r,exclusions))return false;if(r.origin!=='device')return true;const k=r.code+'|'+r.timestamp;if(seen.has(k))return false;seen.add(k);return true;});
+ const old=[lmAttWorkspace.rows,lmAttWorkspace.shiftPlans,lmAttWorkspace.shiftExceptions];let daily,extensions;
+ try{lmAttWorkspace.rows=unique;lmAttWorkspace.shiftPlans=plans;lmAttWorkspace.shiftExceptions=exceptions;lmAttClassify();daily=lmAttWorkHourRows(lmAttWorkspace.rows,holidays);extensions=lmAttExtensionPreview(lmAttWorkspace.rows,plans,exceptions);}
+ finally{[lmAttWorkspace.rows,lmAttWorkspace.shiftPlans,lmAttWorkspace.shiftExceptions]=old;}
+ const byDay=new Map(daily.map(d=>[d.code+'|'+d.date,d]));
+ const plannedCodes=new Set(Object.values(plans).filter(p=>p&&['B','C','D'].includes(p.shift)).map(p=>String(p.code)));
+ let required=0,present=0,review=0,evidence=0;
+ for(const [code,w] of windows)for(let date=w.start;date<=w.last&&date<=through;date=lmV5ShiftAdd(date,1)){
+ const k=lmV5ShiftKey(code,date),p=plans[k],ex=exceptions[k],d=byDay.get(code+'|'+date),ext=extensions.get(code+'|'+date);
+ if(!p&&plannedCodes.has(code)){review++;continue;}
+ const shift=p?.shift||'A',kind=p?.kind==='LEAVE'?'LEAVE':p?.shift==='D'&&p.pattern==='security'&&p.rotationAnchor?lmSecurityRotation(p.rotationAnchor,date).kind:p?.kind||'WORK';
+ if(kind==='LEAVE'||kind==='REST'||ex?.kind==='REST'||['A','B'].includes(shift)&&[5,6].includes(new Date(date+'T12:00:00Z').getUTCDay())||lmIsHoliday(date,holidays))continue;
+ required++;
+ if(d?.hours>0&&/^CALCULATED_[ABCD]$/.test(d.status)||ext?.base&&ext.workedMs>0)present++;
+ else if(d&&['SINGLE_PUNCH','REVIEW','PENDING_REVIEW','NO_ACTIVE_SHIFT_PLAN'].includes(d.status))review++;
+ if(d?.hours>0)evidence++;
+ }
+ st.value={required,present,review,evidence,through};st.error=false;
+ }catch(e){st.value=null;st.error=true;console.warn('Dashboard attendance KPI',e);}
+ finally{st.busy=false;lmDashboardAttendancePaint();if(st.dirty)lmDashboardAttendanceQueue();}
+}
+function lmDashboardAttendanceSchedule(){
+ if(!portalIsAdmin())return;
+ const st=lmDashboardAttendanceState;
+ if(!st.listening){st.listening=true;for(const path of ['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests/2','administrative_decisions'])db.ref(path).on('value',lmDashboardAttendanceQueue,()=>{st.error=true;lmDashboardAttendancePaint();});}
+ lmDashboardAttendanceQueue();
 }
 function lmDashboardOtSchedule(){
  if(typeof portalIsAdmin!=='function'||!portalIsAdmin()||typeof db==='undefined'||!db)return;
