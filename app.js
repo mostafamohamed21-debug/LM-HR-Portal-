@@ -3191,10 +3191,35 @@ async function lmZkCheckHealth(){
  out.innerHTML='<p>'+hrText('البصمات المطابقة','Matching punches')+': '+lmClockCandidates.length+' · '+hrText('الموظفون','Employees')+': '+groups.size+' · '+hrText('المحدد','Selected')+': <b id="lm-clock-selected-count">0</b></p><div class="flex gap-2 flex-wrap my-2"><button type="button" class="portal-ghost-btn" onclick="lmClockSelectGroup(\'all\',true)">'+hrText('تحديد الكل للمراجعة','Select all for review')+'</button><button type="button" class="portal-ghost-btn" onclick="lmClockSelectGroup(\'all\',false)">'+hrText('إلغاء التحديد','Clear selection')+'</button></div><p class="text-xs text-amber-200">'+hrText('الاختيار للمعاينة فقط، لا يتم اعتماد أو حفظ أي بصمة. البصمات الأخرى المعروضة من السحب الحالي فقط.','Selection is preview only; nothing is approved or saved. Other punches shown are from the current pull only.')+'</p><div style="max-height:480px;overflow:auto">'+[...groups].map(([code,items],g)=>{
  const other=lmClockPreviewRows.filter(r=>String(r.code)===code&&!items.some(({x})=>lmClockDevice(r)===dev&&lmClockShiftStamp(r.timestamp,0)===x.original));
  return '<div class="hr-panel my-2"><label><input type="checkbox" onchange="lmClockSelectGroup('+g+',this.checked)"> '+esc(code)+' — '+esc(lmBilingualName(code))+' ('+items.length+')</label><table class="hr-feature-table"><thead><tr><th>✓</th><th>Device</th><th>Original</th><th>Proposed</th></tr></thead><tbody>'+items.map(({x,i})=>'<tr><td><input type="checkbox" class="lm-clock-choice" data-group="'+g+'" value="'+i+'" onchange="lmClockSelectionCount()"></td><td>'+esc(dev)+'</td><td>'+esc(x.original)+'</td><td>'+esc(x.proposed)+'</td></tr>').join('')+'</tbody></table>'+(other.length?'<details><summary>'+hrText('بصمات أخرى في السحب','Other pulled punches')+' ('+other.length+')</summary>'+other.map(r=>'<p class="text-xs">'+esc(r.source)+' — '+esc(r.timestamp)+'</p>').join('')+'</details>':'')+'</div>';
- }).join('')+'</div><p id="lm-clock-review-summary" class="text-sky-300 mt-2"></p><button type="button" class="portal-action-btn mt-2" onclick="lmClockSimulate()">'+hrText('محاكاة الحسابات','Simulate calculations')+'</button><div id="lm-clock-simulation" class="mt-2"></div>';
+ }).join('')+'</div><p id="lm-clock-review-summary" class="text-sky-300 mt-2"></p><button type="button" class="portal-action-btn mt-2" onclick="lmClockSimulate()">'+hrText('محاكاة الحسابات','Simulate calculations')+'</button><div id="lm-clock-simulation" class="mt-2"></div><label class="block mt-2">'+hrText('سبب التصحيح','Correction reason')+'<textarea id="lm-clock-reason" class="hr-feature-input w-full" maxlength="500"></textarea></label><button id="lm-clock-register" type="button" class="portal-action-btn mt-2" onclick="lmClockRegisterCorrection()">'+hrText('تسجيل مقترحات التصحيح للمراجعة','Register correction proposals')+'</button><div id="lm-clock-register-status" class="mt-2"></div>';
  lmClockSelectionCount();
  }
 
+
+
+function lmClockCorrectionKey(r){return encodeURIComponent(JSON.stringify([String(r.code).trim(),lmClockDevice(r),lmClockShiftStamp(r.timestamp,0),String(r.type||'')])).replace(/\./g,'%2E');}
+async function lmClockRegisterCorrection(){
+ if(!portalIsAdmin())return;
+ const root=document.getElementById('lm-clock-result'),button=document.getElementById('lm-clock-register'),out=document.getElementById('lm-clock-register-status');
+ if(!root||!button||!out||button.disabled)return;
+ const chosen=[...root.querySelectorAll('.lm-clock-choice:checked')].map(x=>lmClockCandidates[Number(x.value)]).filter(Boolean);
+ const reason=String(document.getElementById('lm-clock-reason')?.value||'').trim(),uid=portalAuth.currentUser?.uid;
+ if(!chosen.length||!reason||!uid){out.textContent=hrText('حدد البصمات واكتب السبب','Select punches and enter reason');return;}
+ const signature=JSON.stringify(chosen);button.disabled=true;
+ try{
+ if(!await lmDialog(hrText('تسجيل مقترحات التصحيح المحددة للمراجعة؟ لن تتغير الحسابات الآن.','Register selected correction proposals for review? Calculations will not change yet.'),true))return;
+ if(!root.isConnected||signature!==JSON.stringify([...root.querySelectorAll('.lm-clock-choice:checked')].map(x=>lmClockCandidates[Number(x.value)]).filter(Boolean)))throw Error('Selection changed');
+ let saved=0,skipped=0;
+ for(const x of chosen){
+ const k=lmClockCorrectionKey(x.r);
+ if(!lmClockDevice(x.r)||!x.original||!x.proposed||x.original===x.proposed)throw Error('Invalid correction');
+ const result=await db.ref('attendance_clock_corrections/'+k).transaction(current=>current===null?{code:String(x.r.code),device:lmClockDevice(x.r),source:String(x.r.source||''),type:String(x.r.type||''),original:x.original,proposed:x.proposed,reason,actorUid:uid,createdAt:firebase.database.ServerValue.TIMESTAMP,status:'PENDING_REVIEW'}:undefined,undefined,false);
+ if(result.committed)saved++;else skipped++;
+ out.textContent=hrText('تم تسجيل المقترحات: ','Registered proposals: ')+saved+' · '+hrText('موجودة مسبقاً: ','Already present: ')+skipped;
+ }
+ }catch(e){out.textContent+= ' · '+hrText('توقف التسجيل؛ قد تكون بعض المقترحات محفوظة. ','Registration stopped; some proposals may have been saved. ')+e.message;}
+ finally{button.disabled=false;}
+}
 
 async function lmClockSimulate(){
  if(!portalIsAdmin())return;
