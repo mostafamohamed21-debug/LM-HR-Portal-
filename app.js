@@ -3161,16 +3161,36 @@ async function lmZkCheckHealth(){
  function lmClockPreviewPanel(){
  return '<div class="hr-panel mt-3"><h3 class="text-sky-300 font-bold">'+hrText('معاينة تصحيح توقيت البصمات','Clock correction preview')+'</h3><p class="text-amber-200 text-xs">'+hrText('معاينة فقط. الحدود حسب التاريخ والوقت الأصلي المسجل بالجهاز، وليست الساعة الفعلية. لا يتم الحفظ.','Preview only. Bounds use original recorded device time, not actual time. No saving.')+'</p><div class="grid grid-cols-1 md:grid-cols-2 gap-2"><label>'+hrText('الجهاز','Device')+'<select id="lm-clock-device" class="hr-feature-input"><option value="">—</option>'+[1,2,3,4].map(n=>'<option>'+n+'</option>').join('')+'</select></label><label>'+hrText('التصحيح بالدقائق (سالب أو موجب)','Correction minutes (signed)')+'<input id="lm-clock-minutes" type="number" step="1" min="-1440" max="1440" class="hr-feature-input"></label><label>'+hrText('أول توقيت أصلي شامل','First original timestamp inclusive')+'<input id="lm-clock-from" type="datetime-local" step="1" class="hr-feature-input"></label><label>'+hrText('نهاية النطاق غير شاملة','End of original range exclusive')+'<input id="lm-clock-to" type="datetime-local" step="1" class="hr-feature-input"></label></div><button class="portal-ghost-btn mt-2" onclick="lmClockPreviewRun()">'+hrText('معاينة التصحيح','Preview correction')+'</button><div id="lm-clock-result" class="mt-2"></div></div>';
  }
+
+ let lmClockCandidates=[];
+ function lmClockSelectionCount(){
+ const root=document.getElementById('lm-clock-result');if(!root)return;
+ const boxes=[...root.querySelectorAll('.lm-clock-choice')];
+ const count=root.querySelector('#lm-clock-selected-count');if(count)count.textContent=String(boxes.filter(x=>x.checked).length);
+ }
+ function lmClockSelectGroup(group,checked){
+ const root=document.getElementById('lm-clock-result');if(!root)return;
+ root.querySelectorAll('.lm-clock-choice').forEach(x=>{if(group==='all'||x.dataset.group===String(group))x.checked=checked;});lmClockSelectionCount();
+ }
  function lmClockPreviewRun(){
  if(!portalIsAdmin())return;
+ lmClockCandidates=[];
  const out=document.getElementById('lm-clock-result');if(!out)return;
  const get=id=>document.getElementById(id)?.value||'';
  const norm=v=>lmClockShiftStamp(v.length===16?v+':00':v,0);
  const dev=get('lm-clock-device'),from=norm(get('lm-clock-from')),to=norm(get('lm-clock-to')),raw=get('lm-clock-minutes'),minutes=Number(raw);
  if(!dev||!from||!to||from>=to||!raw||!Number.isInteger(minutes)||!minutes||Math.abs(minutes)>1440){out.textContent=hrText('راجع الجهاز والنطاق ومعامل التصحيح','Check device, bounds and correction');return;}
  const rows=lmClockPreviewRows.filter(r=>lmClockDevice(r)===dev).map(r=>({r,original:lmClockShiftStamp(r.timestamp,0)})).filter(x=>x.original&&x.original>=from&&x.original<to);
+
  const esc=hrEscape;
- out.innerHTML='<p>'+hrText('عدد البصمات المطابقة في السحب الحالي','Matching punches in current pull')+': '+rows.length+'</p><div style="max-height:400px;overflow:auto"><table class="hr-feature-table"><thead><tr><th>Code</th><th>Device</th><th>Original</th><th>Proposed</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.r.code)+'</td><td>'+esc(dev)+'</td><td>'+esc(x.original)+'</td><td>'+esc(lmClockShiftStamp(x.original,minutes))+'</td></tr>').join('')+'</tbody></table></div>';
+ const seen=new Set();
+ lmClockCandidates=rows.filter(x=>{const k=JSON.stringify([dev,String(x.r.code),x.original,String(x.r.type||'')]);if(seen.has(k))return false;seen.add(k);return true;}).map(x=>({...x,proposed:lmClockShiftStamp(x.original,minutes)}));
+ const groups=new Map();
+ lmClockCandidates.forEach((x,i)=>{const code=String(x.r.code);if(!groups.has(code))groups.set(code,[]);groups.get(code).push({x,i});});
+ out.innerHTML='<p>'+hrText('البصمات المطابقة','Matching punches')+': '+lmClockCandidates.length+' · '+hrText('الموظفون','Employees')+': '+groups.size+' · '+hrText('المحدد','Selected')+': <b id="lm-clock-selected-count">0</b></p><div class="flex gap-2 flex-wrap my-2"><button type="button" class="portal-ghost-btn" onclick="lmClockSelectGroup(\'all\',true)">'+hrText('تحديد الكل للمراجعة','Select all for review')+'</button><button type="button" class="portal-ghost-btn" onclick="lmClockSelectGroup(\'all\',false)">'+hrText('إلغاء التحديد','Clear selection')+'</button></div><p class="text-xs text-amber-200">'+hrText('الاختيار للمعاينة فقط، لا يتم اعتماد أو حفظ أي بصمة. البصمات الأخرى المعروضة من السحب الحالي فقط.','Selection is preview only; nothing is approved or saved. Other punches shown are from the current pull only.')+'</p><div style="max-height:480px;overflow:auto">'+[...groups].map(([code,items],g)=>{
+ const other=lmClockPreviewRows.filter(r=>String(r.code)===code&&!items.some(({x})=>lmClockDevice(r)===dev&&lmClockShiftStamp(r.timestamp,0)===x.original));
+ return '<div class="hr-panel my-2"><label><input type="checkbox" onchange="lmClockSelectGroup('+g+',this.checked)"> '+esc(code)+' — '+esc(lmBilingualName(code))+' ('+items.length+')</label><table class="hr-feature-table"><thead><tr><th>✓</th><th>Device</th><th>Original</th><th>Proposed</th></tr></thead><tbody>'+items.map(({x,i})=>'<tr><td><input type="checkbox" class="lm-clock-choice" data-group="'+g+'" value="'+i+'" onchange="lmClockSelectionCount()"></td><td>'+esc(dev)+'</td><td>'+esc(x.original)+'</td><td>'+esc(x.proposed)+'</td></tr>').join('')+'</tbody></table>'+(other.length?'<details><summary>'+hrText('بصمات أخرى في السحب','Other pulled punches')+' ('+other.length+')</summary>'+other.map(r=>'<p class="text-xs">'+esc(r.source)+' — '+esc(r.timestamp)+'</p>').join('')+'</details>':'')+'</div>';
+ }).join('')+'</div>';
  }
 
 async function lmZkPull(){
@@ -3183,7 +3203,7 @@ async function lmZkPull(){
  const allCodes=new Set((allEmployees||[]).map(e=>String(getEmployeeCode(e))));
  const devices=[...document.querySelectorAll('.lm-zk-device:checked')].map(e=>e.value);
  if(!devices.length){status.textContent=hrText('اختر جهازًا واحدًا على الأقل','Select a device');return;}
- lmClockPreviewRows=[];button.disabled=true;status.textContent=hrText('جاري سحب السجلات...','Pulling records...');
+ lmClockPreviewRows=[];lmClockCandidates=[];const oldClock=document.getElementById('lm-clock-result');if(oldClock)oldClock.textContent='';button.disabled=true;status.textContent=hrText('جاري سحب السجلات...','Pulling records...');
  try{
   const qs=new URLSearchParams({from,to,devices:devices.join(',')});
   const res=await fetch(LM_ZK_BRIDGE+'/api/punches?'+qs,{signal:AbortSignal.timeout(180000)});
