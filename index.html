@@ -1356,7 +1356,27 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
     
 <div id="fahd-dialog" class="fahd-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="fahd-dialog-title"><div class="fahd-dialog-card"><h3 id="fahd-dialog-title"></h3><p id="fahd-dialog-message"></p><div id="fahd-dialog-inputs"></div><div class="fahd-dialog-actions"><button type="button" id="fahd-dialog-no">إلغاء</button><button type="button" id="fahd-dialog-yes">تأكيد</button></div></div></div><script>
 (()=>{const c=document.getElementById('lm-auth-globe');if(!c)return;const ctx=c.getContext('2d'),img=new Image();img.src='logo.png';const n=296,R=140,mid=148,tex=document.createElement('canvas');tex.width=1024;tex.height=512;const t=tex.getContext('2d');let pixels=null;img.onload=()=>{t.fillStyle='#f7fbff';t.fillRect(0,0,1024,512);const w=360,hh=Math.min(230,w*img.height/img.width),ww=hh*img.width/img.height;for(const x of [256,768])t.drawImage(img,x-ww/2,256-hh/2,ww,hh);pixels=t.getImageData(0,0,1024,512).data};const frame=ctx.createImageData(n,n),out=frame.data;const points=[];for(let y=0;y<n;y++)for(let x=0;x<n;x++){const a=(x-mid)/R,b=(y-mid)/R,q=a*a+b*b;if(q<=1){const z=Math.sqrt(1-q);points.push([4*(y*n+x),Math.atan2(a,z)/(2*Math.PI),Math.asin(b)/Math.PI,Math.max(.25,Math.min(1.1,.45+.65*(-.35*a-.4*b+.85*z))),Math.min(1,(1-Math.sqrt(q))*R)]);}}let last=0;function draw(now){if(document.documentElement.classList.contains('lm-auth-pending')&&now-last>32){last=now;const rot=matchMedia('(prefers-reduced-motion: reduce)').matches?0:now/5000;for(const [i,u,v,l,alpha] of points){const tx=Math.floor(((u+rot+.25)%1+1)%1*1024),ty=Math.max(0,Math.min(511,Math.floor((v+.5)*512))),j=4*(ty*1024+tx);out[i]=Math.min(255,(pixels?pixels[j]:247)*l);out[i+1]=Math.min(255,(pixels?pixels[j+1]:251)*l);out[i+2]=Math.min(255,(pixels?pixels[j+2]:255)*l);out[i+3]=255*alpha;}ctx.putImageData(frame,0,0);}if(document.documentElement.classList.contains('lm-auth-pending'))requestAnimationFrame(draw);}requestAnimationFrame(draw);})();
-</script></body>
+</script><script src="./lacto-connect.js"></script>
+<script src="./lacto-connect-directory.js"></script>
+<script src="./lacto-connect-ui.js"></script>
+<script src="./lacto-connect-membership.js"></script>
+<script src="./lacto-connect-admin.js"></script>
+<script>
+(function(){
+ const start=()=>{const host=document.getElementById('hr-chat-view');if(!host||!window.firebase)return;
+ let cleanup=null, panel=null;
+ const reconcile=()=>{const visible=!host.classList.contains('hidden');const auth=firebase.auth();
+ if(!visible||!auth.currentUser){if(cleanup){cleanup();cleanup=null;}return;}
+ if(!panel||!host.contains(panel)){if(cleanup)cleanup();panel=document.createElement('div');panel.className='lacto-connect-panel';host.replaceChildren(panel);cleanup=null;}
+ if(!cleanup)cleanup=window.mountLactoConnect(panel,firebase.database(),auth);
+ };
+ new MutationObserver(reconcile).observe(host,{attributes:true,attributeFilter:['class'],childList:true});
+ firebase.auth().onAuthStateChanged(reconcile);reconcile();
+ };if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
+})();
+</script>
+<style>.lacto-connect-panel{padding:12px;min-width:0;overflow:auto;color:inherit}.lacto-connect-panel input,.lacto-connect-panel textarea{width:100%;box-sizing:border-box;color:inherit;background:transparent;border:1px solid currentColor;border-radius:8px;padding:8px}.lacto-connect-panel button{margin:4px;padding:7px 12px;border-radius:8px;cursor:pointer}.lacto-connect-panel h2{font-size:1rem}</style>
+</body>
 </html>
 <style id="lm-pending-summary-only">
 #hr-dashboard-view .lm-notifications{height:140px}
