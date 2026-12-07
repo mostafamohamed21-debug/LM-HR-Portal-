@@ -1387,6 +1387,16 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
 <script>
 (function(){const start=()=>{if(!window.firebase)return;let stop=null,timer;firebase.auth().onAuthStateChanged(user=>{if(stop){stop();stop=null;}clearTimeout(timer);document.getElementById('lc-notice')?.remove();if(!user)return;stop=window.startLactoNotifications(firebase.database(),firebase.auth(),()=>{let n=document.getElementById('lc-notice');if(!n){n=document.createElement('div');n.id='lc-notice';n.setAttribute('role','status');n.style.cssText='position:fixed;bottom:85px;inset-inline-end:20px;z-index:9999;background:#126b80;color:white;padding:12px 18px;border-radius:12px;box-shadow:0 4px 20px #0003';document.body.append(n);}n.textContent='Lacto Connect — رسالة جديدة / New message';clearTimeout(timer);timer=setTimeout(()=>n.remove(),5000);});});};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();})();
 </script>
+<script>
+(function(){
+const attach=()=>{const root=document.getElementById('hr-chat-view');if(!root||root.classList.contains('hidden')||!firebase.auth().currentUser||root.querySelector('[data-lc-admin]')||!root.querySelector('.lc-shell'))return;
+const bar=document.createElement('div');bar.dataset.lcAdmin='1';const status=document.createElement('span');const button=document.createElement('button');button.textContent='مزامنة العضويات';const approve=document.createElement('button');approve.textContent='معالجة طلبات المحادثات';bar.append(button,approve,status);root.querySelector('.lc-shell').prepend(bar);
+const run=async fn=>{button.disabled=approve.disabled=true;try{status.textContent=await fn();}catch(e){status.textContent=e.message;}finally{button.disabled=approve.disabled=false;}};
+button.onclick=()=>run(async()=> 'تمت مزامنة '+await window.LactoConnectDirectory.sync(firebase.database())+' حساب');
+approve.onclick=()=>run(async()=>{const db=firebase.database();const requests=(await db.ref('lacto_connect/direct_requests').once('value')).val()||{};let ok=0,failed=0;for(const [uid,items] of Object.entries(requests))for(const id of Object.keys(items||{})){try{await window.approveLactoDirect(db,uid,id);ok++;}catch(e){failed++;}}return 'تم: '+ok+' — تعذر: '+failed;});
+};const root=document.getElementById('hr-chat-view');if(root){new MutationObserver(attach).observe(root,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});attach();}
+})();
+</script>
 </body>
 </html>
 <style id="lm-pending-summary-only">
