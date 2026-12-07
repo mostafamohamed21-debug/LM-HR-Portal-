@@ -1,20 +1,14 @@
-/* Explicit administrative processing of direct requests. */
 (function(g){
 'use strict';
 async function approve(db,requester,id){
  const base=db.ref('lacto_connect');
- const result=await base.transaction(s=>{
-  if(!s)return;
-  const req=s.direct_requests?.[requester]?.[id];
-  const target=s.directory?.[req?.targetCode]?.uid;
-  if(!target||!Object.values(s.directory||{}).some(e=>e.uid===requester)||target===requester)return;
-  if(g.LactoConnectDirectory.directId(requester,target)!==id)return;
-  s.conversations=s.conversations||{};s.inbox=s.inbox||{};
-  if(!s.conversations[id])s.conversations[id]={type:'direct',members:{[requester]:true,[target]:true}};
-  for(const uid of [requester,target]){s.inbox[uid]=s.inbox[uid]||{};s.inbox[uid][id]=true;}
-  delete s.direct_requests[requester][id];return s;
- },undefined,false);
- if(!result.committed)throw Error('Invalid or unavailable request');
+ const [req,directory]=await Promise.all([base.child('direct_requests').child(requester).child(id).once('value'),base.child('directory').once('value')]);
+ const d=directory.val()||{},target=d[req.val()?.targetCode]?.uid;
+ if(!target||!Object.values(d).some(e=>e.uid===requester)||target===requester||g.LactoConnectDirectory.directId(requester,target)!==id)throw Error('Invalid request');
+ const ref=base.child('conversations').child(id);
+ const existing=(await ref.once('value')).val();
+ if(existing&&(existing.type!=='direct'||!existing.members?.[requester]||!existing.members?.[target]))throw Error('Conversation conflict');
+ await base.update({['conversations/'+id]:existing||{type:'direct',members:{[requester]:true,[target]:true}},['inbox/'+requester+'/'+id]:true,['inbox/'+target+'/'+id]:true,['direct_requests/'+requester+'/'+id]:null});
 }
 g.approveLactoDirect=approve;
 })(window);
