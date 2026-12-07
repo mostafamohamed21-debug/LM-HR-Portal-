@@ -50,6 +50,25 @@
           }
         }
       }
+    },
+    "directory": {
+      ".read": "auth != null && root.child('lacto_connect/inbox').child(auth.uid).exists()",
+      ".write": false
+    },
+    "direct_requests": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$id": {
+          ".write": "auth != null && auth.uid === $uid && root.child('lacto_connect/inbox').child(auth.uid).exists() && !data.exists() && newData.exists()",
+          ".validate": "newData.hasChildren(['targetCode'])",
+          "targetCode": {
+            ".validate": "newData.isString() && root.child('lacto_connect/directory').child(newData.val()).exists()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
     }
   }
 }
