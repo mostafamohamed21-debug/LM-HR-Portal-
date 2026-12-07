@@ -22,7 +22,7 @@ async function sync(db){
  for(const [id,c] of Object.entries(plan.groups))conversations[id]={...conversations[id],...c};
  const inbox=plan.inbox;
  for(const [id,c] of Object.entries(conversations))if(c.type==='direct')for(const uid of Object.keys(c.members||{}))if(active_codes[uid]){inbox[uid] ||= {};inbox[uid][id]=true;}
- await base.update({conversations,directory,inbox,active_codes});
+ await base.update(JSON.parse(JSON.stringify({conversations,directory,inbox,active_codes})));
  return Object.keys(directory).length;
 }
 function search(directory,query){const q=normalize(query);if(!q)return [];return Object.entries(directory||{}).filter(([code,e])=>[code,e.name,e.nameEn].some(v=>normalize(v).includes(q))).slice(0,30).map(([code,e])=>({code,...e}));}
