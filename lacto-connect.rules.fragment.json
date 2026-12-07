@@ -69,6 +69,24 @@
           }
         }
       }
+    },
+    "presence": {
+      "$uid": {
+        ".read": "auth != null && root.child('lacto_connect/inbox').child(auth.uid).exists()",
+        "$session": {
+          ".write": "auth != null && root.child('lacto_connect/inbox').child(auth.uid).exists() && auth.uid === $uid",
+          ".validate": "newData.isNumber() && newData.val() <= now && newData.val() >= now - 60000"
+        }
+      }
+    },
+    "typing": {
+      "$id": {
+        ".read": "auth != null && root.child('lacto_connect/conversations').child($id).child('members').child(auth.uid).val() === true",
+        "$uid": {
+          ".write": "auth != null && root.child('lacto_connect/conversations').child($id).child('members').child(auth.uid).val() === true && auth.uid === $uid",
+          ".validate": "newData.isNumber() && newData.val() <= now && newData.val() >= now - 60000"
+        }
+      }
     }
   }
 }
