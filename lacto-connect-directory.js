@@ -19,7 +19,7 @@ async function sync(db){
  if(!Object.values(records).some(r=>r.authUid===adminUid)){
   if(directory.HR)throw Error('Reserved HR directory code already used');
   records.HR={status:'Active',authUid:adminUid,departmentId:'',sectionId:''};
-  directory.HR={uid:adminUid,name:'الموارد البشرية',nameEn:'Human Resources',department:''};
+  const admin=employees['778'];if(!admin)throw Error('Employee 778 missing');const name=field(admin,'اسم الموظف','name','emp_name');if(!name)throw Error('Employee 778 name missing');directory.HR={uid:adminUid,name,nameEn:field(admin,'emp_name _en','nameEn'),department:field(admin,'الإدارة','department'),role:'HR Admin',employeeCode:'778'};
  }
  const plan=g.planLactoConnectMembership(records);
  plan.groups.company.publishers={[adminUid]:true};
@@ -42,6 +42,7 @@ async function openDirect(db,auth,code){
  const id=directId(me,target.uid);
  // Request only: authorized administrative processing must verify both active identities.
  await db.ref('lacto_connect/direct_requests').child(me).child(id).set({targetCode:code});
+ if(typeof g.approveLactoDirect==='function')await g.approveLactoDirect(db,me,id);
  return id;
 }
 g.LactoConnectDirectory=Object.freeze({sync,search,directId,openDirect});
