@@ -1,0 +1,34 @@
+{
+  "message_edits": {
+    "$id": {
+      ".read": "auth != null && root.child('lacto_connect/conversations').child($id).child('members').child(auth.uid).val() === true && (auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2' || (root.child('lacto_connect/active_codes').child(auth.uid).exists() && root.child('ess_accounts').child(root.child('lacto_connect/active_codes').child(auth.uid).val()).child('authUid').val() === auth.uid && root.child('ess_accounts').child(root.child('lacto_connect/active_codes').child(auth.uid).val()).child('status').val() === 'Active'))",
+      "$message": {
+        ".write": "auth != null && root.child('lacto_connect/conversations').child($id).child('members').child(auth.uid).val() === true && (auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2' || (root.child('lacto_connect/active_codes').child(auth.uid).exists() && root.child('ess_accounts').child(root.child('lacto_connect/active_codes').child(auth.uid).val()).child('authUid').val() === auth.uid && root.child('ess_accounts').child(root.child('lacto_connect/active_codes').child(auth.uid).val()).child('status').val() === 'Active')) && root.child('lacto_connect/messages').child($id).child($message).child('senderUid').val() === auth.uid && newData.exists() && data.child('deleted').val() !== true",
+        ".validate": "newData.hasChildren(['text','deleted','updatedAt'])",
+        "text": {
+          ".validate": "newData.isString() && newData.val().length <= 4000 && (newData.val().length > 0 || newData.parent().child('deleted').val() === true)"
+        },
+        "deleted": {
+          ".validate": "newData.isBoolean()"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber() && newData.val() <= now && newData.val() >= now - 60000"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  },
+  "reactions": {
+    "$id": {
+      ".read": "auth != null && root.child('lacto_connect/conversations').child($id).child('members').child(auth.uid).val() === true && (auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2' || (root.child('lacto_connect/active_codes').child(auth.uid).exists() && root.child('ess_accounts').child(root.child('lacto_connect/active_codes').child(auth.uid).val()).child('authUid').val() === auth.uid && root.child('ess_accounts').child(root.child('lacto_connect/active_codes').child(auth.uid).val()).child('status').val() === 'Active'))",
+      "$message": {
+        "$uid": {
+          ".write": "auth != null && root.child('lacto_connect/conversations').child($id).child('members').child(auth.uid).val() === true && (auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2' || (root.child('lacto_connect/active_codes').child(auth.uid).exists() && root.child('ess_accounts').child(root.child('lacto_connect/active_codes').child(auth.uid).val()).child('authUid').val() === auth.uid && root.child('ess_accounts').child(root.child('lacto_connect/active_codes').child(auth.uid).val()).child('status').val() === 'Active')) && auth.uid === $uid && root.child('lacto_connect/messages').child($id).child($message).exists()",
+          ".validate": "newData.isString() && (newData.val() === '👍' || newData.val() === '❤️' || newData.val() === '😂' || newData.val() === '😮' || newData.val() === '😢' || newData.val() === '🙏')"
+        }
+      }
+    }
+  }
+}
