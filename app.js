@@ -3159,7 +3159,33 @@ async function lmZkCheckHealth(){
  }
  function lmClockDevice(r){const m=String(r.source||'').trim().match(/^(?:ZKTeco\s*#?\s*)?([1-4])$/i);return m?m[1]:'';}
  function lmClockPreviewPanel(){
- return '<div class="hr-panel mt-3"><h3 class="text-sky-300 font-bold">'+hrText('معاينة تصحيح توقيت البصمات','Clock correction preview')+'</h3><p class="text-amber-200 text-xs">'+hrText('معاينة فقط. الحدود حسب التاريخ والوقت الأصلي المسجل بالجهاز، وليست الساعة الفعلية. لا يتم الحفظ.','Preview only. Bounds use original recorded device time, not actual time. No saving.')+'</p><div class="grid grid-cols-1 md:grid-cols-2 gap-2"><label>'+hrText('الجهاز','Device')+'<select id="lm-clock-device" class="hr-feature-input"><option value="">—</option>'+[1,2,3,4].map(n=>'<option>'+n+'</option>').join('')+'</select></label><label>'+hrText('التصحيح بالدقائق (سالب أو موجب)','Correction minutes (signed)')+'<input id="lm-clock-minutes" type="number" step="1" min="-1440" max="1440" class="hr-feature-input"></label><label>'+hrText('أول توقيت أصلي شامل','First original timestamp inclusive')+'<input id="lm-clock-from" type="date" class="hr-feature-input"><input id="lm-clock-from-time" type="text" inputmode="numeric" placeholder="HH:MM:SS (00–23)" maxlength="8" dir="ltr" class="hr-feature-input"></label><label>'+hrText('نهاية النطاق غير شاملة','End of original range exclusive')+'<input id="lm-clock-to" type="date" class="hr-feature-input"><input id="lm-clock-to-time" type="text" inputmode="numeric" placeholder="HH:MM:SS (00–23)" maxlength="8" dir="ltr" class="hr-feature-input"></label></div><button class="portal-ghost-btn mt-2" onclick="lmClockPreviewRun()">'+hrText('معاينة التصحيح','Preview correction')+'</button><div id="lm-clock-result" class="mt-2"></div></div>';
+ return '<div class="hr-panel mt-3"><h3 class="text-sky-300 font-bold">'+hrText('معاينة تصحيح توقيت البصمات','Clock correction preview')+'</h3><p class="text-amber-200 text-xs">'+hrText('الحدود حسب التوقيت الأصلي المسجل بالجهاز. راجع البصمات قبل الاعتماد.','Bounds use original device time. Review before approval.')+'</p><div class="grid grid-cols-1 md:grid-cols-2 gap-2"><label>'+hrText('الجهاز','Device')+'<select id="lm-clock-device" class="hr-feature-input"><option value="">—</option>'+[1,2,3,4].map(n=>'<option>'+n+'</option>').join('')+'</select></label><label>'+hrText('التصحيح بالدقائق (سالب أو موجب)','Correction minutes (signed)')+'<input id="lm-clock-minutes" type="number" step="1" min="-1440" max="1440" class="hr-feature-input"></label><label>'+hrText('أول توقيت أصلي شامل','First original timestamp inclusive')+'<input id="lm-clock-from" type="date" class="hr-feature-input"><input id="lm-clock-from-time" type="text" inputmode="numeric" placeholder="HH:MM:SS (00–23)" maxlength="8" dir="ltr" class="hr-feature-input"></label><label>'+hrText('نهاية النطاق غير شاملة','End of original range exclusive')+'<input id="lm-clock-to" type="date" class="hr-feature-input"><input id="lm-clock-to-time" type="text" inputmode="numeric" placeholder="HH:MM:SS (00–23)" maxlength="8" dir="ltr" class="hr-feature-input"></label></div><button class="portal-ghost-btn mt-2" onclick="lmClockPreviewRun()">'+hrText('معاينة التصحيح','Preview correction')+'</button><div id="lm-clock-result" class="mt-2"></div></div>';
+ }
+
+
+ function lmClockKey(r){const d=lmClockDevice(r),t=lmClockShiftStamp(r.timestamp,0);return d&&t?JSON.stringify([d,String(r.code).trim(),t]):null;}
+ function lmClockEffectiveImports(imports){
+ const corrections=new Map(),found=new Set(),out={};
+ for(const b of Object.values(imports||{}))for(const c of Object.values(b?.clockCorrections||{})){const k=lmClockKey(c);if(k&&!corrections.has(k)&&lmClockShiftStamp(c.proposed,0))corrections.set(k,c);}
+ for(const [id,b] of Object.entries(imports||{})){if(!b||b.clockCorrections)continue;const records={};for(const [i,r] of Object.entries(b.records||{})){if(!r)continue;const k=lmClockKey(r),c=corrections.get(k);if(c){found.add(k);records[i]={...r,timestamp:c.proposed,originalTimestamp:r.timestamp};}else records[i]=r;}out[id]={...b,records};}
+ for(const [k,c] of corrections)if(!found.has(k)){out['clock_'+Array.from(k).map(x=>x.charCodeAt(0).toString(16).padStart(4,'0')).join('')]={records:{0:{code:c.code,source:c.source,type:c.type,timestamp:c.proposed,originalTimestamp:c.timestamp}}};}
+ return out;
+ }
+ let lmClockSaving=false;
+ async function lmClockSave(){
+ if(!portalIsAdmin()||lmClockSaving)return;
+ const root=document.getElementById('lm-clock-result');const chosen=[...root.querySelectorAll('.lm-clock-choice:checked')].map(x=>lmClockCandidates[Number(x.value)]).filter(Boolean);
+ if(!chosen.length)return lmDialog(hrText('حدد البصمات أولاً','Select punches first'));
+ lmClockSaving=true;
+ try{
+ if(!await lmDialog(hrText('اعتماد تصحيح '+chosen.length+' بصمة؟ سيتم تحديث الحسابات مع حفظ الأصل.','Approve correction of '+chosen.length+' punches? Original records remain intact.'),true))return;
+ const ref=db.ref('hr_imports/attendance'),existing=(await ref.once('value')).val()||{},known=new Map();
+ for(const b of Object.values(existing))for(const c of Object.values(b?.clockCorrections||{}))known.set(lmClockKey(c),c.proposed);
+ const corrections={};for(const x of chosen){const r={code:String(x.r.code).trim(),source:String(x.r.source),type:String(x.r.type||'Unspecified'),timestamp:x.original,proposed:x.proposed};const k=lmClockKey(r);if(!k)throw Error('Invalid punch');if(known.has(k)){if(known.get(k)!==r.proposed)throw Error('Conflicting existing correction: '+r.code+' '+r.timestamp);continue;}known.set(k,r.proposed);corrections[Object.keys(corrections).length]=r;}
+ const count=Object.keys(corrections).length;
+ if(count)await ref.push().set({filename:'Clock correction',recordCount:count,clockCorrections:corrections,actorCode:PORTAL_ADMIN_CODE,actorUid:portalAuth.currentUser.uid,workstationIP:await lmAuditWorkstation(),createdAt:firebase.database.ServerValue.TIMESTAMP});
+ await lmAttLoad();await lmDialog(hrText('تم حفظ '+count+' تصحيح جديد.','Saved '+count+' new corrections.'));
+ }catch(e){await lmDialog(hrText('تعذر حفظ التصحيح: ','Correction failed: ')+e.message);}finally{lmClockSaving=false;}
  }
 
  let lmClockCandidates=[];
@@ -3187,10 +3213,10 @@ async function lmZkCheckHealth(){
  lmClockCandidates=rows.filter(x=>{const k=JSON.stringify([dev,String(x.r.code),x.original,String(x.r.type||'')]);if(seen.has(k))return false;seen.add(k);return true;}).map(x=>({...x,proposed:lmClockShiftStamp(x.original,minutes)}));
  const groups=new Map();
  lmClockCandidates.forEach((x,i)=>{const code=String(x.r.code);if(!groups.has(code))groups.set(code,[]);groups.get(code).push({x,i});});
- out.innerHTML='<p>'+hrText('البصمات المطابقة','Matching punches')+': '+lmClockCandidates.length+' · '+hrText('الموظفون','Employees')+': '+groups.size+' · '+hrText('المحدد','Selected')+': <b id="lm-clock-selected-count">0</b></p><div class="flex gap-2 flex-wrap my-2"><button type="button" class="portal-ghost-btn" onclick="lmClockSelectGroup(\'all\',true)">'+hrText('تحديد الكل للمراجعة','Select all for review')+'</button><button type="button" class="portal-ghost-btn" onclick="lmClockSelectGroup(\'all\',false)">'+hrText('إلغاء التحديد','Clear selection')+'</button></div><p class="text-xs text-amber-200">'+hrText('الاختيار للمعاينة فقط، لا يتم اعتماد أو حفظ أي بصمة. البصمات الأخرى المعروضة من السحب الحالي فقط.','Selection is preview only; nothing is approved or saved. Other punches shown are from the current pull only.')+'</p><div style="max-height:480px;overflow:auto">'+[...groups].map(([code,items],g)=>{
+ out.innerHTML='<p>'+hrText('البصمات المطابقة','Matching punches')+': '+lmClockCandidates.length+' · '+hrText('الموظفون','Employees')+': '+groups.size+' · '+hrText('المحدد','Selected')+': <b id="lm-clock-selected-count">0</b></p><div class="flex gap-2 flex-wrap my-2"><button type="button" class="portal-ghost-btn" onclick="lmClockSelectGroup(\'all\',true)">'+hrText('تحديد الكل للمراجعة','Select all for review')+'</button><button type="button" class="portal-ghost-btn" onclick="lmClockSelectGroup(\'all\',false)">'+hrText('إلغاء التحديد','Clear selection')+'</button></div><p class="text-xs text-amber-200">'+hrText('حدد البصمات المتأثرة فقط ثم اعتمد التصحيح. البصمات الأخرى من السحب الحالي فقط.','Select affected punches and approve. Other punches are from the current pull only.')+'</p><div style="max-height:480px;overflow:auto">'+[...groups].map(([code,items],g)=>{
  const other=lmClockPreviewRows.filter(r=>String(r.code)===code&&!items.some(({x})=>lmClockDevice(r)===dev&&lmClockShiftStamp(r.timestamp,0)===x.original));
  return '<div class="hr-panel my-2"><label><input type="checkbox" onchange="lmClockSelectGroup('+g+',this.checked)"> '+esc(code)+' — '+esc(lmBilingualName(code))+' ('+items.length+')</label><table class="hr-feature-table"><thead><tr><th>✓</th><th>Device</th><th>Original</th><th>Proposed</th></tr></thead><tbody>'+items.map(({x,i})=>'<tr><td><input type="checkbox" class="lm-clock-choice" data-group="'+g+'" value="'+i+'" onchange="lmClockSelectionCount()"></td><td>'+esc(dev)+'</td><td>'+esc(x.original)+'</td><td>'+esc(x.proposed)+'</td></tr>').join('')+'</tbody></table>'+(other.length?'<details><summary>'+hrText('بصمات أخرى في السحب','Other pulled punches')+' ('+other.length+')</summary>'+other.map(r=>'<p class="text-xs">'+esc(r.source)+' — '+esc(r.timestamp)+'</p>').join('')+'</details>':'')+'</div>';
- }).join('')+'</div><p id="lm-clock-review-summary" class="text-sky-300 mt-2"></p>';
+ }).join('')+'</div><p id="lm-clock-review-summary" class="text-sky-300 mt-2"></p><button type="button" class="portal-action-btn mt-2" onclick="lmClockSave()">'+hrText('اعتماد وحفظ التصحيح','Approve and save correction')+'</button>';
  lmClockSelectionCount();
  }
 
@@ -3479,7 +3505,7 @@ async function lmAttLoad(){
    if(kind==='manual')Object.entries(val).forEach(([id,r])=>{if(r&&r.code&&r.date&&r.time)add({id,code:String(r.code),date:r.date,time:r.time,timestamp:r.date+'T'+(r.time.length===5?r.time+':00':r.time),punch:r.punchType,status:'MANUAL',origin:'manual',createdAt:r.createdAt,manualReason:r.reason});});
    if(kind==='ess')Object.entries(val).forEach(([id,r])=>add({id,code:'2',date:r.clientDate,time:r.clientTime,punch:r.punchType,status:r.verificationStatus||'PENDING_REVIEW',origin:'ess',location:r.location||null,createdAt:r.createdAt}));
    if(kind==='approved')Object.entries(val).forEach(([id,r])=>{if(!val||typeof r!=='object')return; /* Approved ledger is an approval of an ESS request, not a second punch. */});
-   if(kind==='imports')Object.entries(val).forEach(([batchId,batch])=>Object.entries(batch?.records||{}).forEach(([i,r])=>{if(!r||typeof r!=='object')return;const source=String(r.source||'').toLowerCase();add({id:batchId+':'+i,code:String(r.code||''),date:String(r.timestamp||'').slice(0,10),timestamp:r.timestamp,punch:r.type,status:'IMPORTED',origin:/zkteco|device|finger|zk|[1-4]/.test(source)?'device':'unknown',device:/^[1-4]$/.test(source)?source:'',createdAt:Date.parse(String(r.timestamp||''))||0});}));
+   if(kind==='imports')Object.entries(lmClockEffectiveImports(val)).forEach(([batchId,batch])=>Object.entries(batch?.records||{}).forEach(([i,r])=>{if(!r||typeof r!=='object')return;const source=String(r.source||'').toLowerCase();add({id:batchId+':'+i,code:String(r.code||''),date:String(r.timestamp||'').slice(0,10),timestamp:r.timestamp,punch:r.type,status:'IMPORTED',origin:/zkteco|device|finger|zk|[1-4]/.test(source)?'device':'unknown',device:/^[1-4]$/.test(source)?source:'',createdAt:Date.parse(String(r.timestamp||''))||0});}));
   });
  }catch(e){errors.push(e.message||'read failed')}
  const seenPunches=new Set();
@@ -4333,7 +4359,7 @@ async function lmPayLinkAttendance(){
   const snaps=await Promise.all(paths.map(path=>db.ref(path).once('value')));
   const [imports,plans,manual,exclusions,exceptions,ess]=snaps.map(x=>x.val()||{}),rows=[],issues=[];
   Object.entries(ess).forEach(([id,r])=>{if(r&&typeof r==='object')rows.push({id,code:'2',date:r.clientDate,time:r.clientTime,punch:r.punchType,status:r.verificationStatus||'PENDING_REVIEW',origin:'ess'});});
-  Object.entries(imports).forEach(([batchId,batch])=>Object.entries(batch?.records||{}).forEach(([i,r])=>{
+  Object.entries(lmClockEffectiveImports(imports)).forEach(([batchId,batch])=>Object.entries(batch?.records||{}).forEach(([i,r])=>{
    if(!r||typeof r!=='object')return;
    const source=String(r.source||'').toLowerCase();
    rows.push({id:batchId+':'+i,code:String(r.code||''),date:String(r.timestamp||'').slice(0,10),timestamp:r.timestamp,punch:r.type,status:'IMPORTED',origin:/zkteco|device|finger|zk|[1-4]/.test(source)?'device':'unknown'});
@@ -4475,7 +4501,7 @@ async function lmDashboardAttendanceLoad(){
  const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests/2','administrative_decisions'];
  const [imports,plans,manual,exclusions,exceptions,ess,decisions]=(await Promise.all(paths.map(p=>db.ref(p).once('value')))).map(x=>x.val()||{});
  const rows=[],seen=new Set(),holidays=lmHolidayRanges(decisions);
- for(const [batchId,batch] of Object.entries(imports))for(const [i,r] of Object.entries(batch?.records||{})){if(!r||typeof r!=='object')continue;const source=String(r.source||'').toLowerCase();if(!/zkteco|device|finger|zk|[1-4]/.test(source))continue;rows.push({id:batchId+':'+i,code:String(r.code||''),date:String(r.timestamp||'').slice(0,10),timestamp:r.timestamp,punch:r.type,status:'IMPORTED',origin:'device'});}
+ for(const [batchId,batch] of Object.entries(lmClockEffectiveImports(imports)))for(const [i,r] of Object.entries(batch?.records||{})){if(!r||typeof r!=='object')continue;const source=String(r.source||'').toLowerCase();if(!/zkteco|device|finger|zk|[1-4]/.test(source))continue;rows.push({id:batchId+':'+i,code:String(r.code||''),date:String(r.timestamp||'').slice(0,10),timestamp:r.timestamp,punch:r.type,status:'IMPORTED',origin:'device'});}
  for(const [id,r] of Object.entries(manual))if(r?.code&&r.date&&r.time)rows.push({id,code:String(r.code),date:r.date,time:r.time,timestamp:r.date+'T'+(r.time.length===5?r.time+':00':r.time),punch:r.punchType,status:'MANUAL',origin:'manual'});
  for(const [id,r] of Object.entries(ess))if(r&&typeof r==='object')rows.push({id,code:'2',date:r.clientDate,time:r.clientTime,punch:r.punchType,status:r.verificationStatus||'PENDING_REVIEW',origin:'ess'});
  const windows=new Map(lmPayCycleEmployees(period).map(e=>[String(getEmployeeCode(e)),lmPayServiceWindow(e,period)]));
