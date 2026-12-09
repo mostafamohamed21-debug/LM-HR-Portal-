@@ -3058,12 +3058,25 @@ async function lmEssAccountsOpen(){
  make(t('تحديد الكل','Select all'),()=>{rows.filter(eligible).forEach(x=>selected.add(x.code));draw();});
  make(t('إلغاء التحديد','Clear selection'),()=>{selected.clear();draw();});
  const issue=make('',()=>lmEssBulkIssue(rows.filter(x=>selected.has(x.code)&&eligible(x)),issue));
- function draw(){issue.textContent=t('إصدار للمحددين','Issue selected')+' ('+selected.size+')';issue.disabled=!selected.size;body.replaceChildren();for(const x of visible()){const tr=body.insertRow();const pick=tr.insertCell();if(eligible(x)){const c=document.createElement('input');c.type='checkbox';c.checked=selected.has(x.code);c.onchange=()=>{if(c.checked)selected.add(x.code);else selected.delete(x.code);issue.textContent=t('إصدار للمحددين','Issue selected')+' ('+selected.size+')';issue.disabled=!selected.size;};pick.append(c);}for(const v of [x.code,x.name,x.dept,label(x.status)]){const td=tr.insertCell();td.className='p-3';td.textContent=v;}const cell=tr.insertCell();if(x.code!=='2'&&!accounts[x.code]&&/^[0-9]+$/.test(x.code)){for(const action of (invites[x.code]?.status==='Pending'?['issue','cancel']:['issue'])){const b=document.createElement('button');b.className='portal-ghost-btn m-1';b.textContent=action==='cancel'?t('إلغاء الكود','Cancel code'):x.status==='Pending'?t('إعادة الإصدار','Reissue'):t('إصدار كود','Issue code');b.onclick=()=>lmEssInviteChange(x.code,action,b);cell.append(b);}}}}
+ function draw(){issue.textContent=t('إصدار للمحددين','Issue selected')+' ('+selected.size+')';issue.disabled=!selected.size;body.replaceChildren();for(const x of visible()){const tr=body.insertRow();const pick=tr.insertCell();if(eligible(x)){const c=document.createElement('input');c.type='checkbox';c.checked=selected.has(x.code);c.onchange=()=>{if(c.checked)selected.add(x.code);else selected.delete(x.code);issue.textContent=t('إصدار للمحددين','Issue selected')+' ('+selected.size+')';issue.disabled=!selected.size;};pick.append(c);}for(const v of [x.code,x.name,x.dept,label(x.status)]){const td=tr.insertCell();td.className='p-3';td.textContent=v;}const cell=tr.insertCell();if(x.code!=='2'&&!accounts[x.code]&&/^[0-9]+$/.test(x.code)){for(const action of (invites[x.code]?.status==='Pending'?['issue','cancel']:['issue'])){const b=document.createElement('button');b.className='portal-ghost-btn m-1';b.textContent=action==='cancel'?t('إلغاء الكود','Cancel code'):x.status==='Pending'?t('إعادة الإصدار','Reissue'):t('إصدار كود','Issue code');b.onclick=()=>lmEssInviteChange(x.code,action,b);cell.append(b);}}else if(x.code!=='2'&&accounts[x.code]?.authUid&&['Active','Suspended'].includes(x.status)){const b=document.createElement('button');b.className='portal-ghost-btn m-1';b.textContent=x.status==='Active'?t('إيقاف الحساب','Suspend account'):t('إعادة التنشيط','Reactivate');b.onclick=()=>lmEssSetAccountStatus(x.code,x.status,b);cell.append(b);}}}
  search.oninput=dept.onchange=status.onchange=draw;draw();
  }catch(e){host.textContent=t('تعذر تحميل الحسابات: ','Unable to load accounts: ')+e.message;}
 }
 
 
+async function lmEssSetAccountStatus(code,previous,button){
+ const t=hrText;if(!portalIsAdmin()||code==='2'||button.disabled||!['Active','Suspended'].includes(previous))return;
+ const next=previous==='Active'?'Suspended':'Active';button.disabled=true;
+ try{
+ if(!await lmDialog(t('تأكيد تغيير حالة الحساب للموظف ','Confirm account status change for employee ')+code,true))return;
+ const snap=await db.ref('ess_accounts/'+code).once('value'),account=snap.val();
+ if(!portalIsAdmin()||!account?.authUid||account.status!==previous)throw Error(t('تغيرت حالة الحساب، أعد التحميل','Account changed; reload'));
+ const key=db.ref('ess_account_audit').push().key,uid=portalAuth.currentUser.uid,stamp=firebase.database.ServerValue.TIMESTAMP;
+ await db.ref().update({['ess_accounts/'+code+'/status']:next,['ess_account_audit/'+key]:{code,action:next==='Active'?'REACTIVATE':'SUSPEND',actorUid:uid,createdAt:stamp}});
+ await lmEssAccountsOpen();
+ }catch(e){await lmDialog(t('تعذر تغيير الحالة: ','Status change failed: ')+e.message);}
+ finally{button.disabled=false;}
+}
 let lmEssBulkBusy=false;
 async function lmEssBulkIssue(rows,button){
  const t=hrText;if(lmEssBulkBusy||!portalIsAdmin()||!rows.length)return;
