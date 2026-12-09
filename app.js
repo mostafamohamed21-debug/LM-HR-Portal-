@@ -3037,12 +3037,12 @@ async function lmEssAccountsOpen(){
  const ar=currentLang==='ar',t=(a,b)=>ar?a:b;
  host.textContent=t('جاري تحميل الحسابات...','Loading accounts...');
  try{
- const [es,as]=await Promise.all(['employees_v2','ess_accounts'].map(p=>db.ref(p).once('value')));
+ const [es,as,vs]=await Promise.all(['employees_v2','ess_accounts','ess_activation'].map(p=>db.ref(p).once('value')));
  if(!portalIsAdmin()||!host.isConnected)return;
- const accounts=as.val()||{},employees=es.val()||{};
+ const accounts=as.val()||{},employees=es.val()||{},invites=vs.val()||{};
  const field=(e,...keys)=>{const m=Object.fromEntries(Object.entries(e||{}).map(([k,v])=>[k.trim().toLowerCase(),v]));return String(keys.map(k=>m[k.toLowerCase()]).find(v=>v!=null&&v!=='')||'');};
- const rows=Object.entries(employees).map(([code,e])=>({code,name:field(e,ar?'اسم الموظف':'emp_name _en','اسم الموظف','name'),dept:field(e,ar?'الإدارة':'department','الإدارة'),status:accounts[code]?.status|| (accounts[code]?'Unknown':'None')}));
- host.innerHTML='<div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4" id="lm-ess-counts"></div><div class="flex flex-wrap gap-2 mb-3"><input id="lm-ess-search" class="hr-feature-input" placeholder="'+t('الكود أو الاسم','Code or name')+'"><select id="lm-ess-dept" class="hr-feature-input"></select><select id="lm-ess-status" class="hr-feature-input"></select></div><div class="overflow-x-auto"><table class="w-full glass-table"><thead><tr>'+[t('الكود','Code'),t('الموظف','Employee'),t('الإدارة','Department'),t('الحالة','Status')].map(x=>'<th class="p-3">'+x+'</th>').join('')+'</tr></thead><tbody id="lm-ess-rows"></tbody></table></div>';
+ const rows=Object.entries(employees).map(([code,e])=>({code,name:field(e,ar?'اسم الموظف':'emp_name _en','اسم الموظف','name'),dept:field(e,ar?'الإدارة':'department','الإدارة'),status:accounts[code]?.status|| (accounts[code]?'Unknown':invites[code]?.status==='Pending'?'Pending':'None')}));
+ host.innerHTML='<div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4" id="lm-ess-counts"></div><div class="flex flex-wrap gap-2 mb-3"><input id="lm-ess-search" class="hr-feature-input" placeholder="'+t('الكود أو الاسم','Code or name')+'"><select id="lm-ess-dept" class="hr-feature-input"></select><select id="lm-ess-status" class="hr-feature-input"></select></div><div class="overflow-x-auto"><table class="w-full glass-table"><thead><tr>'+[t('الكود','Code'),t('الموظف','Employee'),t('الإدارة','Department'),t('الحالة','Status'),t('الإجراءات','Actions')].map(x=>'<th class="p-3">'+x+'</th>').join('')+'</tr></thead><tbody id="lm-ess-rows"></tbody></table></div>';
  const label=v=>({Active:t('نشط','Active'),None:t('بدون حساب','No account'),Pending:t('بانتظار التفعيل','Pending activation'),Inactive:t('غير نشط','Inactive'),Suspended:t('موقوف','Suspended')})[v]||v;
  const counts=host.querySelector('#lm-ess-counts');
  for(const [name,n] of [[t('نشط','Active'),rows.filter(x=>x.status==='Active').length],[t('بدون حساب','No account'),rows.filter(x=>x.status==='None').length],[t('حالات أخرى','Other statuses'),rows.filter(x=>!['Active','None'].includes(x.status)).length]]){const card=document.createElement('div');card.className='glass-card rounded-xl p-4';card.textContent=name+' — '+n;counts.append(card);}
@@ -3050,9 +3050,38 @@ async function lmEssAccountsOpen(){
  dept.add(new Option(t('كل الإدارات','All departments'),''));status.add(new Option(t('كل الحالات','All statuses'),''));
  for(const v of [...new Set(rows.map(x=>x.dept).filter(Boolean))].sort())dept.add(new Option(v,v));
  for(const v of [...new Set(rows.map(x=>x.status))])status.add(new Option(label(v),v));
- function draw(){body.replaceChildren();const q=search.value.trim().toLowerCase();for(const x of rows.filter(x=>(!q||[x.code,x.name].some(v=>v.toLowerCase().includes(q)))&&(!dept.value||x.dept===dept.value)&&(!status.value||x.status===status.value))){const tr=body.insertRow();for(const v of [x.code,x.name,x.dept,label(x.status)]){const td=tr.insertCell();td.className='p-3';td.textContent=v;}}}
+ function draw(){body.replaceChildren();const q=search.value.trim().toLowerCase();for(const x of rows.filter(x=>(!q||[x.code,x.name].some(v=>v.toLowerCase().includes(q)))&&(!dept.value||x.dept===dept.value)&&(!status.value||x.status===status.value))){const tr=body.insertRow();for(const v of [x.code,x.name,x.dept,label(x.status)]){const td=tr.insertCell();td.className='p-3';td.textContent=v;}const cell=tr.insertCell();if(x.code!=='2'&&!accounts[x.code]&&/^[0-9]+$/.test(x.code)){for(const action of (invites[x.code]?.status==='Pending'?['issue','cancel']:['issue'])){const b=document.createElement('button');b.className='portal-ghost-btn m-1';b.textContent=action==='cancel'?t('إلغاء الكود','Cancel code'):x.status==='Pending'?t('إعادة الإصدار','Reissue'):t('إصدار كود','Issue code');b.onclick=()=>lmEssInviteChange(x.code,action,b);cell.append(b);}}}}
  search.oninput=dept.onchange=status.onchange=draw;draw();
  }catch(e){host.textContent=t('تعذر تحميل الحسابات: ','Unable to load accounts: ')+e.message;}
+}
+
+async function lmEssInviteChange(code,action,button){
+ const t=hrText;
+ if(!portalIsAdmin()||code==='2'||!/^\d+$/.test(code)||!['issue','cancel'].includes(action)||button.disabled)return;
+ button.disabled=true;
+ try{
+ if(!await lmDialog(t('تأكيد العملية للموظف ','Confirm action for employee ')+code,true))return;
+ if(!portalIsAdmin())throw Error('Unauthorized');
+ const [emp,account,old]=await Promise.all([db.ref('employees_v2/'+code).once('value'),db.ref('ess_accounts/'+code).once('value'),db.ref('ess_activation/'+code).once('value')]);
+ if(!emp.exists()||account.exists())throw Error(t('الموظف غير مؤهل للإصدار','Employee not eligible'));
+ if(action==='cancel'&&old.val()?.status!=='Pending')throw Error(t('لا يوجد كود معلق','No pending code'));
+ let secret='',hash='';
+ if(action==='issue'){
+ const bytes=crypto.getRandomValues(new Uint8Array(16));
+ secret=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret));
+ hash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+ }
+ const uid=portalAuth.currentUser.uid,stamp=firebase.database.ServerValue.TIMESTAMP;
+ const key=db.ref('ess_account_audit').push().key;
+ const updates={};
+ updates['ess_activation/'+code]={status:action==='issue'?'Pending':'Cancelled',tokenHash:hash,actorUid:uid,updatedAt:stamp,auditId:key};
+ updates['ess_account_audit/'+key]={code,action:action==='issue'?'ISSUE':'CANCEL',actorUid:uid,createdAt:stamp};
+ await db.ref().update(updates);
+ if(secret)await lmDialog(t('كود التفعيل (يظهر مرة واحدة، صالح لمدة 24 ساعة): ','Activation code (shown once, valid for 24 hours): ')+secret);
+ await lmEssAccountsOpen();
+ }catch(e){await lmDialog(t('تعذر تنفيذ العملية: ','Action failed: ')+e.message);}
+ finally{button.disabled=false;}
 }
 const lm29JobDrafts=[];
 function lm29Recruitment(){
