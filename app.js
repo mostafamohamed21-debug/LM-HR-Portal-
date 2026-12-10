@@ -3033,14 +3033,16 @@ function lm29ServiceCenter(){
 // ESS account inventory: read-only until activation rules are reviewed.
 async function lmSyncChatPilot(){
  if(!portalIsAdmin())throw Error('Unauthorized');
- const [es,as,cs]=await Promise.all(['employees_v2','ess_accounts','lacto_connect/conversations'].map(p=>db.ref(p).once('value')));
+ const [es,as,cs,rs,ds]=await Promise.all(['employees_v2','ess_accounts','lacto_connect/conversations','lacto_connect/direct_requests','lacto_connect/directory'].map(p=>db.ref(p).once('value')));
  const employees=es.val()||{},accounts=as.val()||{},existing=cs.val()||{},directory={},active={},updates={};
  const field=(e,...keys)=>{const m=Object.fromEntries(Object.entries(e||{}).map(([k,v])=>[k.trim().toLowerCase(),v]));return String(keys.map(k=>m[k.toLowerCase()]).find(v=>v!=null&&v!=='')||'');};
  for(const [code,a] of Object.entries(accounts)){const e=employees[code];if(!e||a.status!=='Active'||!a.authUid)continue;directory[code]={uid:a.authUid,name:field(e,'اسم الموظف','name'),nameEn:field(e,'emp_name _en'),department:field(e,'الإدارة','department')};active[a.authUid]=code;}
  updates['lacto_connect/directory']=directory;updates['lacto_connect/active_codes']=active;
+ const oldDirectory=ds.val()||{};const adminUid=portalAuth.currentUser.uid;const oldAdmin=Object.entries(oldDirectory).find(([code,e])=>e.uid===adminUid);if(oldAdmin&&!directory[oldAdmin[0]])directory[oldAdmin[0]]=oldAdmin[1];
  const ids=Object.keys(active).filter(u=>['2','128','120'].includes(active[u]));
  const encode=u=>Array.from(u).map(c=>c.codePointAt(0).toString(16).padStart(6,'0')).join('');
  for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++){const [a,b]=[ids[i],ids[j]].sort(),id='direct_'+[a,b].map(encode).join('_');if(!existing[id])updates['lacto_connect/conversations/'+id]={type:'direct',members:{[a]:true,[b]:true}};updates['lacto_connect/inbox/'+a+'/'+id]=true;updates['lacto_connect/inbox/'+b+'/'+id]=true;}
+ for(const [sender,requests] of Object.entries(rs.val()||{})){if(!active[sender]&&sender!==adminUid)continue;for(const [id,req] of Object.entries(requests||{})){const target=directory[req.targetCode]?.uid;if(!target||target===sender||(!active[target]&&target!==adminUid))continue;const expected='direct_'+[sender,target].sort().map(encode).join('_');if(id!==expected)continue;const old=existing[id];if(old&&(old.type!=='direct'||Object.keys(old.members||{}).length!==2||old.members[sender]!==true||old.members[target]!==true))continue;if(!old)updates['lacto_connect/conversations/'+id]={type:'direct',members:{[sender]:true,[target]:true}};updates['lacto_connect/inbox/'+sender+'/'+id]=true;updates['lacto_connect/inbox/'+target+'/'+id]=true;updates['lacto_connect/direct_requests/'+sender+'/'+id]=null;}}
  await db.ref().update(updates);return ids.length;
 }
 async function lmEssAccountsOpen(){
