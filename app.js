@@ -3031,6 +3031,18 @@ function lm29ServiceCenter(){
 }
 
 // ESS account inventory: read-only until activation rules are reviewed.
+async function lmSyncChatPilot(){
+ if(!portalIsAdmin())throw Error('Unauthorized');
+ const [es,as,cs]=await Promise.all(['employees_v2','ess_accounts','lacto_connect/conversations'].map(p=>db.ref(p).once('value')));
+ const employees=es.val()||{},accounts=as.val()||{},existing=cs.val()||{},directory={},active={},updates={};
+ const field=(e,...keys)=>{const m=Object.fromEntries(Object.entries(e||{}).map(([k,v])=>[k.trim().toLowerCase(),v]));return String(keys.map(k=>m[k.toLowerCase()]).find(v=>v!=null&&v!=='')||'');};
+ for(const [code,a] of Object.entries(accounts)){const e=employees[code];if(!e||a.status!=='Active'||!a.authUid)continue;directory[code]={uid:a.authUid,name:field(e,'اسم الموظف','name'),nameEn:field(e,'emp_name _en'),department:field(e,'الإدارة','department')};active[a.authUid]=code;}
+ updates['lacto_connect/directory']=directory;updates['lacto_connect/active_codes']=active;
+ const ids=Object.keys(active).filter(u=>['2','128','120'].includes(active[u]));
+ const encode=u=>Array.from(u).map(c=>c.codePointAt(0).toString(16).padStart(6,'0')).join('');
+ for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++){const [a,b]=[ids[i],ids[j]].sort(),id='direct_'+[a,b].map(encode).join('_');if(!existing[id])updates['lacto_connect/conversations/'+id]={type:'direct',members:{[a]:true,[b]:true}};updates['lacto_connect/inbox/'+a+'/'+id]=true;updates['lacto_connect/inbox/'+b+'/'+id]=true;}
+ await db.ref().update(updates);return ids.length;
+}
 async function lmEssAccountsOpen(){
  if(!portalIsAdmin())return;
  const host=document.getElementById('lm-ess-account-panel');if(!host)return;
@@ -3044,7 +3056,7 @@ async function lmEssAccountsOpen(){
  const rows=Object.entries(employees).map(([code,e])=>({code,name:field(e,ar?'اسم الموظف':'emp_name _en','اسم الموظف','name'),dept:field(e,ar?'الإدارة':'department','الإدارة'),status:accounts[code]?.status|| (accounts[code]?'Unknown':invites[code]?.status==='Pending'?'Pending':'None')}));
  host.innerHTML='<div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4" id="lm-ess-counts"></div><div class="flex flex-wrap gap-2 mb-3"><input id="lm-ess-search" class="hr-feature-input" placeholder="'+t('الكود أو الاسم','Code or name')+'"><select id="lm-ess-dept" class="hr-feature-input"></select><select id="lm-ess-status" class="hr-feature-input"></select></div><div class="overflow-x-auto"><table class="w-full glass-table"><thead><tr>'+[t('تحديد','Select'),t('الكود','Code'),t('الموظف','Employee'),t('الإدارة','Department'),t('الحالة','Status'),t('الإجراءات','Actions')].map(x=>'<th class="p-3">'+x+'</th>').join('')+'</tr></thead><tbody id="lm-ess-rows"></tbody></table></div>';
  const label=v=>({Active:t('نشط','Active'),None:t('بدون حساب','No account'),Pending:t('بانتظار التفعيل','Pending activation'),Inactive:t('غير نشط','Inactive'),Suspended:t('موقوف','Suspended')})[v]||v;
- const counts=host.querySelector('#lm-ess-counts');
+ const counts=host.querySelector('#lm-ess-counts');const chatSync=document.createElement('button');chatSync.className='portal-ghost-btn m-2';chatSync.textContent=t('مزامنة دليل Lacto Connect التجريبي','Sync Lacto Connect pilot');host.prepend(chatSync);chatSync.onclick=async()=>{chatSync.disabled=true;try{const n=await lmSyncChatPilot();await lmDialog(t('تمت مزامنة الدليل والحسابات التجريبية: ','Directory and pilot accounts synced: ')+n);}catch(e){await lmDialog(t('تعذر المزامنة: ','Sync failed: ')+e.message);}finally{chatSync.disabled=false;}};
  for(const [name,n] of [[t('نشط','Active'),rows.filter(x=>x.status==='Active').length],[t('بدون حساب','No account'),rows.filter(x=>x.status==='None').length],[t('حالات أخرى','Other statuses'),rows.filter(x=>!['Active','None'].includes(x.status)).length]]){const card=document.createElement('div');card.className='glass-card rounded-xl p-4';card.textContent=name+' — '+n;counts.append(card);}
  const search=host.querySelector('#lm-ess-search'),dept=host.querySelector('#lm-ess-dept'),status=host.querySelector('#lm-ess-status'),body=host.querySelector('#lm-ess-rows');
  dept.add(new Option(t('كل الإدارات','All departments'),''));status.add(new Option(t('كل الحالات','All statuses'),''));
