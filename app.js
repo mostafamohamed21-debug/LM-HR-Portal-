@@ -62,6 +62,16 @@ async function lmPortalStaffRole(code,user){
  if(!role||String(role.code)!==String(code)||role.status!=='Active')return null;
  return role;
 }
+// Central authorization helper: always resolve the current authenticated account.
+async function lmPortalRequirePermission(module,action){
+ const user=portalAuth.currentUser;
+ if(!user)throw Error('ACCESS_DENIED');
+ if(portalIsAdmin())return {uid:user.uid,role:'admin',code:PORTAL_ADMIN_CODE};
+ if(!LM_PORTAL_PERMISSION_MODULES.some(m=>m[0]===module)||!LM_PORTAL_PERMISSION_ACTIONS.some(a=>a[0]===action))throw Error('ACCESS_DENIED');
+ const access=(await db.ref('portal_access/'+user.uid).once('value')).val();
+ if(portalAuth.currentUser?.uid!==user.uid||access?.status!=='Active'||access.role!=='staff'||access.permissions?.[module]?.view!==true||access.permissions?.[module]?.[action]!==true)throw Error('ACCESS_DENIED');
+ return {uid:user.uid,role:access.role,code:String(access.code)};
+}
 function lmPortalOpenStaffWorkspace(code,user){
  const ref=db.ref('portal_access/'+user.uid);
  const host=document.createElement('section');
@@ -92,8 +102,7 @@ function lmPortalOpenStaffWorkspace(code,user){
      const target=input.value.trim();if(!/^\d+$/.test(target)){result.textContent=hrText('أدخل كودًا صحيحًا','Enter a valid code');return;}
      open.disabled=true;result.textContent=hrText('جاري التحميل...','Loading...');
      try{
-      const fresh=await lmPortalStaffRole(code,user);
-      if(fresh?.role!=='staff'||fresh.permissions?.[key]?.view!==true)throw Error('ACCESS_DENIED');
+      await lmPortalRequirePermission(key,'view');
       const snap=await db.ref(path+'/'+target).once('value');
       if(!result.isConnected)return;
       result.replaceChildren();
@@ -120,8 +129,7 @@ function lmPortalOpenStaffWorkspace(code,user){
      const target=input.value.trim();if(!/^\d+$/.test(target))return;
      open.disabled=true;result.textContent=hrText('جاري التحميل...','Loading...');
      try{
-      const fresh=await lmPortalStaffRole(code,user);
-      if(fresh?.role!=='staff'||fresh.permissions?.attendance?.view!==true)throw Error('ACCESS_DENIED');
+      await lmPortalRequirePermission('attendance','view');
       const snap=await db.ref('approved_attendance/'+target).once('value');
       if(!result.isConnected)return;
       result.replaceChildren();
@@ -140,8 +148,7 @@ function lmPortalOpenStaffWorkspace(code,user){
      const target=input.value.trim();if(!/^\d+$/.test(target)){result.textContent=hrText('أدخل كودًا صحيحًا','Enter a valid code');return;}
      open.disabled=true;result.textContent=hrText('جاري التحميل...','Loading...');
      try{
-      const fresh=await lmPortalStaffRole(code,user);
-      if(fresh?.role!=='staff'||fresh.permissions?.employees?.view!==true)throw Error('ACCESS_DENIED');
+      await lmPortalRequirePermission('employees','view');
       const snap=await db.ref('employees_v2/'+target).once('value');
       if(!result.isConnected)return;
       result.replaceChildren();
@@ -161,8 +168,7 @@ function lmPortalOpenStaffWorkspace(code,user){
     open.onclick=async()=>{
      open.disabled=true;results.textContent=hrText('جاري التحميل...','Loading...');
      try{
-      const fresh=await lmPortalStaffRole(code,user);
-      if(fresh?.role!=='staff'||fresh.permissions?.decisions?.view!==true)throw Error('ACCESS_DENIED');
+      await lmPortalRequirePermission('decisions','view');
       const data=(await db.ref('administrative_decisions').once('value')).val()||{};
       if(!results.isConnected)return;
       results.replaceChildren();
