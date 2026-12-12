@@ -82,6 +82,35 @@ function lmPortalOpenStaffWorkspace(code,user){
    const title=document.createElement('h2');title.textContent=hrText(ar,en);card.appendChild(title);
    const actions=document.createElement('p');actions.textContent=LM_PORTAL_PERMISSION_ACTIONS.filter(a=>p[a[0]]===true).map(a=>hrText(a[1],a[2])).join(' • ');card.appendChild(actions);
    const status=document.createElement('p');status.textContent=hrText('بانتظار تفعيل حماية بيانات هذه الوظيفة','Awaiting module data authorization');status.style.color='#fbbf24';card.appendChild(status);grid.appendChild(card);
+   if(['leave','permissions','missions'].includes(key)){
+    const path={leave:'leave_requests',permissions:'permission_requests',missions:'mission_requests'}[key];
+    status.textContent=hrText('عرض الطلبات الفعلية — قراءة فقط','Live requests — read only');
+    const input=document.createElement('input');input.placeholder=hrText('كود الموظف','Employee code');input.inputMode='numeric';input.style.color='#111827';card.appendChild(input);
+    const open=document.createElement('button');open.textContent=hrText('عرض الطلبات','View requests');card.appendChild(open);
+    const result=document.createElement('div');card.appendChild(result);
+    open.onclick=async()=>{
+     const target=input.value.trim();if(!/^\d+$/.test(target)){result.textContent=hrText('أدخل كودًا صحيحًا','Enter a valid code');return;}
+     open.disabled=true;result.textContent=hrText('جاري التحميل...','Loading...');
+     try{
+      const fresh=await lmPortalStaffRole(code,user);
+      if(fresh?.role!=='staff'||fresh.permissions?.[key]?.view!==true)throw Error('ACCESS_DENIED');
+      const snap=await db.ref(path+'/'+target).once('value');
+      if(!result.isConnected)return;
+      result.replaceChildren();
+      const rows=Object.entries(snap.val()||{}).filter(([,v])=>v&&typeof v==='object');
+      for(const [id,v] of rows){
+       const item=document.createElement('details');const title=document.createElement('summary');title.textContent=[v.type||v.leaveType||id,v.status].filter(Boolean).join(' — ');item.appendChild(title);
+       for(const [field,label,en] of [['date','التاريخ','Date'],['startDate','من','From'],['endDate','إلى','To'],['startTime','وقت البداية','Start time'],['endTime','وقت النهاية','End time'],['destination','الوجهة','Destination'],['status','الحالة','Status']]){
+        if(typeof v[field]!=='string'&&typeof v[field]!=='number')continue;
+        const line=document.createElement('p');line.textContent=hrText(label,en)+': '+String(v[field]);item.appendChild(line);
+       }
+       result.appendChild(item);
+      }
+      if(!rows.length)result.textContent=hrText('لا توجد طلبات','No requests');
+     }catch(e){result.textContent=hrText('تعذر قراءة الطلبات أو لا توجد صلاحية','Unable to read requests or access denied');}
+     finally{open.disabled=false;}
+    };
+   }
    if(key==='attendance'){
     status.textContent=hrText('عرض سجلات الحضور المحفوظة — قراءة فقط','Saved attendance records — read only');
     const input=document.createElement('input');input.placeholder=hrText('كود الموظف','Employee code');input.inputMode='numeric';input.style.color='#111827';card.appendChild(input);
