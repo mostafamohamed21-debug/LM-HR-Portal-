@@ -62,6 +62,31 @@ async function lmPortalStaffRole(code,user){
  if(!role||String(role.code)!==String(code)||role.status!=='Active')return null;
  return role;
 }
+function lmPortalOpenStaffWorkspace(code,user){
+ const ref=db.ref('portal_access/'+user.uid);
+ const host=document.createElement('section');
+ host.setAttribute('aria-label',hrText('واجهة التشغيل','Staff workspace'));
+ Object.assign(host.style,{position:'fixed',inset:'0',zIndex:'2147483647',overflow:'auto',background:'#0f172a',color:'#f8fafc',padding:'clamp(16px,4vw,48px)',direction:currentLang==='ar'?'rtl':'ltr'});
+ document.body.appendChild(host);
+ const close=async()=>{ref.off('value',render);await portalAuth.signOut();location.reload();};
+ const render=snap=>{
+  const access=snap.val();
+  if(!access||String(access.code)!==String(code)||access.status!=='Active'||access.role!=='staff'){close();return;}
+  host.replaceChildren();
+  const heading=document.createElement('h1');heading.textContent=hrText('واجهة التشغيل — موظف ','Staff workspace — employee ')+code;host.appendChild(heading);
+  const logout=document.createElement('button');logout.textContent=hrText('تسجيل الخروج','Sign out');logout.onclick=close;host.appendChild(logout);
+  const grid=document.createElement('div');Object.assign(grid.style,{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:'16px',marginTop:'24px'});host.appendChild(grid);
+  for(const [key,ar,en] of LM_PORTAL_PERMISSION_MODULES){
+   const p=access.permissions?.[key];if(p?.view!==true)continue;
+   const card=document.createElement('article');Object.assign(card.style,{padding:'20px',border:'1px solid #475569',borderRadius:'12px',background:'#1e293b'});
+   const title=document.createElement('h2');title.textContent=hrText(ar,en);card.appendChild(title);
+   const actions=document.createElement('p');actions.textContent=LM_PORTAL_PERMISSION_ACTIONS.filter(a=>p[a[0]]===true).map(a=>hrText(a[1],a[2])).join(' • ');card.appendChild(actions);
+   const status=document.createElement('p');status.textContent=hrText('بانتظار تفعيل حماية بيانات هذه الوظيفة','Awaiting module data authorization');status.style.color='#fbbf24';card.appendChild(status);grid.appendChild(card);
+  }
+  if(!grid.children.length){const msg=document.createElement('p');msg.textContent=hrText('لا توجد صلاحيات عرض مخصصة','No view permissions assigned');grid.appendChild(msg);}
+ };
+ ref.on('value',render,()=>close());
+}
 async function lmPortalStaffLogin(code,pass){
  await portalAuth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
  try{
@@ -74,9 +99,7 @@ async function lmPortalStaffLogin(code,pass){
    return;
   }
   if(role.role!=='staff')throw Error('UNAUTHORIZED_STAFF');
-  // Fail closed until each operational workspace has server-side authorization.
-  await portalAuth.signOut();
-  showLoginMessage(hrText('تم التحقق من الحساب والصلاحيات. واجهة التشغيل قيد الربط.','Account and permissions verified. Staff workspace is not yet enabled.'),'success');
+  lmPortalOpenStaffWorkspace(code,user);
  }catch(e){sessionStorage.removeItem('lm_security_code');await portalAuth.signOut().catch(()=>{});throw e;}
 }
 
