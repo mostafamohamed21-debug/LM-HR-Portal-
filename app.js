@@ -4915,7 +4915,7 @@ async function lmPayImport(file){
  }catch(e){box.textContent='Import error / خطأ الاستيراد: '+e.message;}
 }
 function lmPayReadiness(){
- const all=allEmployees.map(e=>({code:String(getEmployeeCode(e)),name:getEmployeeName(e),input:lmPayEmployee(e)}));
+ const all=lmPayCycleEmployees().map(e=>({code:String(getEmployeeCode(e)),name:getEmployeeName(e),input:lmPayEmployee(e)}));
  const issues=[];
  for(const r of all){
   if(!(r.input.gross>0))issues.push({code:r.code,name:r.name,reason:hrText('الراتب الشامل غير موجود','Gross salary missing')});
