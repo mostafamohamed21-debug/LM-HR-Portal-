@@ -4489,10 +4489,10 @@ async function lmPayLinkAttendance(){
   // Match the Unified Daily Attendance report: identical source paths,
   // import normalization, duplicate filtering, pairing, and work-hour engine.
   // Do NOT calculate a second payroll-only punch interpretation.
-  const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests/2','leave_requests'];
+  const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests','leave_requests'];
   const snaps=await Promise.all(paths.map(path=>db.ref(path).once('value')));
   const [imports,rawPlans,manual,exclusions,rawExceptions,ess,leaves]=snaps.map(x=>x.val()||{}),rows=[],issues=[];const {plans,exceptions}=lmApprovedLeaveOverlay(rawPlans,rawExceptions,leaves);
-  Object.entries(ess).forEach(([id,r])=>{if(r&&typeof r==='object')rows.push({id,code:'2',date:r.clientDate,time:r.clientTime,punch:r.punchType,status:r.verificationStatus||'PENDING_REVIEW',origin:'ess'});});
+  Object.entries(ess).forEach(([code,requests])=>{if(!/^\d+$/.test(code)||!requests||typeof requests!=='object')return;Object.entries(requests).forEach(([id,r])=>{if(r&&typeof r==='object')rows.push({id,code,date:r.clientDate,time:r.clientTime,punch:r.punchType,status:r.verificationStatus||'PENDING_REVIEW',origin:'ess'});});});
   Object.entries(lmClockEffectiveImports(imports)).forEach(([batchId,batch])=>Object.entries(batch?.records||{}).forEach(([i,r])=>{
    if(!r||typeof r!=='object')return;
    const source=String(r.source||'').toLowerCase();
