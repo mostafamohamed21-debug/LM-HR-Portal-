@@ -3679,7 +3679,19 @@ async function lmAttLoad(){
  if(!errors.length&&cacheSignature!==null&&cacheUid===portalAuth.currentUser?.uid){lmAttReadCache={uid:cacheUid,signature:cacheSignature,rows:lmAttWorkspace.rows.map(r=>({...r})),plans:JSON.stringify(lmAttWorkspace.shiftPlans||{}),exceptions:JSON.stringify(lmAttWorkspace.shiftExceptions||{}),exclusions:JSON.stringify(lmAttWorkspace.exclusions||{})};}
  const warn=document.getElementById('lm-att-count');if(warn&&errors.length)warn.textContent=hrText('تعذر قراءة بعض المصادر: ','Some sources unavailable: ')+errors.join(', ');
  lmAttFilter();
-}function lmAttClassify(){
+}// Derived attendance evidence, separate from payroll calculations.
+function lmAttSharedEvidence(rows){
+ const groups=new Map();
+ for(const r of rows){
+  if(!['device','manual'].includes(r.origin)&&!(r.origin==='ess'&&r.status==='APPROVED'))continue;
+  const code=String(r.code||''),date=r.reportWorkday||lmAttDate(r),time=lmAttTime(r),stamp=lmAttDate(r)+'T'+time;
+  if(!/^\d+$/.test(code)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(stamp)))continue;
+  const key=code+'|'+date;if(!groups.has(key))groups.set(key,new Map());
+  const g=groups.get(key);if(!g.has(stamp))g.set(stamp,{stamp,source:r.origin,punch:r.reportPunch||r.punch||'',id:String(r.id||'')});
+ }
+ return [...groups].map(([key,g])=>{const [code,date]=key.split('|');return {code,date,punches:[...g.values()].sort((a,b)=>a.stamp.localeCompare(b.stamp))};});
+}
+function lmAttClassify(){
  const plans=lmAttWorkspace.shiftPlans||{},groups=new Map();
  const dayBefore=d=>{const dt=new Date(d+'T12:00:00Z');if(!Number.isFinite(dt.getTime()))return '';dt.setUTCDate(dt.getUTCDate()-1);return dt.toISOString().slice(0,10);};
  const securityDays=new Map(),securityPairs=new Map();
