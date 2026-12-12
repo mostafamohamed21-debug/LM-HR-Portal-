@@ -82,6 +82,29 @@ function lmPortalOpenStaffWorkspace(code,user){
    const title=document.createElement('h2');title.textContent=hrText(ar,en);card.appendChild(title);
    const actions=document.createElement('p');actions.textContent=LM_PORTAL_PERMISSION_ACTIONS.filter(a=>p[a[0]]===true).map(a=>hrText(a[1],a[2])).join(' • ');card.appendChild(actions);
    const status=document.createElement('p');status.textContent=hrText('بانتظار تفعيل حماية بيانات هذه الوظيفة','Awaiting module data authorization');status.style.color='#fbbf24';card.appendChild(status);grid.appendChild(card);
+   if(key==='decisions'){
+    status.textContent=hrText('عرض سجل القرارات الفعلي — القراءة فقط','Live decision register — read only');
+    const open=document.createElement('button');open.textContent=hrText('فتح سجل القرارات','Open decision register');card.appendChild(open);
+    const results=document.createElement('div');card.appendChild(results);
+    open.onclick=async()=>{
+     open.disabled=true;results.textContent=hrText('جاري التحميل...','Loading...');
+     try{
+      const fresh=await lmPortalStaffRole(code,user);
+      if(fresh?.role!=='staff'||fresh.permissions?.decisions?.view!==true)throw Error('ACCESS_DENIED');
+      const data=(await db.ref('administrative_decisions').once('value')).val()||{};
+      if(!results.isConnected)return;
+      results.replaceChildren();
+      const rows=Object.entries(data).filter(([,d])=>d&&typeof d==='object').sort((a,b)=>String(b[0]).localeCompare(String(a[0])));
+      for(const [id,d] of rows){
+       const item=document.createElement('details');item.style.marginTop='12px';
+       const title=document.createElement('summary');title.textContent=id+' — '+String(d.title||'');item.appendChild(title);
+       const body=document.createElement('p');body.style.whiteSpace='pre-wrap';body.textContent=[d.issued,d.status,d.recitals,d.body].filter(v=>typeof v==='string').join('\n\n');item.appendChild(body);results.appendChild(item);
+      }
+      if(!rows.length)results.textContent=hrText('لا توجد قرارات','No decisions');
+     }catch(e){results.textContent=hrText('تعذر قراءة السجل أو لا توجد صلاحية','Unable to read register or access denied');}
+     finally{open.disabled=false;}
+    };
+   }
   }
   if(!grid.children.length){const msg=document.createElement('p');msg.textContent=hrText('لا توجد صلاحيات عرض مخصصة','No view permissions assigned');grid.appendChild(msg);}
  };
