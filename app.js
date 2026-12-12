@@ -3092,6 +3092,7 @@ async function lmEssSetAccountStatus(code,previous,button){
  finally{button.disabled=false;}
 }
 let lmEssBulkBusy=false;
+function lmEssCompactToken(){const alphabet='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let out='';while(out.length<8){const b=crypto.getRandomValues(new Uint8Array(1))[0];if(b<Math.floor(256/alphabet.length)*alphabet.length)out+=alphabet[b%alphabet.length];}return out.toLowerCase();}
 async function lmEssBulkIssue(rows,button){
  const t=hrText;if(lmEssBulkBusy||!portalIsAdmin()||!rows.length)return;
  lmEssBulkBusy=true;button.disabled=true;
@@ -3104,11 +3105,11 @@ async function lmEssBulkIssue(rows,button){
  if(!portalIsAdmin()||x.code==='2'||!/^\d+$/.test(x.code))throw Error('Unauthorized');
  const [emp,acc,inv]=await Promise.all(['employees_v2','ess_accounts','ess_activation'].map(k=>db.ref(k+'/'+x.code).once('value')));
  if(!emp.exists()||acc.exists()||inv.val()?.status==='Pending')throw Error('Not eligible');
- const secret=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+ const secret=lmEssCompactToken();
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret))),b=>b.toString(16).padStart(2,'0')).join('');
  const uid=portalAuth.currentUser.uid,stamp=firebase.database.ServerValue.TIMESTAMP,key=db.ref('ess_account_audit').push().key;
  await db.ref().update({['ess_activation/'+x.code]:{status:'Pending',tokenHash:hash,actorUid:uid,updatedAt:stamp,auditId:key},['ess_account_audit/'+key]:{code:x.code,action:'ISSUE',actorUid:uid,createdAt:stamp}});
- output.push([x.code,x.name,x.dept,secret]);
+ output.push([x.code,x.name,x.dept,secret.toUpperCase()]);
  }catch(e){failed.push(x.code+': '+e.message);}
  }
  if(output.length){
@@ -3133,8 +3134,7 @@ async function lmEssInviteChange(code,action,button){
  if(action==='cancel'&&old.val()?.status!=='Pending')throw Error(t('لا يوجد كود معلق','No pending code'));
  let secret='',hash='';
  if(action==='issue'){
- const bytes=crypto.getRandomValues(new Uint8Array(16));
- secret=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+ secret=lmEssCompactToken();
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret));
  hash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
  }
@@ -3144,7 +3144,7 @@ async function lmEssInviteChange(code,action,button){
  updates['ess_activation/'+code]={status:action==='issue'?'Pending':'Cancelled',tokenHash:hash,actorUid:uid,updatedAt:stamp,auditId:key};
  updates['ess_account_audit/'+key]={code,action:action==='issue'?'ISSUE':'CANCEL',actorUid:uid,createdAt:stamp};
  await db.ref().update(updates);
- if(secret)await lmDialog(t('كود التفعيل (يظهر مرة واحدة، صالح لمدة 24 ساعة): ','Activation code (shown once, valid for 24 hours): ')+secret);
+ if(secret)await lmDialog(t('كود التفعيل (يظهر مرة واحدة، صالح لمدة 24 ساعة): ','Activation code (shown once, valid for 24 hours): ')+secret.toUpperCase());
  await lmEssAccountsOpen();
  }catch(e){await lmDialog(t('تعذر تنفيذ العملية: ','Action failed: ')+e.message);}
  finally{button.disabled=false;}
