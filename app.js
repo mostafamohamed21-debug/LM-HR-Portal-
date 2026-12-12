@@ -4489,6 +4489,17 @@ function lmPayPermissionInventory(source,windows){
  }
  return out.sort((a,b)=>a.date.localeCompare(b.date)||a.code.localeCompare(b.code,undefined,{numeric:true})||a.id.localeCompare(b.id));
 }
+function lmPayPermissionUsage(requests,evidence){
+ const groups=new Map(),used=new Map();
+ for(const p of requests){const k=p.code+'|'+p.date+'|'+p.type;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(p);}
+ return requests.map(p=>{
+ const k=p.code+'|'+p.date+'|'+p.type,group=groups.get(k),actual=evidence.get(k);
+ if(p.status==='Rejected')return {...p,consumed:0,review:'NO_PERMISSION_CREDIT'};
+ if(p.status!=='Approved'||p.minutes===null||group.some(x=>x.status==='Pending')||group.filter(x=>x.status==='Approved').length!==1||!Number.isFinite(actual))return {...p,consumed:null};
+ const consumed=Math.min(p.minutes,actual),prior=used.get(p.code)||0,covered=Math.min(consumed,Math.max(0,240-prior));used.set(p.code,prior+consumed);
+ return {...p,actual,consumed,covered,excess:consumed-covered,remaining:Math.max(0,240-prior-consumed),review:'PROVISIONAL_USAGE'};
+ });
+}
 async function lmPayLinkAttendance(){
  const status=document.getElementById('lm-pay-att-link-status');
  if(!portalIsAdmin()){if(status)status.textContent=hrText('يلزم حساب المدير','Admin required');return;}
@@ -4537,7 +4548,18 @@ async function lmPayLinkAttendance(){
     if(f.carriedDebitHours>0)byCode[code].review.push('OUTSTANDING_FIFO_DEBIT');
    }
   }finally{lmAttWorkspace.rows=oldRows;lmAttWorkspace.shiftPlans=oldPlans;lmAttWorkspace.shiftExceptions=oldExceptions;}
-  lmPayAttendanceLink.permissions=lmPayPermissionInventory(permissions,windows);
+  const permissionInventory=lmPayPermissionInventory(permissions,windows);
+  const permissionEvidence=new Map(),permissionDays=new Map();
+  for(const row of scoped){if(!['device','manual'].includes(row.origin)&&!(row.origin==='ess'&&row.status==='APPROVED'))continue;const stamp=Date.parse(lmAttDate(row)+'T'+lmAttTime(row));if(!Number.isFinite(stamp))continue;const key=String(row.code)+'|'+row.reportWorkday;if(!permissionDays.has(key))permissionDays.set(key,[]);permissionDays.get(key).push(stamp);}
+  const decisionSnap=await db.ref('administrative_decisions').once('value');
+  const decisionRecords=decisionSnap.val()||{},holidayRanges=lmHolidayRanges(decisionRecords),temporaryRules=lmTemporaryHoursRules(decisionRecords,today);
+  for(const d of daily){const key=d.code+'|'+d.date,plan=plans[lmV5ShiftKey(d.code,d.date)],times=permissionDays.get(key)||[];
+   if(d.date>=today||d.status!=='CALCULATED_A'||d.pattern!=='short'||!plan||plan.kind!=='WORK'||plan.extension||exceptions[lmV5ShiftKey(d.code,d.date)]||lmIsHoliday(d.date,holidayRanges)||temporaryRules.some(v=>v.from<=d.date&&d.date<=v.to)||times.length<2)continue;
+   const start=Date.parse(d.date+'T09:00:00'),end=Date.parse(d.date+'T16:00:00');
+   permissionEvidence.set(key+'|late_arrival',Math.max(0,Math.floor((Math.min(...times)-start)/60000)));
+   permissionEvidence.set(key+'|early_leave',Math.max(0,Math.floor((end-Math.max(...times))/60000)));
+  }
+  lmPayAttendanceLink.permissions=lmPayPermissionUsage(permissionInventory,permissionEvidence);
   lmPayAttendanceLink.daily=daily;lmPayAttendanceLink.raw880=[];lmPayAttendanceLink.raw109=[];
   lmPayAttendanceLink.sourceCounts={imports:rows.filter(r=>r.origin==='device').length,manual:rows.filter(r=>r.origin==='manual').length,ess:rows.filter(r=>r.origin==='ess').length,scoped:scoped.length};
   // Never silently zero every employee when the source is empty or cannot be verified.
@@ -4596,8 +4618,8 @@ function lmPayRenderAttendancePreview(){
  const detail109=(link.daily||[]).filter(d=>String(d.code)==='109').map(d=>`<tr><td>${escapeHtml(d.date)}</td><td>${escapeHtml(d.shift)}</td><td>${d.hours===null?'—':d.hours}</td><td>${d.dayOt===null?'—':d.dayOt}</td><td>${d.nightOt===null?'—':d.nightOt}</td><td>${escapeHtml(d.reason||'OK')}</td></tr>`).join('');
  const raw109=(link.raw109||[]).slice(0,120).map(r=>`<tr><td>${escapeHtml(r.date)}</td><td>${escapeHtml(r.time)}</td><td>${escapeHtml(r.origin)}</td><td>${escapeHtml(r.workday)}</td><td>${r.inCycle?'YES':'NO'}</td></tr>`).join('');
  const d109=`<details class="mt-3" open><summary>${hrText('تشخيص الموظف 109 يومًا بيوم','Employee 109 daily diagnostics')}</summary><div class="overflow-x-auto"><table class="hr-feature-table w-full text-xs"><thead><tr><th>Date</th><th>Shift</th><th>Hours</th><th>Day OT</th><th>Night OT</th><th>Reason</th></tr></thead><tbody>${detail109||'<tr><td colspan="6">No processed attendance days for 109</td></tr>'}</tbody></table></div><h4 class="font-bold mt-3">${hrText('البصمات الخام للموظف 109','Raw punches for employee 109')}</h4><div class="overflow-x-auto"><table class="hr-feature-table w-full text-xs"><thead><tr><th>Date</th><th>Time</th><th>Source</th><th>Workday</th><th>In cycle?</th></tr></thead><tbody>${raw109||'<tr><td colspan="5">No source records found for 109</td></tr>'}</tbody></table></div></details>`;
- const permissionRows=(link.permissions||[]).map(p=>'<tr>'+[p.code,p.date,p.type,p.minutes??'—',p.status,p.review].map(v=>'<td>'+escapeHtml(String(v))+'</td>').join('')+'</tr>').join('');
- const permissionHtml='<details class="mt-3"><summary>'+hrText('مراجعة طلبات الأذونات بالدورة','Cycle permission request review')+' ('+(link.permissions||[]).length+')</summary><p>'+hrText('المدد المطلوبة فقط — لم تحتسب المدة الفعلية أو الخصم بعد','Requested minutes only — actual usage and deductions not calculated')+'</p><div class="overflow-x-auto"><table class="hr-feature-table w-full text-xs"><thead><tr><th>Code</th><th>Date</th><th>Type</th><th>Minutes</th><th>Status</th><th>Review</th></tr></thead><tbody>'+permissionRows+'</tbody></table></div></details>';
+ const permissionRows=(link.permissions||[]).map(p=>'<tr>'+[p.code,p.date,p.type,p.minutes??'—',p.status,p.consumed??'—',p.remaining??'—',p.excess??'—',p.review].map(v=>'<td>'+escapeHtml(String(v))+'</td>').join('')+'</tr>').join('');
+ const permissionHtml='<details class="mt-3"><summary>'+hrText('مراجعة طلبات الأذونات بالدورة','Cycle permission request review')+' ('+(link.permissions||[]).length+')</summary><p>'+hrText('معاينة استهلاك مبدئية للوردية A القصيرة فقط — قبل استثناء المديرين ودون خصم','Provisional standard A short shift usage only — before manager exemptions; no deductions')+'</p><div class="overflow-x-auto"><table class="hr-feature-table w-full text-xs"><thead><tr><th>Code</th><th>Date</th><th>Type</th><th>Minutes</th><th>Status</th><th>Used</th><th>Remaining</th><th>Excess</th><th>Review</th></tr></thead><tbody>'+permissionRows+'</tbody></table></div></details>';
  target.innerHTML=head+permissionHtml+(link.issues?.length?'<p class="text-amber-300 text-xs mb-2">'+escapeHtml(link.issues.join(' | '))+'</p>':'')+`<div class="overflow-x-auto"><table class="hr-feature-table w-full text-xs"><thead><tr><th>${hrText('الكود','Code')}</th><th>${hrText('الاسم','Name')}</th><th>${hrText('إضافي نهاري (ساعة)','Day OT (h)')}</th><th>${hrText('إضافي ليلي (ساعة)','Night OT (h)')}</th><th>${hrText('الحالة','Status')}</th><th>${hrText('قيمة الإضافي التجريبية','Simulated OT amount')}</th><th>${hrText('ملاحظات','Notes')}</th></tr></thead><tbody>${rows||`<tr><td colspan="7">${hrText('لا توجد بصمات مؤهلة في الدورة','No eligible punches in this cycle')}</td></tr>`}</tbody></table></div>`;
  target.querySelectorAll('[data-pay-review-code]').forEach(b=>b.onclick=()=>lmPayOpenEmployeeReview(b.dataset.payReviewCode));
 }
