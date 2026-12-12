@@ -398,8 +398,32 @@ async function handleLogin() {
 }
 
 // First-time password creation must be done through Firebase Authentication, never the database.
-function createFirstPassword() {
-    showLoginMessage(currentLang === 'ar' ? 'إنشاء الحسابات يتم من Firebase Authentication.' : 'Accounts are created in Firebase Authentication.');
+let lmPortalActivationBusy=false;
+function lmPortalOpenActivation(){
+ const panel=document.getElementById('first-password-setup');
+ if(!panel)return;
+ panel.classList.toggle('hidden');
+}
+async function createFirstPassword(){
+ if(lmPortalActivationBusy)return;
+ const code=String(document.getElementById('login-emp-code')?.value||'').trim(),token=String(document.getElementById('lm-portal-activation-token')?.value||'').trim().toLowerCase(),pass=String(document.getElementById('login-password')?.value||''),confirm=String(document.getElementById('confirm-new-password')?.value||'');
+ if(!/^\d+$/.test(code)||code===PORTAL_ADMIN_CODE||! /^[a-hj-km-np-z2-9]{8}$/.test(token)||pass.length<8||pass!==confirm){showLoginMessage(hrText('راجع الكود وكود التفعيل وكلمة المرور وتأكيدها (8 أحرف على الأقل)','Check employee code, activation code and matching password (8 characters minimum)'));return;}
+ lmPortalActivationBusy=true;
+ let created=null,committed=false;
+ try{
+ const proof=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,'0')).join('');
+ await portalAuth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+ created=(await portalAuth.createUserWithEmailAndPassword(lmPortalStaffEmail(code),pass)).user;
+ await db.ref('portal_activation_claims/'+code).set({authUid:created.uid,proof,createdAt:firebase.database.ServerValue.TIMESTAMP});
+ committed=true;
+ await portalAuth.signOut();
+ showLoginMessage(hrText('تم إرسال طلب التفعيل. ينتظر اعتماد الحساب من الإدارة.','Activation submitted. Awaiting administrative account approval.'),'success');
+ document.getElementById('first-password-setup')?.classList.add('hidden');
+ }catch(e){
+ if(created&&!committed)await created.delete().catch(()=>{});
+ await portalAuth.signOut().catch(()=>{});
+ showLoginMessage(hrText('تعذر التفعيل. راجع كود التفعيل أو تواصل مع الإدارة.','Activation failed. Check your code or contact administration.'));
+ }finally{lmPortalActivationBusy=false;}
 }
 async function completeLogin(code, pass, remember, user, initialPage='dashboard') {
     if (!portalIsAdmin()) throw new Error('UNAUTHORIZED_ADMIN');
