@@ -82,6 +82,26 @@ function lmPortalOpenStaffWorkspace(code,user){
    const title=document.createElement('h2');title.textContent=hrText(ar,en);card.appendChild(title);
    const actions=document.createElement('p');actions.textContent=LM_PORTAL_PERMISSION_ACTIONS.filter(a=>p[a[0]]===true).map(a=>hrText(a[1],a[2])).join(' • ');card.appendChild(actions);
    const status=document.createElement('p');status.textContent=hrText('بانتظار تفعيل حماية بيانات هذه الوظيفة','Awaiting module data authorization');status.style.color='#fbbf24';card.appendChild(status);grid.appendChild(card);
+   if(key==='attendance'){
+    status.textContent=hrText('عرض سجلات الحضور المحفوظة — قراءة فقط','Saved attendance records — read only');
+    const input=document.createElement('input');input.placeholder=hrText('كود الموظف','Employee code');input.inputMode='numeric';input.style.color='#111827';card.appendChild(input);
+    const open=document.createElement('button');open.textContent=hrText('عرض السجلات','View records');card.appendChild(open);
+    const result=document.createElement('div');card.appendChild(result);
+    open.onclick=async()=>{
+     const target=input.value.trim();if(!/^\d+$/.test(target))return;
+     open.disabled=true;result.textContent=hrText('جاري التحميل...','Loading...');
+     try{
+      const fresh=await lmPortalStaffRole(code,user);
+      if(fresh?.role!=='staff'||fresh.permissions?.attendance?.view!==true)throw Error('ACCESS_DENIED');
+      const snap=await db.ref('approved_attendance/'+target).once('value');
+      if(!result.isConnected)return;
+      result.replaceChildren();
+      if(!snap.exists()){result.textContent=hrText('لا توجد سجلات حضور معتمدة','No approved attendance records');return;}
+      const pre=document.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.style.overflowWrap='anywhere';pre.textContent=JSON.stringify(snap.val(),null,2);result.appendChild(pre);
+     }catch(e){result.textContent=hrText('تعذر قراءة السجل أو لا توجد صلاحية','Unable to read records or access denied');}
+     finally{open.disabled=false;}
+    };
+   }
    if(key==='employees'){
     status.textContent=hrText('عرض الملف الوظيفي بالكود — قراءة فقط','Employee record by code — read only');
     const input=document.createElement('input');input.placeholder=hrText('كود الموظف','Employee code');input.inputMode='numeric';input.style.color='#111827';card.appendChild(input);
