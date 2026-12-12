@@ -100,123 +100,6 @@ async function lmPortalEnterOriginalWorkspace(code,user){
  ref.on('value',snap=>apply(snap.val()),()=>{portalAuth.signOut().finally(()=>location.reload());});
 }
 
-function lmPortalOpenStaffWorkspace(code,user){
- const ref=db.ref('portal_access/'+user.uid);
- const host=document.createElement('section');
- host.setAttribute('aria-label',hrText('واجهة التشغيل','Staff workspace'));
- Object.assign(host.style,{position:'fixed',inset:'0',zIndex:'2147483647',overflow:'auto',background:'#0f172a',color:'#f8fafc',padding:'clamp(16px,4vw,48px)',direction:currentLang==='ar'?'rtl':'ltr'});
- document.body.appendChild(host);
- const close=async()=>{ref.off('value',render);await portalAuth.signOut();location.reload();};
- const render=snap=>{
-  const access=snap.val();
-  lmPortalNavigationAccess=access;
-  if(!access||String(access.code)!==String(code)||access.status!=='Active'||access.role!=='staff'){close();return;}
-  host.replaceChildren();
-  const heading=document.createElement('h1');heading.textContent=hrText('واجهة التشغيل — موظف ','Staff workspace — employee ')+code;host.appendChild(heading);
-  const logout=document.createElement('button');logout.textContent=hrText('تسجيل الخروج','Sign out');logout.onclick=close;host.appendChild(logout);
-  const grid=document.createElement('div');Object.assign(grid.style,{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:'16px',marginTop:'24px'});host.appendChild(grid);
-  for(const [key,ar,en] of LM_PORTAL_PERMISSION_MODULES){
-   const p=access.permissions?.[key];if(p?.view!==true)continue;
-   const card=document.createElement('article');Object.assign(card.style,{padding:'20px',border:'1px solid #475569',borderRadius:'12px',background:'#1e293b'});
-   const title=document.createElement('h2');title.textContent=hrText(ar,en);card.appendChild(title);
-   const actions=document.createElement('p');actions.textContent=LM_PORTAL_PERMISSION_ACTIONS.filter(a=>p[a[0]]===true).map(a=>hrText(a[1],a[2])).join(' • ');card.appendChild(actions);
-   const status=document.createElement('p');status.textContent=hrText('بانتظار تفعيل حماية بيانات هذه الوظيفة','Awaiting module data authorization');status.style.color='#fbbf24';card.appendChild(status);grid.appendChild(card);
-   if(['leave','permissions','missions'].includes(key)){
-    const path={leave:'leave_requests',permissions:'permission_requests',missions:'mission_requests'}[key];
-    status.textContent=hrText('عرض الطلبات الفعلية — قراءة فقط','Live requests — read only');
-    const input=document.createElement('input');input.placeholder=hrText('كود الموظف','Employee code');input.inputMode='numeric';input.style.color='#111827';card.appendChild(input);
-    const open=document.createElement('button');open.textContent=hrText('عرض الطلبات','View requests');card.appendChild(open);
-    const result=document.createElement('div');card.appendChild(result);
-    open.onclick=async()=>{
-     const target=input.value.trim();if(!/^\d+$/.test(target)){result.textContent=hrText('أدخل كودًا صحيحًا','Enter a valid code');return;}
-     open.disabled=true;result.textContent=hrText('جاري التحميل...','Loading...');
-     try{
-      await lmPortalRequirePermission(key,'view');
-      const snap=await db.ref(path+'/'+target).once('value');
-      if(!result.isConnected)return;
-      result.replaceChildren();
-      const rows=Object.entries(snap.val()||{}).filter(([,v])=>v&&typeof v==='object');
-      for(const [id,v] of rows){
-       const item=document.createElement('details');const title=document.createElement('summary');title.textContent=[v.type||v.leaveType||id,v.status].filter(Boolean).join(' — ');item.appendChild(title);
-       for(const [field,label,en] of [['date','التاريخ','Date'],['startDate','من','From'],['endDate','إلى','To'],['startTime','وقت البداية','Start time'],['endTime','وقت النهاية','End time'],['destination','الوجهة','Destination'],['status','الحالة','Status']]){
-        if(typeof v[field]!=='string'&&typeof v[field]!=='number')continue;
-        const line=document.createElement('p');line.textContent=hrText(label,en)+': '+String(v[field]);item.appendChild(line);
-       }
-       result.appendChild(item);
-      }
-      if(!rows.length)result.textContent=hrText('لا توجد طلبات','No requests');
-     }catch(e){result.textContent=hrText('تعذر قراءة الطلبات أو لا توجد صلاحية','Unable to read requests or access denied');}
-     finally{open.disabled=false;}
-    };
-   }
-   if(key==='attendance'){
-    status.textContent=hrText('عرض سجلات الحضور المحفوظة — قراءة فقط','Saved attendance records — read only');
-    const input=document.createElement('input');input.placeholder=hrText('كود الموظف','Employee code');input.inputMode='numeric';input.style.color='#111827';card.appendChild(input);
-    const open=document.createElement('button');open.textContent=hrText('عرض السجلات','View records');card.appendChild(open);
-    const result=document.createElement('div');card.appendChild(result);
-    open.onclick=async()=>{
-     const target=input.value.trim();if(!/^\d+$/.test(target))return;
-     open.disabled=true;result.textContent=hrText('جاري التحميل...','Loading...');
-     try{
-      await lmPortalRequirePermission('attendance','view');
-      const snap=await db.ref('approved_attendance/'+target).once('value');
-      if(!result.isConnected)return;
-      result.replaceChildren();
-      if(!snap.exists()){result.textContent=hrText('لا توجد سجلات حضور معتمدة','No approved attendance records');return;}
-      const pre=document.createElement('pre');pre.style.whiteSpace='pre-wrap';pre.style.overflowWrap='anywhere';pre.textContent=JSON.stringify(snap.val(),null,2);result.appendChild(pre);
-     }catch(e){result.textContent=hrText('تعذر قراءة السجل أو لا توجد صلاحية','Unable to read records or access denied');}
-     finally{open.disabled=false;}
-    };
-   }
-   if(key==='employees'){
-    status.textContent=hrText('عرض الملف الوظيفي بالكود — قراءة فقط','Employee record by code — read only');
-    const input=document.createElement('input');input.placeholder=hrText('كود الموظف','Employee code');input.inputMode='numeric';input.style.color='#111827';card.appendChild(input);
-    const open=document.createElement('button');open.textContent=hrText('عرض الملف','View record');card.appendChild(open);
-    const result=document.createElement('div');card.appendChild(result);
-    open.onclick=async()=>{
-     const target=input.value.trim();if(!/^\d+$/.test(target)){result.textContent=hrText('أدخل كودًا صحيحًا','Enter a valid code');return;}
-     open.disabled=true;result.textContent=hrText('جاري التحميل...','Loading...');
-     try{
-      await lmPortalRequirePermission('employees','view');
-      const snap=await db.ref('employees_v2/'+target).once('value');
-      if(!result.isConnected)return;
-      result.replaceChildren();
-      if(!snap.exists()){result.textContent=hrText('الموظف غير موجود','Employee not found');return;}
-      const emp=snap.val();
-      for(const [label,value] of [[hrText('الكود','Code'),target],[hrText('الاسم','Name'),getEmployeeName(emp)]]){
-       const line=document.createElement('p');line.textContent=label+': '+String(value||'');result.appendChild(line);
-      }
-     }catch(e){result.textContent=hrText('تعذر قراءة الملف أو لا توجد صلاحية','Unable to read record or access denied');}
-     finally{open.disabled=false;}
-    };
-   }
-   if(key==='decisions'){
-    status.textContent=hrText('عرض سجل القرارات الفعلي — القراءة فقط','Live decision register — read only');
-    const open=document.createElement('button');open.textContent=hrText('فتح سجل القرارات','Open decision register');card.appendChild(open);
-    const results=document.createElement('div');card.appendChild(results);
-    open.onclick=async()=>{
-     open.disabled=true;results.textContent=hrText('جاري التحميل...','Loading...');
-     try{
-      await lmPortalRequirePermission('decisions','view');
-      const data=(await db.ref('administrative_decisions').once('value')).val()||{};
-      if(!results.isConnected)return;
-      results.replaceChildren();
-      const rows=Object.entries(data).filter(([,d])=>d&&typeof d==='object').sort((a,b)=>String(b[0]).localeCompare(String(a[0])));
-      for(const [id,d] of rows){
-       const item=document.createElement('details');item.style.marginTop='12px';
-       const title=document.createElement('summary');title.textContent=id+' — '+String(d.title||'');item.appendChild(title);
-       const body=document.createElement('p');body.style.whiteSpace='pre-wrap';body.textContent=[d.issued,d.status,d.recitals,d.body].filter(v=>typeof v==='string').join('\n\n');item.appendChild(body);results.appendChild(item);
-      }
-      if(!rows.length)results.textContent=hrText('لا توجد قرارات','No decisions');
-     }catch(e){results.textContent=hrText('تعذر قراءة السجل أو لا توجد صلاحية','Unable to read register or access denied');}
-     finally{open.disabled=false;}
-    };
-   }
-  }
-  if(!grid.children.length){const msg=document.createElement('p');msg.textContent=hrText('لا توجد صلاحيات عرض مخصصة','No view permissions assigned');grid.appendChild(msg);}
- };
- ref.on('value',render,()=>close());
-}
 async function lmPortalStaffLogin(code,pass){
  await portalAuth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
  try{
@@ -3265,6 +3148,7 @@ function lmPortalSelectedPermissions(){
  const m=el.dataset.portalModule,a=el.dataset.portalAction;
  if(!LM_PORTAL_PERMISSION_MODULES.some(x=>x[0]===m)||!LM_PORTAL_PERMISSION_ACTIONS.some(x=>x[0]===a))return;
  (permissions[m]||(permissions[m]={}))[a]=true;
+ if(a!=='view')permissions[m].view=true;
  });
  return permissions;
 }
@@ -3296,6 +3180,7 @@ async function lmPortalManageAccount(action,button){
  if(!portalIsAdmin()||button.disabled||!['permissions','stop','activate','cancel'].includes(action))return;
  const code=String(document.getElementById('lm-portal-invite-code')?.value||'');
  if(!/^\d+$/.test(code)||code===PORTAL_ADMIN_CODE)return;
+ if(action==='permissions'&&document.querySelector('#hr-accounts-view input[data-portal-module]:disabled'))return lmDialog(hrText('انتظر تحميل الصلاحيات','Wait for permissions to load'));
  const permissions=lmPortalSelectedPermissions();
  button.disabled=true;
  try{
