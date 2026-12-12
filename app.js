@@ -91,6 +91,7 @@ async function lmPortalEnterOriginalWorkspace(code,user){
   if(!lmPortalCanOpenPage(hrActivePage,access))showHRPage(pages.find(p=>lmPortalCanOpenPage(p,access)));
  };
  apply(initial);
+ if(lmPortalCanOpenPage('employees',initial))await loadEmployeesFromFirebase();
  const first=pages.find(p=>lmPortalCanOpenPage(p,initial));
  showHRPage(first);
  document.body.classList.add('portal-signed-in');
@@ -479,7 +480,7 @@ function portalSafeRecord(data, code, path) {
     return {...safeData, code: String(code), _firebasePath: path, _firebaseKey: String(code)};
 }
 async function readEmployeeSources() {
-    if (!portalIsAdmin()) throw new Error('UNAUTHORIZED_ADMIN');
+    await lmPortalRequirePermission('employees','view');
     // Fail closed: a denied /employees_v2 read must not silently show stale records.
     const v2Snap = await db.ref(PORTAL_EMPLOYEE_COLLECTION).once('value');
     if (!v2Snap.exists()) throw new Error('EMPLOYEES_V2_MISSING');
@@ -3260,7 +3261,7 @@ function lmPortalSetPermissionMatrix(mode){
 }
 function lmPortalSelectedPermissions(){
  const permissions={};
- document.querySelectorAll('#hr-accounts-view input[data-portal-module]:checked').forEach(el=>{
+ document.querySelectorAll('#hr-accounts-view input[data-portal-module]:checked:not(:disabled)').forEach(el=>{
  const m=el.dataset.portalModule,a=el.dataset.portalAction;
  if(!LM_PORTAL_PERMISSION_MODULES.some(x=>x[0]===m)||!LM_PORTAL_PERMISSION_ACTIONS.some(x=>x[0]===a))return;
  (permissions[m]||(permissions[m]={}))[a]=true;
@@ -3310,6 +3311,9 @@ async function lmPortalManageAccount(action,button){
  }else{
  if(action==='permissions'&&!entry&&old?.status==='Pending'){
  updates['portal_activation/'+code+'/permissions']=permissions;
+ updates['portal_activation/'+code+'/updatedAt']=stamp;
+ updates['portal_activation/'+code+'/actorUid']=actorUid;
+ updates['portal_activation/'+code+'/auditId']=key;
  }else{
  if(!entry||entry[0]===PORTAL_ADMIN_UID)throw Error('No eligible account');
  const path='portal_access/'+entry[0];
