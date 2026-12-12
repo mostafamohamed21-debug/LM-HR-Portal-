@@ -946,8 +946,10 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
                         </button>
                     </div>
 
+                    <button type="button" class="portal-ghost-btn w-full" onclick="lmPortalOpenActivation()">تفعيل حساب التشغيل لأول مرة / First-time activation</button>
                     <div id="first-password-setup" class="hidden rounded-xl border border-sky-400/30 bg-sky-400/5 p-3 space-y-3">
                         <p id="first-password-note" class="text-xs text-sky-200 leading-relaxed">الموظف مسجل لكن لا توجد كلمة مرور. أنشئ كلمة مرور للمتابعة.</p>
+                        <input type="text" id="lm-portal-activation-token" maxlength="8" autocomplete="off" placeholder="كود التفعيل / Activation code" class="w-full px-4 py-3 bg-slate-950/70 border border-sky-500/30 rounded-xl text-sm text-slate-200">
                         <input type="password" id="confirm-new-password" autocomplete="new-password" data-translate-placeholder="confirm_password_placeholder" placeholder="تأكيد كلمة المرور" class="w-full px-4 py-3 bg-slate-950/70 border border-sky-500/30 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-200 placeholder-slate-500">
                         <button type="button" id="create-password-btn" onclick="createFirstPassword()" class="portal-action-btn w-full py-3 font-bold rounded-xl transition">إنشاء كلمة المرور والدخول</button>
                     </div>
