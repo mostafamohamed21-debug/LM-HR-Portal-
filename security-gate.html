@@ -29,5 +29,8 @@ auth.onAuthStateChanged(async user=>{
  ref.on('value',snap=>{const v=snap.val();if(!allowed(v,code))logout();else apply(v);},()=>logout());
  }catch(e){await logout();}
 });
-setInterval(()=>el('clock').textContent=new Date().toLocaleString('ar-EG'),1000);
+let serverOffset=null;
+db.ref('.info/serverTimeOffset').on('value',s=>{serverOffset=Number(s.val());});
+function tick(){el('clock').textContent=serverOffset===null?'—':new Date(Date.now()+serverOffset).toLocaleString('ar-EG',{hour12:false,timeZone:'Africa/Cairo'});}
+tick();setInterval(tick,1000);
 </script></body></html>
