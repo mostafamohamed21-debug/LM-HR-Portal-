@@ -73,6 +73,32 @@ async function lmPortalRequirePermission(module,action){
  return {uid:user.uid,role:access.role,code:String(access.code)};
 }
 let lmPortalNavigationAccess=null;
+async function lmPortalEnterOriginalWorkspace(code,user){
+ const ref=db.ref('portal_access/'+user.uid);
+ const pages=['dashboard','employees','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions','disciplinary'];
+ const initial=(await ref.once('value')).val();
+ if(!initial||String(initial.code)!==code||!pages.some(p=>lmPortalCanOpenPage(p,initial)))throw Error('ACCESS_DENIED');
+ lmPortalNavigationAccess=initial;
+ currentUserData={code,name:code};
+ portalInitialized=true;
+ const apply=access=>{
+  lmPortalNavigationAccess=access;
+  if(!access||String(access.code)!==code||!pages.some(p=>lmPortalCanOpenPage(p,access))){
+   document.body.classList.remove('portal-signed-in');
+   portalAuth.signOut().finally(()=>location.reload());return;
+  }
+  document.querySelectorAll('.hr-nav').forEach(el=>{el.hidden=!lmPortalCanOpenPage(el.dataset.page,access);el.style.display=el.hidden?'none':'';});
+  if(!lmPortalCanOpenPage(hrActivePage,access))showHRPage(pages.find(p=>lmPortalCanOpenPage(p,access)));
+ };
+ apply(initial);
+ const first=pages.find(p=>lmPortalCanOpenPage(p,initial));
+ showHRPage(first);
+ document.body.classList.add('portal-signed-in');
+ hideLogin();
+ document.documentElement.classList.remove('lm-auth-pending');
+ ref.on('value',snap=>apply(snap.val()),()=>{portalAuth.signOut().finally(()=>location.reload());});
+}
+
 function lmPortalOpenStaffWorkspace(code,user){
  const ref=db.ref('portal_access/'+user.uid);
  const host=document.createElement('section');
@@ -202,7 +228,7 @@ async function lmPortalStaffLogin(code,pass){
    return;
   }
   if(role.role!=='staff')throw Error('UNAUTHORIZED_STAFF');
-  lmPortalOpenStaffWorkspace(code,user);
+  await lmPortalEnterOriginalWorkspace(code,user);
  }catch(e){sessionStorage.removeItem('lm_security_code');await portalAuth.signOut().catch(()=>{});throw e;}
 }
 
