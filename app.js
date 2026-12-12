@@ -72,6 +72,7 @@ async function lmPortalRequirePermission(module,action){
  if(portalAuth.currentUser?.uid!==user.uid||access?.status!=='Active'||access.role!=='staff'||access.permissions?.[module]?.view!==true||access.permissions?.[module]?.[action]!==true)throw Error('ACCESS_DENIED');
  return {uid:user.uid,role:access.role,code:String(access.code)};
 }
+let lmPortalNavigationAccess=null;
 function lmPortalOpenStaffWorkspace(code,user){
  const ref=db.ref('portal_access/'+user.uid);
  const host=document.createElement('section');
@@ -81,6 +82,7 @@ function lmPortalOpenStaffWorkspace(code,user){
  const close=async()=>{ref.off('value',render);await portalAuth.signOut();location.reload();};
  const render=snap=>{
   const access=snap.val();
+  lmPortalNavigationAccess=access;
   if(!access||String(access.code)!==String(code)||access.status!=='Active'||access.role!=='staff'){close();return;}
   host.replaceChildren();
   const heading=document.createElement('h1');heading.textContent=hrText('واجهة التشغيل — موظف ','Staff workspace — employee ')+code;host.appendChild(heading);
@@ -1046,7 +1048,20 @@ window.addEventListener('DOMContentLoaded',async()=>{
 // HR workspace: presentation-only demo data until ESS integration is configured.
 let hrActivePage='dashboard';
 const hrText=(ar,en)=>currentLang==='ar'?ar:en;
+// Original portal navigation authorization; account administration remains admin-only.
+function lmPortalPagePermission(page){
+ if(page==='accounts')return null;
+ return ({'leave-balances':'leave','administrative-decisions':'decisions'})[page]||page;
+}
+function lmPortalCanOpenPage(page,access){
+ const key=lmPortalPagePermission(page);
+ return !!key&&access?.role==='staff'&&access.status==='Active'&&access.permissions?.[key]?.view===true;
+}
 function showHRPage(page){
+    if(portalAuth.currentUser&&!portalIsAdmin()){
+      const access=lmPortalNavigationAccess;
+      if(!lmPortalCanOpenPage(page,access))return;
+    }
     if(page!=='employees' && fahdHasUnsavedChanges()&&!window.fahdNavigationApproved){fahdGuardNavigation(()=>showHRPage(page));return;}
 
     if(!['dashboard','employees','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','accounts','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions','disciplinary'].includes(page))return;
