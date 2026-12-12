@@ -82,6 +82,29 @@ function lmPortalOpenStaffWorkspace(code,user){
    const title=document.createElement('h2');title.textContent=hrText(ar,en);card.appendChild(title);
    const actions=document.createElement('p');actions.textContent=LM_PORTAL_PERMISSION_ACTIONS.filter(a=>p[a[0]]===true).map(a=>hrText(a[1],a[2])).join(' • ');card.appendChild(actions);
    const status=document.createElement('p');status.textContent=hrText('بانتظار تفعيل حماية بيانات هذه الوظيفة','Awaiting module data authorization');status.style.color='#fbbf24';card.appendChild(status);grid.appendChild(card);
+   if(key==='employees'){
+    status.textContent=hrText('عرض الملف الوظيفي بالكود — قراءة فقط','Employee record by code — read only');
+    const input=document.createElement('input');input.placeholder=hrText('كود الموظف','Employee code');input.inputMode='numeric';input.style.color='#111827';card.appendChild(input);
+    const open=document.createElement('button');open.textContent=hrText('عرض الملف','View record');card.appendChild(open);
+    const result=document.createElement('div');card.appendChild(result);
+    open.onclick=async()=>{
+     const target=input.value.trim();if(!/^\d+$/.test(target)){result.textContent=hrText('أدخل كودًا صحيحًا','Enter a valid code');return;}
+     open.disabled=true;result.textContent=hrText('جاري التحميل...','Loading...');
+     try{
+      const fresh=await lmPortalStaffRole(code,user);
+      if(fresh?.role!=='staff'||fresh.permissions?.employees?.view!==true)throw Error('ACCESS_DENIED');
+      const snap=await db.ref('employees_v2/'+target).once('value');
+      if(!result.isConnected)return;
+      result.replaceChildren();
+      if(!snap.exists()){result.textContent=hrText('الموظف غير موجود','Employee not found');return;}
+      const emp=snap.val();
+      for(const [label,value] of [[hrText('الكود','Code'),target],[hrText('الاسم','Name'),getEmployeeName(emp)]]){
+       const line=document.createElement('p');line.textContent=label+': '+String(value||'');result.appendChild(line);
+      }
+     }catch(e){result.textContent=hrText('تعذر قراءة الملف أو لا توجد صلاحية','Unable to read record or access denied');}
+     finally{open.disabled=false;}
+    };
+   }
    if(key==='decisions'){
     status.textContent=hrText('عرض سجل القرارات الفعلي — القراءة فقط','Live decision register — read only');
     const open=document.createElement('button');open.textContent=hrText('فتح سجل القرارات','Open decision register');card.appendChild(open);
