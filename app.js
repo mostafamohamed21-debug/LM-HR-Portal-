@@ -106,7 +106,7 @@ async function lmPortalStaffLogin(code,pass){
   const {user}=await portalAuth.signInWithEmailAndPassword(lmPortalStaffEmail(code),pass);
   const role=await lmPortalStaffRole(code,user);
   if(!role)throw Error('UNAUTHORIZED_STAFF');
-  if(role.role==='security'){
+  if(role.role==='security'||(role.role==='staff'&&['security','visitors','security_reports'].some(k=>role.permissions?.[k]?.view===true)&&!Object.entries(role.permissions||{}).some(([k,p])=>!['security','visitors','security_reports'].includes(k)&&p?.view===true))){
    sessionStorage.setItem('lm_security_code',code);
    window.location.assign('security-gate.html');
    return;
