@@ -416,13 +416,16 @@ async function createFirstPassword(){
  created=(await portalAuth.createUserWithEmailAndPassword(lmPortalStaffEmail(code),pass)).user;
  await db.ref('portal_activation_claims/'+code).set({authUid:created.uid,proof,createdAt:firebase.database.ServerValue.TIMESTAMP});
  committed=true;
+ const permissions=(await db.ref('portal_activation/'+code+'/permissions').once('value')).val();
+ if(!permissions||!Object.values(permissions).some(p=>p&&p.view===true))throw Error('NO_ISSUED_PERMISSIONS');
+ await db.ref('portal_access/'+created.uid).set({code,role:'staff',status:'Active',permissions});
  await portalAuth.signOut();
- showLoginMessage(hrText('تم إرسال طلب التفعيل. ينتظر اعتماد الحساب من الإدارة.','Activation submitted. Awaiting administrative account approval.'),'success');
+ showLoginMessage(hrText('تم تفعيل الحساب بنجاح.','Account activated successfully.'),'success');
  document.getElementById('first-password-setup')?.classList.add('hidden');
  }catch(e){
  if(created&&!committed)await created.delete().catch(()=>{});
  await portalAuth.signOut().catch(()=>{});
- showLoginMessage(hrText('تعذر التفعيل. راجع كود التفعيل أو تواصل مع الإدارة.','Activation failed. Check your code or contact administration.'));
+ showLoginMessage(committed?hrText('تم تسجيل طلب التفعيل ولكن تعذر إنشاء الصلاحيات. تواصل مع الإدارة.','Activation claim saved but account permissions could not be created. Contact administration.'):hrText('تعذر التفعيل. راجع كود التفعيل أو تواصل مع الإدارة.','Activation failed. Check your code or contact administration.'));
  }finally{lmPortalActivationBusy=false;}
 }
 async function completeLogin(code, pass, remember, user, initialPage='dashboard') {
