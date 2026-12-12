@@ -4556,6 +4556,7 @@ async function lmPayLinkAttendance(){
   lmPayAttendanceLink.cycleComplete=cycleComplete;
   lmPayAttendanceLink.dayCount=daily.length;
   lmPayRenderRows(true);
+  lmPayRenderAttendancePreview();
   lmOtRadarRender();
   lmOtRadarNotify();
   lmDashboardOtUpdate();
