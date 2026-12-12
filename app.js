@@ -54,6 +54,25 @@ const PORTAL_ADMIN_CODE = '778';
 const PORTAL_ADMIN_EMAIL = 'mostafa.mohamed21@gmail.com';
 const PORTAL_ADMIN_UID = 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2';
 function portalIsAdmin() { return !!portalAuth.currentUser && portalAuth.currentUser.uid === PORTAL_ADMIN_UID; }
+const PORTAL_SECURITY_CODES = Object.freeze(['155','358','157']);
+function lmPortalStaffEmail(code){return 'portal-'+String(code)+'@staff.lactomisr.invalid';}
+async function lmPortalStaffRole(code,user){
+ if(!user||!/^\d+$/.test(String(code)))return null;
+ const role=(await db.ref('portal_access/'+user.uid).once('value')).val();
+ if(!role||String(role.code)!==String(code)||role.status!=='Active')return null;
+ return role;
+}
+async function lmPortalSecurityLogin(code,pass){
+ await portalAuth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+ try{
+  const {user}=await portalAuth.signInWithEmailAndPassword(lmPortalStaffEmail(code),pass);
+  const role=await lmPortalStaffRole(code,user);
+  if(!role||role.role!=='security'||!PORTAL_SECURITY_CODES.includes(code))throw Error('UNAUTHORIZED_STAFF');
+  sessionStorage.setItem('lm_security_code',code);
+  window.location.assign('security-gate.html');
+ }catch(e){sessionStorage.removeItem('lm_security_code');await portalAuth.signOut().catch(()=>{});throw e;}
+}
+
 
 
 let allEmployees = [];
@@ -355,6 +374,11 @@ async function handleLogin() {
     const pass = String(document.getElementById('login-password')?.value || '');
     const remember = !!document.getElementById('remember-me')?.checked;
     if (!code || !pass) { showLoginMessage(tr('login_required')); return; }
+    if (PORTAL_SECURITY_CODES.includes(code)) {
+        showLoginMessage(currentLang==='ar'?'جاري التحقق من صلاحية الأمن...':'Verifying security access...','success');
+        try{await lmPortalSecurityLogin(code,pass);}catch(e){showLoginMessage(currentLang==='ar'?'تعذر الدخول أو الحساب غير مصرح به.':'Sign-in failed or access denied.');}
+        return;
+    }
     if (code !== PORTAL_ADMIN_CODE) { showLoginMessage(currentLang === 'ar' ? 'هذا الإصدار التجريبي مخصص لحساب الإدارة فقط.' : 'This test build is restricted to the admin account.'); return; }
     showLoginMessage(currentLang === 'ar' ? 'جاري التحقق من بيانات الدخول...' : 'Verifying credentials...', 'success');
     try {
