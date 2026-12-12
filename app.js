@@ -3629,6 +3629,17 @@ async function lmAttAfterShiftSave(){
  while(lmAttWorkspace.loading)await new Promise(resolve=>setTimeout(resolve,50));
  await lmAttLoad();
 }
+function lmUnifiedEssPunchRows(data){
+ const rows=[];
+ for(const [code,requests] of Object.entries(data||{})){
+  if(!/^\d+$/.test(code)||!requests||typeof requests!=='object')continue;
+  for(const [id,r] of Object.entries(requests)){
+   if(!r||typeof r!=='object')continue;
+   rows.push({id,code,date:r.clientDate,time:r.clientTime,punch:r.punchType,status:r.verificationStatus||'PENDING_REVIEW',origin:'ess',location:r.location||null,createdAt:r.createdAt,missionId:r.missionId||null});
+  }
+ }
+ return rows;
+}
 async function lmAttLoad(){
  const el=document.getElementById('lm-att-table');if(!el||lmAttWorkspace.loading)return;
  if(!portalIsAdmin()){el.textContent=hrText('غير مصرح بعرض السجلات','Not authorized');return;}
@@ -3637,7 +3648,7 @@ async function lmAttLoad(){
  const cacheUid=portalAuth.currentUser?.uid;let cacheSignature=null;
  const add=(r)=>{if(r&&typeof r==='object')rows.push(r)};
  try{
-  const jobs=[['attendance_requests/2','ess'],['approved_attendance/2','approved'],['hr_imports/attendance','imports'],['shift_plans','plans'],['shift_exceptions','exceptions'],['manual_attendance_punches','manual'],['attendance_punch_exclusions','exclusions'],['leave_requests','leaves'],['administrative_decisions','holidays']];
+  const jobs=[['attendance_requests','ess'],['hr_imports/attendance','imports'],['shift_plans','plans'],['shift_exceptions','exceptions'],['manual_attendance_punches','manual'],['attendance_punch_exclusions','exclusions'],['leave_requests','leaves'],['administrative_decisions','holidays']];
   const results=await Promise.allSettled(jobs.map(([path])=>db.ref(path).once('value')));
   const holidayResult=results[jobs.length-1];lmAttTemporaryHours=[];if(holidayResult.status==='fulfilled'){const records=holidayResult.value.val()||{};lmAttHolidayRanges=lmHolidayRanges(records);lmAttTemporaryHours=lmTemporaryHoursRules(records,essCairoDay(Date.now()));}
   if(cacheUid&&results.every(res=>res.status==='fulfilled')){
@@ -3656,7 +3667,7 @@ async function lmAttLoad(){
    if(kind==='plans'){lmAttWorkspace.shiftPlans=val;lmAttWorkspace.shiftPlansLoaded=true;return;}
    if(kind==='exceptions'){lmAttWorkspace.shiftExceptions=val;return;}
    if(kind==='manual')Object.entries(val).forEach(([id,r])=>{if(r&&r.code&&r.date&&r.time)add({id,code:String(r.code),date:r.date,time:r.time,timestamp:r.date+'T'+(r.time.length===5?r.time+':00':r.time),punch:r.punchType,status:'MANUAL',origin:'manual',createdAt:r.createdAt,manualReason:r.reason});});
-   if(kind==='ess')Object.entries(val).forEach(([id,r])=>add({id,code:'2',date:r.clientDate,time:r.clientTime,punch:r.punchType,status:r.verificationStatus||'PENDING_REVIEW',origin:'ess',location:r.location||null,createdAt:r.createdAt}));
+   if(kind==='ess')lmUnifiedEssPunchRows(val).forEach(add);
    if(kind==='approved')Object.entries(val).forEach(([id,r])=>{if(!val||typeof r!=='object')return; /* Approved ledger is an approval of an ESS request, not a second punch. */});
    if(kind==='imports')Object.entries(lmClockEffectiveImports(val)).forEach(([batchId,batch])=>Object.entries(batch?.records||{}).forEach(([i,r])=>{if(!r||typeof r!=='object')return;const source=String(r.source||'').toLowerCase();add({id:batchId+':'+i,code:String(r.code||''),date:String(r.timestamp||'').slice(0,10),timestamp:r.timestamp,punch:r.type,status:'IMPORTED',origin:/zkteco|device|finger|zk|[1-4]/.test(source)?'device':'unknown',device:/^[1-4]$/.test(source)?source:'',createdAt:Date.parse(String(r.timestamp||''))||0});}));
   });
@@ -4537,7 +4548,7 @@ async function lmPayLinkAttendance(){
   const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests','leave_requests','permission_requests','attendance_policies'];
   const snaps=await Promise.all(paths.map(path=>db.ref(path).once('value')));
   const [imports,rawPlans,manual,exclusions,rawExceptions,ess,leaves,permissions,policies]=snaps.map(x=>x.val()||{}),rows=[],issues=[];const {plans,exceptions}=lmApprovedLeaveOverlay(rawPlans,rawExceptions,leaves);
-  Object.entries(ess).forEach(([code,requests])=>{if(!/^\d+$/.test(code)||!requests||typeof requests!=='object')return;Object.entries(requests).forEach(([id,r])=>{if(r&&typeof r==='object')rows.push({id,code,date:r.clientDate,time:r.clientTime,punch:r.punchType,status:r.verificationStatus||'PENDING_REVIEW',origin:'ess'});});});
+  rows.push(...lmUnifiedEssPunchRows(ess));
   Object.entries(lmClockEffectiveImports(imports)).forEach(([batchId,batch])=>Object.entries(batch?.records||{}).forEach(([i,r])=>{
    if(!r||typeof r!=='object')return;
    const source=String(r.source||'').toLowerCase();
