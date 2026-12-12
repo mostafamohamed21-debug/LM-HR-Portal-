@@ -3430,10 +3430,30 @@ function lmZkModal(kind){
 }
 function lmZkClose(){const el=document.getElementById('lm-zk-overlay');if(el){el.hidden=true;el.style.display='none';}}
 function lmZkClear(){const d=document.getElementById('lm-zk-dept'),q=document.getElementById('lm-zk-search');if(d)d.value='';if(q)q.value='';lmV5RefreshEmployeeHints();}
+function lmAttendanceExempt(policies,code,date){
+ const history=policies?.[String(code)]||{};
+ const key=Object.keys(history).filter(k=>k<=date).sort().pop();
+ return !!key&&history[key]?.exempt===true;
+}
+async function lmAttendancePolicyOpen(){
+ if(!portalIsAdmin())return;
+ document.getElementById('lm-att-policy-dialog')?.remove();
+ const d=document.createElement('dialog');d.id='lm-att-policy-dialog';d.dir=currentLang==='ar'?'rtl':'ltr';d.style.cssText='margin:auto;width:min(850px,94vw);max-height:85vh;overflow:auto;padding:20px;border:1px solid #64748b;border-radius:14px;background:#101d35;color:#e2e8f0';
+ d.innerHTML='<div class="flex justify-between"><strong>'+hrText('سياسات الحضور واستثناءات المديرين','Attendance policies and manager exemptions')+'</strong><button data-close>✕</button></div><div class="flex flex-wrap gap-2 my-3"><select data-employee class="hr-feature-input"></select><input data-date type="date" class="hr-feature-input"><select data-mode class="hr-feature-input"><option value="true">'+hrText('تفعيل الاستثناء','Enable exemption')+'</option><option value="false">'+hrText('إلغاء الاستثناء','End exemption')+'</option></select><button data-save class="portal-action-btn">'+hrText('حفظ','Save')+'</button></div><p data-status></p><div data-history></div>';
+ document.body.append(d);d.querySelector('[data-close]').onclick=()=>d.close();d.addEventListener('close',()=>d.remove());d.showModal();
+ const select=d.querySelector('[data-employee]'),date=d.querySelector('[data-date]'),save=d.querySelector('[data-save]'),status=d.querySelector('[data-status]'),history=d.querySelector('[data-history]');
+ date.value=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ select.add(new Option(hrText('اختر الموظف','Select employee'),''));
+ for(const e of allEmployees){const c=String(getEmployeeCode(e));if(/^\d+$/.test(c))select.add(new Option(c+' — '+getEmployeeName(e)+' — '+getEmployeeJob(e),c));}
+ let policies={};const draw=()=>{history.replaceChildren();for(const [c,events] of Object.entries(policies)){for(const [day,p] of Object.entries(events).sort((a,b)=>b[0].localeCompare(a[0]))){const line=document.createElement('p');const emp=allEmployees.find(e=>String(getEmployeeCode(e))===c);line.textContent=c+' — '+(emp?getEmployeeName(emp):'')+' | '+day+' | '+(p.exempt?hrText('استثناء','Exempt'):hrText('إنهاء الاستثناء','Exemption ended'));history.append(line);}}};
+ const load=async()=>{policies=(await db.ref('attendance_policies').once('value')).val()||{};draw();};
+ save.disabled=true;try{await load();save.disabled=false;}catch(e){status.textContent=e.message;return;}
+ save.onclick=async()=>{const c=select.value,day=date.value,exempt=d.querySelector('[data-mode]').value==='true';if(!c||!day)return;if(!confirm(hrText('تأكيد تسجيل السياسة بتاريخ السريان المحدد؟','Confirm policy effective on selected date?')))return;save.disabled=true;try{await db.ref('attendance_policies/'+c+'/'+day).set({exempt,actorUid:firebase.auth().currentUser.uid,createdAt:firebase.database.ServerValue.TIMESTAMP});await load();status.textContent=hrText('تم الحفظ','Saved');lmPayAutoSchedule();}catch(e){status.textContent=e.message;}finally{save.disabled=false;}};
+}
 function lmAttWorkspaceLayout(){
  const d=document.getElementById('hr-attendance-view');if(!d)return;
  const imp=d.querySelector('#hr-import-file-attendance')?.closest('.hr-panel');if(!imp)return;
- const heading=d.querySelector('h1');const subtitle=heading?.nextElementSibling;
+ const heading=d.querySelector('h1');const subtitle=heading?.nextElementSibling;if(!d.querySelector('#lm-att-policy-button')){const b=document.createElement('button');b.id='lm-att-policy-button';b.type='button';b.className='portal-action-btn mb-3';b.textContent=hrText('سياسات الحضور واستثناءات المديرين','Attendance policies and manager exemptions');b.onclick=lmAttendancePolicyOpen;imp.before(b);}
  if(subtitle)subtitle.textContent=hrText('إدارة البصمات وسجلات الحضور','Fingerprint and attendance management');
  let toolbar=d.querySelector('#lm-att-toolbar');
  if(!toolbar){
@@ -4469,7 +4489,7 @@ async function lmPayAutoRefresh(){
 function lmPayAutoStart(){
  // A single set of listeners for the entire session, not one per page visit.
  if(!lmPayAuto.refs.length&&typeof db!=='undefined'&&db){
-  for(const path of ['hr_imports/attendance','shift_plans','manual_attendance_punches','shift_exceptions','attendance_punch_exclusions','attendance_requests','leave_requests','permission_requests']){
+  for(const path of ['hr_imports/attendance','shift_plans','manual_attendance_punches','shift_exceptions','attendance_punch_exclusions','attendance_requests','leave_requests','permission_requests','attendance_policies']){
    const ref=db.ref(path),callback=()=>lmPayAutoSchedule();
    ref.on('value',callback,()=>lmPayAutoSchedule());
    lmPayAuto.refs.push({ref,callback});
@@ -4514,9 +4534,9 @@ async function lmPayLinkAttendance(){
   // Match the Unified Daily Attendance report: identical source paths,
   // import normalization, duplicate filtering, pairing, and work-hour engine.
   // Do NOT calculate a second payroll-only punch interpretation.
-  const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests','leave_requests','permission_requests'];
+  const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests','leave_requests','permission_requests','attendance_policies'];
   const snaps=await Promise.all(paths.map(path=>db.ref(path).once('value')));
-  const [imports,rawPlans,manual,exclusions,rawExceptions,ess,leaves,permissions]=snaps.map(x=>x.val()||{}),rows=[],issues=[];const {plans,exceptions}=lmApprovedLeaveOverlay(rawPlans,rawExceptions,leaves);
+  const [imports,rawPlans,manual,exclusions,rawExceptions,ess,leaves,permissions,policies]=snaps.map(x=>x.val()||{}),rows=[],issues=[];const {plans,exceptions}=lmApprovedLeaveOverlay(rawPlans,rawExceptions,leaves);
   Object.entries(ess).forEach(([code,requests])=>{if(!/^\d+$/.test(code)||!requests||typeof requests!=='object')return;Object.entries(requests).forEach(([id,r])=>{if(r&&typeof r==='object')rows.push({id,code,date:r.clientDate,time:r.clientTime,punch:r.punchType,status:r.verificationStatus||'PENDING_REVIEW',origin:'ess'});});});
   Object.entries(lmClockEffectiveImports(imports)).forEach(([batchId,batch])=>Object.entries(batch?.records||{}).forEach(([i,r])=>{
    if(!r||typeof r!=='object')return;
@@ -4564,8 +4584,8 @@ async function lmPayLinkAttendance(){
    permissionEvidence.set(key+'|late_arrival',Math.max(0,Math.floor((Math.min(...times)-start)/60000)));
    permissionEvidence.set(key+'|early_leave',Math.max(0,Math.floor((end-Math.max(...times))/60000)));
   }
-  lmPayAttendanceLink.permissions=lmPayPermissionUsage(permissionInventory,permissionEvidence);
-  lmPayAttendanceLink.daily=daily;lmPayAttendanceLink.raw880=[];lmPayAttendanceLink.raw109=[];
+  lmPayAttendanceLink.permissions=lmPayPermissionUsage(permissionInventory.filter(p=>!lmAttendanceExempt(policies,p.code,p.date)),permissionEvidence).concat(permissionInventory.filter(p=>lmAttendanceExempt(policies,p.code,p.date)).map(p=>({...p,consumed:0,covered:0,excess:0,unauthorized:0,review:'MANAGER_EXEMPT'})));
+  lmPayAttendanceLink.policies=policies;lmPayAttendanceLink.daily=daily;lmPayAttendanceLink.raw880=[];lmPayAttendanceLink.raw109=[];
   lmPayAttendanceLink.sourceCounts={imports:rows.filter(r=>r.origin==='device').length,manual:rows.filter(r=>r.origin==='manual').length,ess:rows.filter(r=>r.origin==='ess').length,scoped:scoped.length};
   // Never silently zero every employee when the source is empty or cannot be verified.
   // Zero OT is permitted only for employees with at least one verified attendance day.
@@ -4607,7 +4627,7 @@ function lmPayOpenEmployeeReview(code){
  const daily=new Map((link.daily||[]).filter(x=>String(x.code)===code).map(x=>[x.date,x]));
  const permissions=(link.permissions||[]).filter(x=>x.code===code);
  const dates=[...new Set([...flags.keys(),...daily.keys(),...permissions.map(x=>x.date)])].sort();
- const rows=dates.map(date=>{const x=daily.get(date);const notes=(flags.get(date)||[]).map(n=>n==='UNRESOLVED_ATTENDANCE'?hrText('حضور يحتاج مراجعة','Attendance needs review'):n);const p=permissions.filter(y=>y.date===date).map(y=>(y.type==='late_arrival'?hrText('تأخير','Late arrival'):y.type==='early_leave'?hrText('انصراف مبكر','Early leave'):y.type)+' / '+(y.minutes??'—')+' '+hrText('دقيقة','min')+' / '+lmBilingualStatus(y.status)+((y.consumed==null||y.review==='PRIOR_PERMISSION_REVIEW')?' / '+({PRIOR_PERMISSION_REVIEW:hrText('إذن سابق يحتاج مراجعة','Earlier permission needs review'),NO_VERIFIED_ATTENDANCE:hrText('لا توجد بصمات مؤكدة','No verified attendance'),ATTENDANCE_OR_SHIFT_REVIEW:hrText('مراجعة الحضور أو الوردية','Attendance or shift review'),DAY_NOT_CLOSED:hrText('اليوم لم ينته','Day not closed'),NOT_WORK_DAY:hrText('ليس يوم عمل','Not a work day'),SHIFT_EXCEPTION:hrText('استثناء وردية','Shift exception'),ADMINISTRATIVE_DECISION:hrText('قرار إداري','Administrative decision'),MISSING_PUNCHES:hrText('بصمات ناقصة','Missing punches')}[y.review]||y.review):''));const credit=lmPayPermissionDayPreview(x?.hours,permissions.filter(y=>y.date===date));return '<tr>'+[date,x?.shift,x?.hours,credit?.creditedHours?.toFixed(2),x?.dayOt,x?.nightOt,notes.join(' | ')||x?.reason||'—',p.join(' | ')||'—',...['consumed','remaining','excess','unauthorized'].map(k=>permissions.filter(y=>y.date===date).map(y=>y[k]??'—').join(' / ')||'—')].map(y=>'<td style="padding:8px 10px;white-space:'+(y===date?'nowrap':'normal')+'">'+esc(y)+'</td>').join('')+'</tr>';}).join('');
+ const rows=dates.map(date=>{const x=daily.get(date);const notes=(flags.get(date)||[]).map(n=>n==='UNRESOLVED_ATTENDANCE'?hrText('حضور يحتاج مراجعة','Attendance needs review'):n);const p=permissions.filter(y=>y.date===date).map(y=>(y.type==='late_arrival'?hrText('تأخير','Late arrival'):y.type==='early_leave'?hrText('انصراف مبكر','Early leave'):y.type)+' / '+(y.minutes??'—')+' '+hrText('دقيقة','min')+' / '+lmBilingualStatus(y.status)+((y.consumed==null||y.review==='PRIOR_PERMISSION_REVIEW'||y.review==='MANAGER_EXEMPT')?' / '+({MANAGER_EXEMPT:hrText('معفى من حد الأذونات','Exempt from permission limit'),PRIOR_PERMISSION_REVIEW:hrText('إذن سابق يحتاج مراجعة','Earlier permission needs review'),NO_VERIFIED_ATTENDANCE:hrText('لا توجد بصمات مؤكدة','No verified attendance'),ATTENDANCE_OR_SHIFT_REVIEW:hrText('مراجعة الحضور أو الوردية','Attendance or shift review'),DAY_NOT_CLOSED:hrText('اليوم لم ينته','Day not closed'),NOT_WORK_DAY:hrText('ليس يوم عمل','Not a work day'),SHIFT_EXCEPTION:hrText('استثناء وردية','Shift exception'),ADMINISTRATIVE_DECISION:hrText('قرار إداري','Administrative decision'),MISSING_PUNCHES:hrText('بصمات ناقصة','Missing punches')}[y.review]||y.review):''));const credit=lmPayPermissionDayPreview(x?.hours,permissions.filter(y=>y.date===date));return '<tr>'+[date,x?.shift,x?.hours,credit?.creditedHours?.toFixed(2),x?.dayOt,x?.nightOt,notes.join(' | ')||x?.reason||'—',p.join(' | ')||'—',...['consumed','remaining','excess','unauthorized'].map(k=>permissions.filter(y=>y.date===date).map(y=>y[k]??'—').join(' / ')||'—')].map(y=>'<td style="padding:8px 10px;white-space:'+(y===date?'nowrap':'normal')+'">'+esc(y)+'</td>').join('')+'</tr>';}).join('');
  d.innerHTML='<div class="flex justify-between items-center mb-3"><strong>'+esc(code)+' — '+esc(emp?getEmployeeName(emp):'')+'</strong><button type="button" class="portal-ghost-btn" data-close>✕</button></div><p>'+hrText('معاينة قبل استثناءات المديرين — الساعات المحتسبة لا تعدل المرتب أو الإضافي بعد','Preview before manager exemptions — credited hours do not yet change payroll or overtime')+'</p><div style="max-height:65vh;overflow:auto;scrollbar-width:thin"><table class="hr-feature-table w-full text-xs"><thead style="position:sticky;top:0;background:#101d35;z-index:1"><tr>'+[hrText('التاريخ','Date'),hrText('الوردية','Shift'),hrText('الساعات الفعلية','Actual hours'),hrText('الساعات المحتسبة (معاينة)','Credited hours (preview)'),hrText('نهاري','Day OT'),hrText('ليلي','Night OT'),hrText('الملاحظات','Notes'),hrText('الأذونات','Permissions'),hrText('المستهلك (د)','Used (min)'),hrText('المتبقي (د)','Remaining (min)'),hrText('التجاوز (د)','Excess (min)'),hrText('غير مصرح (د)','Unauthorized (min)')].map(y=>'<th>'+esc(y)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
  d.querySelector('[data-close]').onclick=()=>d.close();d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal();
 }
