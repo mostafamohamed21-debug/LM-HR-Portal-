@@ -1,0 +1,31 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lacto Security Gate</title><style>*{box-sizing:border-box}body{margin:0;background:#eef2f6;color:#172b40;font:16px system-ui,sans-serif}main{max-width:960px;margin:auto;padding:24px}header{background:#12334d;color:white;padding:20px;border-radius:16px}form,section{background:white;border-radius:16px;padding:24px;margin-top:20px}form{max-width:440px;margin:24px auto}label,input{display:block;width:100%;margin:8px 0}input,button{font:inherit;padding:12px;border:1px solid #ccd5df;border-radius:8px}button{background:#12334d;color:white;cursor:pointer}button:disabled{opacity:.5;cursor:default}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}.tile{padding:20px;background:#f1f5f9;border-radius:12px}small{color:#526477}[hidden]{display:none!important}</style></head><body><main><header><h1>Lacto Security Gate</h1><div>بوابة أمن لاكتو مصر</div><div id="clock"></div></header><form id="login"><h2>دخول مسؤول الأمن</h2><label for="code">كود الموظف</label><input id="code" required inputmode="numeric"><label for="email">البريد المسجل في ESS</label><input id="email" type="email" required><label for="password">كلمة المرور</label><input id="password" type="password" required><button>دخول</button><p id="status" role="status"></p></form><section id="gate" hidden><button id="logout">خروج</button><p>مسؤول الأمن: <span id="operator"></span></p><div class="grid"><div class="tile"><h3>حركة الموظفين</h3><button disabled>قيد التجهيز</button></div><div class="tile"><h3>سجل الزائرين</h3><button disabled>قيد التجهيز</button></div><div class="tile"><h3>تقرير الوردية</h3><button disabled>قيد التجهيز</button></div></div><p><small>مرحلة تأسيس الواجهة فقط — التسجيل والتسوية غير مفعّلين.</small></p></section></main><script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script><script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script><script>const firebaseConfig = {
+    apiKey: "AIzaSyA-ywy51h3TM6YF_n0bNj1D5lAMJ7uMnO4",
+    authDomain: "lm-hr-portal.firebaseapp.com",
+    databaseURL: "https://lm-hr-portal-default-rtdb.firebaseio.com",
+    projectId: "lm-hr-portal",
+    storageBucket: "lm-hr-portal.firebasestorage.app",
+    messagingSenderId: "1008702496104",
+    appId: "1:1008702496104:web:930dfe68388ef5a640cadd",
+    measurementId: "G-Z6K3VG2SJ6"
+};
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth(),db=firebase.database(),allowed=['155','358','157'];
+const el=id=>document.getElementById(id);
+let operator=null;
+async function enter(){
+ el('status').textContent='جاري التحقق...';
+ try{
+ const code=el('code').value.trim();
+ if(!allowed.includes(code))throw Error('غير مصرح بالدخول');
+ const {user}=await auth.signInWithEmailAndPassword(el('email').value.trim(),el('password').value);
+ const account=(await db.ref('ess_accounts/'+code).once('value')).val();
+ if(!account||account.authUid!==user.uid||account.status!=='Active')throw Error('الحساب غير مصرح به');
+ operator=code;el('login').hidden=true;el('gate').hidden=false;el('operator').textContent=code;el('password').value='';
+ }catch(e){operator=null;await auth.signOut().catch(()=>{});el('status').textContent='تعذر الدخول: تحقق من الحساب والصلاحية';}
+}
+async function logout(){await auth.signOut();location.reload();}
+el('login').addEventListener('submit',e=>{e.preventDefault();enter();});
+el('logout').addEventListener('click',logout);
+auth.onAuthStateChanged(user=>{if(!user){operator=null;el('gate').hidden=true;el('login').hidden=false;}});
+setInterval(()=>el('clock').textContent=new Date().toLocaleString('ar-EG'),1000);
+</script></body></html>
