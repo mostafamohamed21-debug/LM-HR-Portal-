@@ -3648,8 +3648,9 @@ async function lmAttLoad(){
  const cacheUid=portalAuth.currentUser?.uid;let cacheSignature=null;
  const add=(r)=>{if(r&&typeof r==='object')rows.push(r)};
  try{
-  const jobs=[['attendance_requests','ess'],['hr_imports/attendance','imports'],['shift_plans','plans'],['shift_exceptions','exceptions'],['manual_attendance_punches','manual'],['attendance_punch_exclusions','exclusions'],['leave_requests','leaves'],['administrative_decisions','holidays']];
+  const jobs=[['attendance_requests','ess'],['hr_imports/attendance','imports'],['shift_plans','plans'],['shift_exceptions','exceptions'],['manual_attendance_punches','manual'],['attendance_punch_exclusions','exclusions'],['leave_requests','leaves'],['mission_requests','missions'],['administrative_decisions','holidays']];
   const results=await Promise.allSettled(jobs.map(([path])=>db.ref(path).once('value')));
+  lmAttWorkspace.missions=results[jobs.findIndex(x=>x[1]==='missions')]?.value?.val()||{};
   const holidayResult=results[jobs.length-1];lmAttTemporaryHours=[];if(holidayResult.status==='fulfilled'){const records=holidayResult.value.val()||{};lmAttHolidayRanges=lmHolidayRanges(records);lmAttTemporaryHours=lmTemporaryHoursRules(records,essCairoDay(Date.now()));}
   if(cacheUid&&results.every(res=>res.status==='fulfilled')){
    cacheSignature=JSON.stringify(results.map(res=>res.value.val()));
@@ -3663,6 +3664,7 @@ async function lmAttLoad(){
    const [path,kind]=jobs[i];if(res.status!=='fulfilled'){errors.push(path);return;}
    const val=res.value.val()||{};
    if(kind==='leaves')return;
+   if(kind==='missions'){lmAttWorkspace.missions=val;return;}
    if(kind==='exclusions'){lmAttWorkspace.exclusions=val;lmAttWorkspace.exclusionsReady=true;return;}
    if(kind==='plans'){lmAttWorkspace.shiftPlans=val;lmAttWorkspace.shiftPlansLoaded=true;return;}
    if(kind==='exceptions'){lmAttWorkspace.shiftExceptions=val;return;}
@@ -3819,12 +3821,27 @@ function lmAttExtensionPreview(rows,plans,exceptions){
  }
  return out;
 }
+function lmMissionOutsidePunch(r){
+ if(r.origin==='device')return false;
+ if(r.origin!=='ess'||!r.location||r.location.lat==null||r.location.lng==null)return null;
+ const lat=Number(r.location.lat),lng=Number(r.location.lng);
+ if(!Number.isFinite(lat)||!Number.isFinite(lng))return null;
+ const rad=Math.PI/180,a=Math.sin((lat-30.235154)*rad/2)**2+Math.cos(lat*rad)*Math.cos(30.235154*rad)*Math.sin((lng-31.743997)*rad/2)**2;
+ return 6371000*2*Math.asin(Math.min(1,Math.sqrt(a)))>75;
+}
 function lmAttWorkHourRows(rows,holidays=null){
  const groups=new Map(),results=[];
  for(const r of rows){
   const code=String(r.code||'').trim(),date=String(r.reportWorkday||lmAttDate(r)||'');
   if(!code||!/^\d{4}-\d{2}-\d{2}$/.test(date))continue;
   const key=code+'|'+date;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);
+ }
+ for(const [code,records] of Object.entries(lmAttWorkspace.missions||{})){
+  for(const m of Object.values(records||{})){
+   if(m?.status!=='Approved'||m.hrApproved!==true||!/^\d{4}-\d{2}-\d{2}$/.test(m.date||''))continue;
+   const key=code+'|'+m.date;
+   if(!groups.has(key))groups.set(key,[]);
+  }
  }
  const round=n=>Math.round(n*100)/100;
  const weekday=date=>new Date(date+'T12:00:00Z').getUTCDay();
@@ -3866,6 +3883,15 @@ function lmAttWorkHourRows(rows,holidays=null){
     }
     else if(shift==='D'&&pattern==='security'){reason='SECURITY_SETTLEMENT_PENDING';status='CALCULATED_D';}
     else{reason='SHIFT_D_POLICY_REQUIRED';status='SHIFT_D_POLICY_REQUIRED';}
+   }
+  }
+  const missions=Object.values((lmAttWorkspace.missions||{})[code]||{}).filter(m=>m?.date===date&&m.status==='Approved'&&m.hrApproved===true);
+  if(missions.length){
+   const last=distinct[distinct.length-1],outside=last?lmMissionOutsidePunch(last.r):null;
+   if(distinct.length<2||outside===null||items.some(r=>r.origin==='ess'&&r.status!=='APPROVED'&&r.status!=='REJECTED')){
+    hours=ot=dayOt=nightOt=restOt=null;reason='MISSION_ATTENDANCE_REVIEW';status='PENDING_REVIEW';
+   }else if(outside&&hours!==null&&ot!==null){
+    ot=dayOt=nightOt=restOt=0;
    }
   }
   results.push({code,date,shift,pattern,defaulted:!!plan.defaulted,hours,ot,dayOt,nightOt,restOt,reason,status,restRecall:isRestRecall,sourceIds:[...new Set(items.map(r=>r.id).filter(Boolean))]});
@@ -4568,9 +4594,9 @@ async function lmPayLinkAttendance(){
   // Match the Unified Daily Attendance report: identical source paths,
   // import normalization, duplicate filtering, pairing, and work-hour engine.
   // Do NOT calculate a second payroll-only punch interpretation.
-  const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests','leave_requests','permission_requests','attendance_policies'];
+  const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests','leave_requests','permission_requests','attendance_policies','mission_requests'];
   const snaps=await Promise.all(paths.map(path=>db.ref(path).once('value')));
-  const [imports,rawPlans,manual,exclusions,rawExceptions,ess,leaves,permissions,policies]=snaps.map(x=>x.val()||{}),rows=[],issues=[];const {plans,exceptions}=lmApprovedLeaveOverlay(rawPlans,rawExceptions,leaves);
+  const [imports,rawPlans,manual,exclusions,rawExceptions,ess,leaves,permissions,policies,missions]=snaps.map(x=>x.val()||{}),rows=[],issues=[];const {plans,exceptions}=lmApprovedLeaveOverlay(rawPlans,rawExceptions,leaves);
   rows.push(...lmUnifiedEssPunchRows(ess));
   Object.entries(lmClockEffectiveImports(imports)).forEach(([batchId,batch])=>Object.entries(batch?.records||{}).forEach(([i,r])=>{
    if(!r||typeof r!=='object')return;
@@ -4586,6 +4612,8 @@ async function lmPayLinkAttendance(){
   // In particular, an A-shift 08:54 punch belongs to its calendar day,
   // not the preceding day merely because it is before 09:00.
   const oldRows=lmAttWorkspace.rows,oldPlans=lmAttWorkspace.shiftPlans,oldExceptions=lmAttWorkspace.shiftExceptions;
+  const oldMissions=lmAttWorkspace.missions;
+  lmAttWorkspace.missions=missions;
   const byCode={};let daily=[],scoped=[];
   const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   try{
@@ -4603,7 +4631,7 @@ async function lmPayLinkAttendance(){
     byCode[code]={day:f.totals.day,night:f.totals.night,rest:f.totals.rest,weighted:f.weightedHours,verifiedDays:daily.filter(d=>d.code===code&&d.hours!=null&&d.ot!=null).length,review:x.flags.map(v=>v.id+': '+v.reason),debt:f.carriedDebitHours};
     if(f.carriedDebitHours>0)byCode[code].review.push('OUTSTANDING_FIFO_DEBIT');
    }
-  }finally{lmAttWorkspace.rows=oldRows;lmAttWorkspace.shiftPlans=oldPlans;lmAttWorkspace.shiftExceptions=oldExceptions;}
+  }finally{lmAttWorkspace.rows=oldRows;lmAttWorkspace.shiftPlans=oldPlans;lmAttWorkspace.shiftExceptions=oldExceptions;lmAttWorkspace.missions=oldMissions;}
   const permissionInventory=lmPayPermissionInventory(permissions,windows);
   for(const p of permissionInventory)if(p.status==='Approved'&&p.minutes!==null)p.review='NO_VERIFIED_ATTENDANCE';
   const permissionEvidence=new Map(),permissionDays=new Map();
@@ -5903,6 +5931,7 @@ function lmAttFifoPreview(code,from,to,groups,holidays=null){
   const key=lmV5ShiftKey(code,date),p=plans[key],ex=exceptions[key],d=daily.get(date);
   const shift=String(p?.shift||d?.shift||'A').toUpperCase(),id=code+':'+date;
   const weekly=['A','B'].includes(shift)&&[5,6].includes(new Date(date+'T12:00:00Z').getUTCDay());
+  if(d?.reason==='MISSION_ATTENDANCE_REVIEW'){records.push({id,date,shift,status:'PENDING_REVIEW'});continue;}
   const ext=extensions.get(code+'|'+date);
   if(ext){
    const hours=Math.round((ext.workedMs??(ext.last-ext.first))/36000)/100;
