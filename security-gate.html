@@ -12,20 +12,19 @@ firebase.initializeApp(firebaseConfig);
 const auth=firebase.auth(),db=firebase.database(),allowed=['155','358','157'];
 const el=id=>document.getElementById(id);
 let operator=null;
-async function enter(){
- el('status').textContent='جاري التحقق...';
- try{
- const code=el('code').value.trim();
- if(!allowed.includes(code))throw Error('غير مصرح بالدخول');
- const {user}=await auth.signInWithEmailAndPassword(el('email').value.trim(),el('password').value);
- const account=(await db.ref('ess_accounts/'+code).once('value')).val();
- if(!account||account.authUid!==user.uid||account.status!=='Active')throw Error('الحساب غير مصرح به');
- operator=code;el('login').hidden=true;el('gate').hidden=false;el('operator').textContent=code;el('password').value='';
- }catch(e){operator=null;await auth.signOut().catch(()=>{});el('status').textContent='تعذر الدخول: تحقق من الحساب والصلاحية';}
-}
-async function logout(){await auth.signOut();location.reload();}
-el('login').addEventListener('submit',e=>{e.preventDefault();enter();});
+async function logout(){sessionStorage.removeItem('lm_security_code');await auth.signOut();location.replace('./');}
+el('login').hidden=true;
 el('logout').addEventListener('click',logout);
-auth.onAuthStateChanged(user=>{if(!user){operator=null;el('gate').hidden=true;el('login').hidden=false;}});
+auth.onAuthStateChanged(async user=>{
+ try{
+ const code=sessionStorage.getItem('lm_security_code');
+ if(!user||!allowed.includes(code))throw Error('UNAUTHORIZED');
+ const ref=db.ref('portal_access/'+user.uid);
+ const role=(await ref.once('value')).val();
+ if(!role||String(role.code)!==code||role.role!=='security'||role.status!=='Active')throw Error('UNAUTHORIZED');
+ operator=code;el('gate').hidden=false;el('operator').textContent=code;
+ ref.on('value',snap=>{const v=snap.val();if(!v||v.status!=='Active'||v.role!=='security'||String(v.code)!==code)logout();},()=>logout());
+ }catch(e){await logout();}
+});
 setInterval(()=>el('clock').textContent=new Date().toLocaleString('ar-EG'),1000);
 </script></body></html>
