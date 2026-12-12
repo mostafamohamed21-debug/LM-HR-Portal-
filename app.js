@@ -4469,13 +4469,25 @@ async function lmPayAutoRefresh(){
 function lmPayAutoStart(){
  // A single set of listeners for the entire session, not one per page visit.
  if(!lmPayAuto.refs.length&&typeof db!=='undefined'&&db){
-  for(const path of ['hr_imports/attendance','shift_plans','manual_attendance_punches','shift_exceptions','attendance_punch_exclusions','attendance_requests','leave_requests']){
+  for(const path of ['hr_imports/attendance','shift_plans','manual_attendance_punches','shift_exceptions','attendance_punch_exclusions','attendance_requests','leave_requests','permission_requests']){
    const ref=db.ref(path),callback=()=>lmPayAutoSchedule();
    ref.on('value',callback,()=>lmPayAutoSchedule());
    lmPayAuto.refs.push({ref,callback});
   }
  }
  lmPayAutoSchedule();
+}
+function lmPayPermissionInventory(source,windows){
+ const out=[];
+ for(const [code,requests] of Object.entries(source||{})){
+  const w=windows.get(code);if(!w||!requests||typeof requests!=='object')continue;
+  for(const [id,p] of Object.entries(requests)){
+   if(!p||typeof p!=='object'||! /^\d{4}-\d{2}-\d{2}$/.test(p.date)||p.date<w.start||p.date>w.last)continue;
+   const minutes=Number(p.durationMins),valid=Number.isInteger(minutes)&&minutes>0&&['late_arrival','early_leave'].includes(p.type);
+   out.push({code,id,date:p.date,type:p.type||'',minutes:valid?minutes:null,status:p.status||'Pending',review:!valid?'INVALID_REQUEST':p.status==='Approved'?'MATCH_ACTUAL_ATTENDANCE':p.status==='Rejected'?'NO_PERMISSION_CREDIT':'PENDING_REVIEW'});
+  }
+ }
+ return out.sort((a,b)=>a.date.localeCompare(b.date)||a.code.localeCompare(b.code,undefined,{numeric:true})||a.id.localeCompare(b.id));
 }
 async function lmPayLinkAttendance(){
  const status=document.getElementById('lm-pay-att-link-status');
@@ -4489,9 +4501,9 @@ async function lmPayLinkAttendance(){
   // Match the Unified Daily Attendance report: identical source paths,
   // import normalization, duplicate filtering, pairing, and work-hour engine.
   // Do NOT calculate a second payroll-only punch interpretation.
-  const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests','leave_requests'];
+  const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests','leave_requests','permission_requests'];
   const snaps=await Promise.all(paths.map(path=>db.ref(path).once('value')));
-  const [imports,rawPlans,manual,exclusions,rawExceptions,ess,leaves]=snaps.map(x=>x.val()||{}),rows=[],issues=[];const {plans,exceptions}=lmApprovedLeaveOverlay(rawPlans,rawExceptions,leaves);
+  const [imports,rawPlans,manual,exclusions,rawExceptions,ess,leaves,permissions]=snaps.map(x=>x.val()||{}),rows=[],issues=[];const {plans,exceptions}=lmApprovedLeaveOverlay(rawPlans,rawExceptions,leaves);
   Object.entries(ess).forEach(([code,requests])=>{if(!/^\d+$/.test(code)||!requests||typeof requests!=='object')return;Object.entries(requests).forEach(([id,r])=>{if(r&&typeof r==='object')rows.push({id,code,date:r.clientDate,time:r.clientTime,punch:r.punchType,status:r.verificationStatus||'PENDING_REVIEW',origin:'ess'});});});
   Object.entries(lmClockEffectiveImports(imports)).forEach(([batchId,batch])=>Object.entries(batch?.records||{}).forEach(([i,r])=>{
    if(!r||typeof r!=='object')return;
@@ -4525,6 +4537,7 @@ async function lmPayLinkAttendance(){
     if(f.carriedDebitHours>0)byCode[code].review.push('OUTSTANDING_FIFO_DEBIT');
    }
   }finally{lmAttWorkspace.rows=oldRows;lmAttWorkspace.shiftPlans=oldPlans;lmAttWorkspace.shiftExceptions=oldExceptions;}
+  lmPayAttendanceLink.permissions=lmPayPermissionInventory(permissions,windows);
   lmPayAttendanceLink.daily=daily;lmPayAttendanceLink.raw880=[];lmPayAttendanceLink.raw109=[];
   lmPayAttendanceLink.sourceCounts={imports:rows.filter(r=>r.origin==='device').length,manual:rows.filter(r=>r.origin==='manual').length,ess:rows.filter(r=>r.origin==='ess').length,scoped:scoped.length};
   // Never silently zero every employee when the source is empty or cannot be verified.
@@ -4567,7 +4580,9 @@ function lmPayRenderAttendancePreview(){
  const detail109=(link.daily||[]).filter(d=>String(d.code)==='109').map(d=>`<tr><td>${escapeHtml(d.date)}</td><td>${escapeHtml(d.shift)}</td><td>${d.hours===null?'—':d.hours}</td><td>${d.dayOt===null?'—':d.dayOt}</td><td>${d.nightOt===null?'—':d.nightOt}</td><td>${escapeHtml(d.reason||'OK')}</td></tr>`).join('');
  const raw109=(link.raw109||[]).slice(0,120).map(r=>`<tr><td>${escapeHtml(r.date)}</td><td>${escapeHtml(r.time)}</td><td>${escapeHtml(r.origin)}</td><td>${escapeHtml(r.workday)}</td><td>${r.inCycle?'YES':'NO'}</td></tr>`).join('');
  const d109=`<details class="mt-3" open><summary>${hrText('تشخيص الموظف 109 يومًا بيوم','Employee 109 daily diagnostics')}</summary><div class="overflow-x-auto"><table class="hr-feature-table w-full text-xs"><thead><tr><th>Date</th><th>Shift</th><th>Hours</th><th>Day OT</th><th>Night OT</th><th>Reason</th></tr></thead><tbody>${detail109||'<tr><td colspan="6">No processed attendance days for 109</td></tr>'}</tbody></table></div><h4 class="font-bold mt-3">${hrText('البصمات الخام للموظف 109','Raw punches for employee 109')}</h4><div class="overflow-x-auto"><table class="hr-feature-table w-full text-xs"><thead><tr><th>Date</th><th>Time</th><th>Source</th><th>Workday</th><th>In cycle?</th></tr></thead><tbody>${raw109||'<tr><td colspan="5">No source records found for 109</td></tr>'}</tbody></table></div></details>`;
- target.innerHTML=head+(link.issues?.length?'<p class="text-amber-300 text-xs mb-2">'+escapeHtml(link.issues.join(' | '))+'</p>':'')+`<div class="overflow-x-auto"><table class="hr-feature-table w-full text-xs"><thead><tr><th>${hrText('الكود','Code')}</th><th>${hrText('الاسم','Name')}</th><th>${hrText('إضافي نهاري (ساعة)','Day OT (h)')}</th><th>${hrText('إضافي ليلي (ساعة)','Night OT (h)')}</th><th>${hrText('الحالة','Status')}</th><th>${hrText('قيمة الإضافي التجريبية','Simulated OT amount')}</th><th>${hrText('ملاحظات','Notes')}</th></tr></thead><tbody>${rows||`<tr><td colspan="7">${hrText('لا توجد بصمات مؤهلة في الدورة','No eligible punches in this cycle')}</td></tr>`}</tbody></table></div>`+detailHtml+d109;
+ const permissionRows=(link.permissions||[]).map(p=>'<tr>'+[p.code,p.date,p.type,p.minutes??'—',p.status,p.review].map(v=>'<td>'+escapeHtml(String(v))+'</td>').join('')+'</tr>').join('');
+ const permissionHtml='<details class="mt-3"><summary>'+hrText('مراجعة طلبات الأذونات بالدورة','Cycle permission request review')+' ('+(link.permissions||[]).length+')</summary><p>'+hrText('المدد المطلوبة فقط — لم تحتسب المدة الفعلية أو الخصم بعد','Requested minutes only — actual usage and deductions not calculated')+'</p><div class="overflow-x-auto"><table class="hr-feature-table w-full text-xs"><thead><tr><th>Code</th><th>Date</th><th>Type</th><th>Minutes</th><th>Status</th><th>Review</th></tr></thead><tbody>'+permissionRows+'</tbody></table></div></details>';
+ target.innerHTML=head+permissionHtml+(link.issues?.length?'<p class="text-amber-300 text-xs mb-2">'+escapeHtml(link.issues.join(' | '))+'</p>':'')+`<div class="overflow-x-auto"><table class="hr-feature-table w-full text-xs"><thead><tr><th>${hrText('الكود','Code')}</th><th>${hrText('الاسم','Name')}</th><th>${hrText('إضافي نهاري (ساعة)','Day OT (h)')}</th><th>${hrText('إضافي ليلي (ساعة)','Night OT (h)')}</th><th>${hrText('الحالة','Status')}</th><th>${hrText('قيمة الإضافي التجريبية','Simulated OT amount')}</th><th>${hrText('ملاحظات','Notes')}</th></tr></thead><tbody>${rows||`<tr><td colspan="7">${hrText('لا توجد بصمات مؤهلة في الدورة','No eligible punches in this cycle')}</td></tr>`}</tbody></table></div>`+detailHtml+d109;
 }
 /* OT expense radar: report-only, consumes the VERIFIED attendance-to-payroll link.
    No alternate punch processing, no payroll posting, no automatic deductions. */
