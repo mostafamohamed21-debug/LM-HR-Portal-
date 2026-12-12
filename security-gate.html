@@ -9,21 +9,24 @@
     measurementId: "G-Z6K3VG2SJ6"
 };
 firebase.initializeApp(firebaseConfig);
-const auth=firebase.auth(),db=firebase.database(),allowed=['155','358','157'];
+const auth=firebase.auth(),db=firebase.database();
 const el=id=>document.getElementById(id);
 let operator=null;
+const keys=['security','visitors','security_reports'];
+function allowed(v,code){return v&&String(v.code)===code&&v.status==='Active'&&(v.role==='security'||(v.role==='staff'&&keys.some(k=>v.permissions?.[k]?.view===true)));}
+function apply(v){document.querySelectorAll('#gate .tile').forEach((tile,i)=>{tile.hidden=v.role!=='security'&&v.permissions?.[keys[i]]?.view!==true;});}
 async function logout(){sessionStorage.removeItem('lm_security_code');await auth.signOut();location.replace('./');}
 el('login').hidden=true;
 el('logout').addEventListener('click',logout);
 auth.onAuthStateChanged(async user=>{
  try{
  const code=sessionStorage.getItem('lm_security_code');
- if(!user||!allowed.includes(code))throw Error('UNAUTHORIZED');
+ if(!user||!/^\d+$/.test(code||''))throw Error('UNAUTHORIZED');
  const ref=db.ref('portal_access/'+user.uid);
  const role=(await ref.once('value')).val();
- if(!role||String(role.code)!==code||role.role!=='security'||role.status!=='Active')throw Error('UNAUTHORIZED');
- operator=code;el('gate').hidden=false;el('operator').textContent=code;
- ref.on('value',snap=>{const v=snap.val();if(!v||v.status!=='Active'||v.role!=='security'||String(v.code)!==code)logout();},()=>logout());
+ if(!allowed(role,code))throw Error('UNAUTHORIZED');
+ apply(role);operator=code;el('gate').hidden=false;el('operator').textContent=code;
+ ref.on('value',snap=>{const v=snap.val();if(!allowed(v,code))logout();else apply(v);},()=>logout());
  }catch(e){await logout();}
 });
 setInterval(()=>el('clock').textContent=new Date().toLocaleString('ar-EG'),1000);
