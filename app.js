@@ -3675,7 +3675,18 @@ async function lmAttLoad(){
  }catch(e){errors.push(e.message||'read failed')}
  const seenPunches=new Set();
  const uniqueRows=rows.filter(r=>{if(lmPunchExcluded(r,lmAttWorkspace.exclusions||{}))return false;if(r.origin!=='device')return true;const key=String(r.code)+'|'+String(r.timestamp||r.date+' '+r.time);if(seenPunches.has(key))return false;seenPunches.add(key);return true;});
- lmAttRebuildCalendar(uniqueRows);lmAttWorkspace.loading=false;
+ lmAttRebuildCalendar(uniqueRows);
+ if(!errors.length&&portalIsAdmin()){
+  try{
+   const evidence={};
+   for(const row of lmAttSharedEvidence(lmAttWorkspace.rows)){
+    if(!evidence[row.code])evidence[row.code]={};
+    evidence[row.code][row.date]={punches:row.punches};
+   }
+   await db.ref('attendance_evidence').set(evidence);
+  }catch(e){errors.push('attendance_evidence: '+(e.code||e.message));}
+ }
+ lmAttWorkspace.loading=false;
  if(!errors.length&&cacheSignature!==null&&cacheUid===portalAuth.currentUser?.uid){lmAttReadCache={uid:cacheUid,signature:cacheSignature,rows:lmAttWorkspace.rows.map(r=>({...r})),plans:JSON.stringify(lmAttWorkspace.shiftPlans||{}),exceptions:JSON.stringify(lmAttWorkspace.shiftExceptions||{}),exclusions:JSON.stringify(lmAttWorkspace.exclusions||{})};}
  const warn=document.getElementById('lm-att-count');if(warn&&errors.length)warn.textContent=hrText('تعذر قراءة بعض المصادر: ','Some sources unavailable: ')+errors.join(', ');
  lmAttFilter();
