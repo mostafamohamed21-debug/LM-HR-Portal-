@@ -3066,9 +3066,55 @@ function lmPortalSelectedPermissions(){
 function lmPortalEmployeeOptions(){
  return allEmployees.map(e=>({code:String(getEmployeeCode(e)||''),name:String(getEmployeeName(e)||'')})).filter(e=>/^\d+$/.test(e.code)&&e.code!==PORTAL_ADMIN_CODE).sort((a,b)=>Number(a.code)-Number(b.code)).map(e=>'<option value="'+escapeHtml(e.code)+'">'+escapeHtml(e.code+' — '+e.name)+'</option>').join('');
 }
-function lmPortalEmployeeSelected(){
+let lmPortalAccountSelectionVersion=0;
+async function lmPortalEmployeeSelected(){
+ const version=++lmPortalAccountSelectionVersion;
  const code=document.getElementById('lm-portal-invite-code')?.value;
- document.querySelectorAll('#hr-accounts-view input[data-portal-module]').forEach(el=>{el.disabled=!code;el.checked=false;});
+ const host=document.getElementById('lm-portal-account-status');
+ const boxes=[...document.querySelectorAll('#hr-accounts-view input[data-portal-module]')];
+ boxes.forEach(el=>{el.disabled=true;el.checked=false;});
+ if(!host)return;
+ host.textContent='';
+ if(!code||!portalIsAdmin())return;
+ try{
+ const [access,invite]=await Promise.all([db.ref('portal_access').once('value'),db.ref('portal_activation/'+code).once('value')]);
+ if(version!==lmPortalAccountSelectionVersion||!host.isConnected)return;
+ const matches=Object.entries(access.val()||{}).filter(([uid,v])=>String(v.code)===code);
+ if(matches.length>1)throw Error('Duplicate account mapping');
+ const account=matches[0]?.[1],pending=invite.val();
+ const permissions=account?.permissions||pending?.permissions||{};
+ boxes.forEach(el=>{el.disabled=false;el.checked=permissions[el.dataset.portalModule]?.[el.dataset.portalAction]===true;});
+ host.textContent=account?hrText('حالة الحساب: ','Account status: ')+account.status:hrText('حالة التفعيل: ','Activation status: ')+(pending?.status||hrText('لم يصدر','Not issued'));
+ }catch(e){if(version===lmPortalAccountSelectionVersion)host.textContent=hrText('تعذر تحميل الحساب: ','Unable to load account: ')+e.message;}
+}
+async function lmPortalManageAccount(action,button){
+ if(!portalIsAdmin()||button.disabled||!['permissions','stop','activate','cancel'].includes(action))return;
+ const code=String(document.getElementById('lm-portal-invite-code')?.value||'');
+ if(!/^\d+$/.test(code)||code===PORTAL_ADMIN_CODE)return;
+ const permissions=lmPortalSelectedPermissions();
+ button.disabled=true;
+ try{
+ if(!await lmDialog(hrText('تأكيد الإجراء للموظف ','Confirm action for employee ')+code,true))return;
+ const [access,invite]=await Promise.all([db.ref('portal_access').once('value'),db.ref('portal_activation/'+code).once('value')]);
+ const matches=Object.entries(access.val()||{}).filter(([uid,v])=>String(v.code)===code);
+ if(matches.length>1)throw Error('Duplicate account mapping');
+ const entry=matches[0],old=invite.val(),actorUid=portalAuth.currentUser.uid,stamp=firebase.database.ServerValue.TIMESTAMP,key=db.ref('portal_access_audit').push().key,updates={};
+ if(action==='cancel'){
+ if(entry||old?.status!=='Pending')throw Error('No pending invitation');
+ updates['portal_activation/'+code+'/status']='Cancelled';
+ updates['portal_activation/'+code+'/tokenHash']='';
+ }else{
+ if(!entry||entry[0]===PORTAL_ADMIN_UID)throw Error('No eligible account');
+ const path='portal_access/'+entry[0];
+ if(action==='permissions')updates[path+'/permissions']=permissions;
+ else updates[path+'/status']=action==='stop'?'Stopped':'Active';
+ }
+ updates['portal_access_audit/'+key]={code,action:action.toUpperCase(),actorUid,createdAt:stamp};
+ await db.ref().update(updates);
+ await lmPortalEmployeeSelected();
+ await lmDialog(hrText('تم حفظ الإجراء','Action saved'));
+ }catch(e){await lmDialog(hrText('تعذر تنفيذ الإجراء: ','Action failed: ')+e.message);}
+ finally{button.disabled=false;}
 }
 async function lmPortalIssueInvite(button){
  if(!portalIsAdmin()||button.disabled)return;
@@ -3091,7 +3137,7 @@ async function lmPortalIssueInvite(button){
 }
 function lmAccountsPage(){
  const el=document.getElementById('hr-accounts-view');if(!el||!portalIsAdmin())return;
- el.innerHTML=`<h1 class="text-2xl font-bold text-sky-200 mb-5">${hrText('إدارة الحسابات والصلاحيات','Accounts & Access Management')}</h1><div class="glass-card rounded-2xl p-5"><h2 class="font-bold text-sky-200">${hrText('حسابات البورتال والصلاحيات','Portal accounts & permissions')}</h2><div class="flex flex-wrap items-center gap-3 mt-4"><select id="lm-portal-invite-code" onchange="lmPortalEmployeeSelected()" class="bg-slate-900 rounded-xl p-3 border border-slate-600"><option value="">${hrText('اختر الموظف','Select employee')}</option>${lmPortalEmployeeOptions()}</select><button class="portal-action-btn px-4 py-3 rounded-xl" onclick="lmPortalIssueInvite(this)">${hrText('إصدار كود تفعيل','Issue activation code')}</button></div><p class="text-xs text-amber-300 mt-3">${hrText('مرحلة تأسيسية: يلزم استكمال قواعد التفعيل قبل الاستخدام','Foundation: activation rules must be completed before use')}</p>${lmPortalPermissionMatrix()}</div><details class="glass-card rounded-2xl p-5 mt-4" ontoggle="if(this.open)lmEssAccountsOpen()"><summary class="cursor-pointer text-lg font-bold text-sky-200">${hrText('إدارة حسابات ESS','ESS Account Management')}</summary><div class="mt-4"><button class="portal-ghost-btn mb-3" onclick="lmEssAccountsOpen()">${hrText('تحديث','Refresh')}</button><div id="lm-ess-account-panel"></div></div></details><div class="glass-card rounded-2xl p-5 mt-4"><h2 class="font-bold text-sky-200">${hrText('سجل التدقيق','Audit log')}</h2><p class="text-sm text-slate-400 mt-2">${hrText('قيد التجهيز','Under development')}</p></div>`;
+ el.innerHTML=`<h1 class="text-2xl font-bold text-sky-200 mb-5">${hrText('إدارة الحسابات والصلاحيات','Accounts & Access Management')}</h1><div class="glass-card rounded-2xl p-5"><h2 class="font-bold text-sky-200">${hrText('حسابات البورتال والصلاحيات','Portal accounts & permissions')}</h2><div class="flex flex-wrap items-center gap-3 mt-4"><select id="lm-portal-invite-code" onchange="lmPortalEmployeeSelected()" class="bg-slate-900 rounded-xl p-3 border border-slate-600"><option value="">${hrText('اختر الموظف','Select employee')}</option>${lmPortalEmployeeOptions()}</select><button class="portal-action-btn px-4 py-3 rounded-xl" onclick="lmPortalIssueInvite(this)">${hrText('إصدار كود تفعيل','Issue activation code')}</button></div><p class="text-xs text-amber-300 mt-3">${hrText('مرحلة تأسيسية: يلزم استكمال قواعد التفعيل قبل الاستخدام','Foundation: activation rules must be completed before use')}</p>${lmPortalPermissionMatrix()}<p id="lm-portal-account-status" class="text-sm text-sky-200 mt-3" aria-live="polite"></p><div class="flex flex-wrap gap-2 mt-3">${[['permissions','حفظ الصلاحيات','Save permissions'],['stop','إيقاف الحساب','Stop account'],['activate','إعادة التنشيط','Reactivate'],['cancel','إلغاء كود التفعيل','Cancel invitation']].map(a=>'<button class="portal-ghost-btn" onclick="lmPortalManageAccount(\''+a[0]+'\',this)">'+hrText(a[1],a[2])+'</button>').join('')}</div></div><details class="glass-card rounded-2xl p-5 mt-4" ontoggle="if(this.open)lmEssAccountsOpen()"><summary class="cursor-pointer text-lg font-bold text-sky-200">${hrText('إدارة حسابات ESS','ESS Account Management')}</summary><div class="mt-4"><button class="portal-ghost-btn mb-3" onclick="lmEssAccountsOpen()">${hrText('تحديث','Refresh')}</button><div id="lm-ess-account-panel"></div></div></details><div class="glass-card rounded-2xl p-5 mt-4"><h2 class="font-bold text-sky-200">${hrText('سجل التدقيق','Audit log')}</h2><p class="text-sm text-slate-400 mt-2">${hrText('قيد التجهيز','Under development')}</p></div>`;
 }
 function lm29ServiceCenter(){
  const el=document.getElementById('hr-service-center-view');if(!el)return;
