@@ -67,7 +67,7 @@ async function lmPortalSecurityLogin(code,pass){
  try{
   const {user}=await portalAuth.signInWithEmailAndPassword(lmPortalStaffEmail(code),pass);
   const role=await lmPortalStaffRole(code,user);
-  if(!role||role.role!=='security'||!PORTAL_SECURITY_CODES.includes(code))throw Error('UNAUTHORIZED_STAFF');
+  if(!role||role.role!=='security')throw Error('UNAUTHORIZED_STAFF');
   sessionStorage.setItem('lm_security_code',code);
   window.location.assign('security-gate.html');
  }catch(e){sessionStorage.removeItem('lm_security_code');await portalAuth.signOut().catch(()=>{});throw e;}
@@ -374,7 +374,7 @@ async function handleLogin() {
     const pass = String(document.getElementById('login-password')?.value || '');
     const remember = !!document.getElementById('remember-me')?.checked;
     if (!code || !pass) { showLoginMessage(tr('login_required')); return; }
-    if (PORTAL_SECURITY_CODES.includes(code)) {
+    if (code !== PORTAL_ADMIN_CODE && /^\d+$/.test(code)) {
         showLoginMessage(currentLang==='ar'?'جاري التحقق من صلاحية الأمن...':'Verifying security access...','success');
         try{await lmPortalSecurityLogin(code,pass);}catch(e){showLoginMessage(currentLang==='ar'?'تعذر الدخول أو الحساب غير مصرح به.':'Sign-in failed or access denied.');}
         return;
