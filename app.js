@@ -92,6 +92,7 @@ async function lmPortalEnterOriginalWorkspace(code,user){
    portalAuth.signOut().finally(()=>location.reload());return;
   }
   document.querySelectorAll('.hr-nav').forEach(el=>{el.hidden=!lmPortalCanOpenPage(el.dataset.page,access);if(el.hidden)el.style.setProperty('display','none','important');else el.style.removeProperty('display');});
+  document.querySelectorAll('button[onclick="lmOpenMassHiring()"],button[onclick="openAddEmployeeModal()"]').forEach(el=>{el.hidden=true;el.style.setProperty('display','none','important');});
   if(!lmPortalCanOpenPage(hrActivePage,access))showHRPage(pages.find(p=>lmPortalCanOpenPage(p,access)));
  };
  apply(initial);
@@ -773,6 +774,7 @@ function lmNextEmployeeCode(records){
  return String(max+1);
 }
 async function openAddEmployeeModal(){
+ if(!portalIsAdmin())return;
  const modal=document.getElementById('add-employee-modal');modal?.classList.remove('hidden');
  lmAutoCodeReady=false;buildAddEmployeeForm();fahdCreateTab('personal',document.querySelector('.fahd-create-tabs button'));
  const input=modal?.querySelector('[data-add-key="code"]');const err=document.getElementById('add-employee-error');
