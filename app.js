@@ -77,14 +77,18 @@ async function lmPortalEnterOriginalWorkspace(code,user){
  const ref=db.ref('portal_access/'+user.uid);
  const pages=['dashboard','employees','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions','disciplinary'];
  const initial=(await ref.once('value')).val();
+ if(portalAuth.currentUser?.uid!==user.uid)throw Error('ACCESS_DENIED');
  if(!initial||String(initial.code)!==code||!pages.some(p=>lmPortalCanOpenPage(p,initial)))throw Error('ACCESS_DENIED');
  lmPortalNavigationAccess=initial;
  currentUserData={code,name:code};
  portalInitialized=true;
  const apply=access=>{
+  if(portalAuth.currentUser?.uid!==user.uid)return;
   lmPortalNavigationAccess=access;
   if(!access||String(access.code)!==code||!pages.some(p=>lmPortalCanOpenPage(p,access))){
    document.body.classList.remove('portal-signed-in');
+   lmPortalNavigationAccess=null;
+   portalInitialized=false;
    portalAuth.signOut().finally(()=>location.reload());return;
   }
   document.querySelectorAll('.hr-nav').forEach(el=>{el.hidden=!lmPortalCanOpenPage(el.dataset.page,access);el.style.display=el.hidden?'none':'';});
@@ -980,6 +984,7 @@ function lmPortalCanOpenPage(page,access){
  return !!key&&access?.role==='staff'&&access.status==='Active'&&access.permissions?.[key]?.view===true;
 }
 function showHRPage(page){
+    if(!portalAuth.currentUser&&page!=='dashboard')return;
     if(portalAuth.currentUser&&!portalIsAdmin()){
       const access=lmPortalNavigationAccess;
       if(!lmPortalCanOpenPage(page,access))return;
