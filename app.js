@@ -503,11 +503,23 @@ async function handleLogout() {
     window.location.reload();
 }
 
+async function lmPublishSecurityDirectory(){
+ if(!portalIsAdmin())return;
+ const directory={};
+ for(const emp of lm27ActiveEmployees()){
+ const code=String(getEmployeeCode(emp)||'').trim();
+ if(!/^\d+$/.test(code))continue;
+ const photo=String(getField(emp,'photoUrl','photo','الصورة','رابط الصورة')||'');
+ directory[code]={code,name:String(getField(emp,'اسم الموظف ','اسم الموظف','name_ar')||code),job:String(getField(emp,'الوظيفة','الوظيفة ')||''),department:String(getField(emp,'الإدارة ','الإدارة')||''),photo:/^(https:\/\/|data:image\/(png|jpeg|webp);base64,)/i.test(photo)?photo:''};
+ }
+ await db.ref('security_directory').set(directory);
+}
 async function loadEmployeesFromFirebase() {
     const tableBody = document.getElementById('employees-table-body');
     if (tableBody) tableBody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-slate-400">${tr('loading')}</td></tr>`;
     try {
         allEmployees = await readEmployeeSources();
+        if(portalIsAdmin())lmPublishSecurityDirectory().catch(e=>console.warn('Security directory sync failed',e));
         await lmLoadCustomFieldDefinitions();
         queueMicrotask(lmUpdateHeaderIdentity);
         lmPopulateEmployeeFilters();
