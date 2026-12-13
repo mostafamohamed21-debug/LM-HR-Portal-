@@ -85,6 +85,7 @@ async function lmPortalEnterOriginalWorkspace(code,user){
  const apply=access=>{
   if(portalAuth.currentUser?.uid!==user.uid)return;
   lmPortalNavigationAccess=access;
+  const badge=document.getElementById('lm-header-badge');if(badge){badge.hidden=true;badge.style.setProperty('display','none','important');}
   if(!access||String(access.code)!==code||!pages.some(p=>lmPortalCanOpenPage(p,access))){
    document.body.classList.remove('portal-signed-in');
    lmPortalNavigationAccess=null;
@@ -2094,6 +2095,15 @@ function renderRichDashboard(){
  const T=(a,b)=>currentLang==='ar'?a:b;
  const E=x=>escapeHtml(String(x??''));
  const emp=lm27ActiveEmployees(),total=emp.length;
+ if(portalAuth.currentUser&&!portalIsAdmin()){
+  const access=lmPortalNavigationAccess;
+  const E=x=>escapeHtml(String(x??''));
+  const depts=[...new Set(emp.map(getEmployeeDept).filter(d=>d&&d!=='--'))];
+  const stat=(ar,en,value)=>'<section class="lm-card"><div class="lm-heading">'+E(T(ar,en))+'</div><div class="lm-value">'+E(value)+'</div></section>';
+  const links=[['leave-balances','الإجازات','Leave'],['permissions','الأذون الشخصية','Permissions'],['missions','المأموريات','Missions']].filter(([p])=>lmPortalCanOpenPage(p,access));
+  root.innerHTML='<div class="lm-board"><section class="lm-card"><div class="lm-heading">'+E(T('مساحة عمل المدير','Manager workspace'))+'</div><p>'+E(depts.join('، ')||T('النطاق غير متاح','Scope unavailable'))+'</p></section><div class="lm-row lm-top">'+stat('عدد الموظفين','Employees',total)+stat('عدد الإدارات','Departments',depts.length)+stat('الحضور اليوم','Attendance today','—')+stat('نسبة الحضور','Attendance rate','—')+'</div><section class="lm-card"><div class="lm-heading">'+E(T('طلبات تحتاج إجراء','Requests requiring action'))+'</div>'+links.map(([p,ar,en])=>'<button class="portal-ghost-btn m-2" onclick="showHRPage(\''+p+'\')">'+E(T(ar,en))+' · —</button>').join('')+'<p class="lm-note">'+E(T('مؤشرات الحضور والطلبات غير متاحة حتى ربط المحركات بالنطاق','Attendance and request metrics await scoped engine integration'))+'</p></section></div>';
+  return;
+ }
  const field=(o,...names)=>{for(const n of names){const v=Object.entries(o||{}).find(([k])=>k.trim().toLowerCase()===n.trim().toLowerCase());if(v&&String(v[1]??'').trim())return v[1]}return ''};
  const group=fn=>{const map=new Map();emp.forEach(e=>{const k=String(fn(e)||'').trim();if(k&&k!=='--')map.set(k,(map.get(k)||0)+1)});return [...map].sort((a,b)=>b[1]-a[1])};
  const departments=group(getEmployeeDept),qual=group(e=>currentLang==='en'?(field(e,'qualification','qualification_en','qualification english')||field(e,'المؤهل')):(field(e,'المؤهل')||field(e,'qualification')));
