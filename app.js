@@ -1495,21 +1495,27 @@ async function essPilotSweep(){
  try{
   const offset=Number((await essDb.ref('.info/serverTimeOffset').once('value')).val()||0);
   const serverNow=Date.now()+offset;
-  const snap=await essDb.ref('attendance_requests/2').once('value');
-  for(const [id,r] of Object.entries(snap.val()||{})){
+  const snap=await essDb.ref('attendance_requests').once('value');
+  for(const [code,requests] of Object.entries(snap.val()||{})){
+  if(!/^\d+$/.test(code))continue;
+  for(const [id,r] of Object.entries(requests||{})){
+   if(!/^[-\w]+$/.test(id)||String(r?.code)!==code)continue;
+   try{
    if(!r||!Number.isFinite(Number(r.createdAt)))continue;
    const expired=serverNow-Number(r.createdAt)>=ESS_PILOT_TTL;
    if(expired&&r.verificationStatus==='PENDING_REVIEW'&&r.cameraCaptured===true&&r.faceMatchVerified===false&&r.location&&Number.isFinite(Number(r.location.lat))&&Number.isFinite(Number(r.location.lng))&&['IN','OUT'].includes(r.punchType)){
-    try{await essAttendanceDecision('2',id,'APPROVED',true);}catch(e){console.warn('Auto approval failed',id,e);}
+    try{await essAttendanceDecision(code,id,'APPROVED',true);}catch(e){console.warn('Auto approval failed',id,e);}
    }
-   const fresh=(await essDb.ref('attendance_requests/2/'+id).once('value')).val();
+   const fresh=(await essDb.ref('attendance_requests/'+code+'/'+id).once('value')).val();
    if(fresh?.verificationStatus==='APPROVED'){
-    try{await essFinalizeApproved('2',id);}catch(e){console.error('LEDGER REPAIR REQUIRED',id,e);}
+    try{await essFinalizeApproved(code,id);}catch(e){console.error('LEDGER REPAIR REQUIRED',id,e);}
    }
    // Do not remove held evidence; rejected/approved evidence expires after 24h.
-   if(expired&&fresh?.verificationStatus!=='HELD'&&fresh?.selfieData){
-    try{await essDb.ref('attendance_requests/2/'+id+'/selfieData').remove();}catch(e){console.warn('Evidence cleanup failed',id,e);}
+   if(expired&&['APPROVED','REJECTED'].includes(fresh?.verificationStatus)&&fresh?.selfieData){
+    try{await essDb.ref('attendance_requests/'+code+'/'+id+'/selfieData').remove();}catch(e){console.warn('Evidence cleanup failed',id,e);}
    }
+   }catch(e){console.error('ESS sweep request failed',code,id,e);}
+  }
   }
  }finally{essPilotSweepRunning=false;}
 }
