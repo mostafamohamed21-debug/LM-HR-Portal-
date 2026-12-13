@@ -3855,7 +3855,7 @@ function lmUnifiedEssPunchRows(data){
  for(const [code,requests] of Object.entries(data||{})){
   if(!/^\d+$/.test(code)||!requests||typeof requests!=='object')continue;
   for(const [id,r] of Object.entries(requests)){
-   if(!r||typeof r!=='object')continue;
+   if(!r||typeof r!=='object'||String(r.code)!==code||!/^[-\w]+$/.test(id)||!['IN','OUT'].includes(r.punchType))continue;
    rows.push({id,code,date:r.clientDate,time:r.clientTime,punch:r.punchType,status:r.verificationStatus||'PENDING_REVIEW',origin:'ess',location:r.location||null,createdAt:r.createdAt,missionId:r.missionId||null});
   }
  }
@@ -5000,12 +5000,12 @@ async function lmDashboardAttendanceLoad(){
  try{
  const period=LactoPayrollCycle.schedule(lmPayCurrentMonth(),lmSafeCycleSettings());
  const today=essCairoDay(Date.now()),yesterday=lmV5ShiftAdd(today,-1),through=period.lastAttendanceDate<yesterday?period.lastAttendanceDate:yesterday;
- const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests/2','administrative_decisions','leave_requests'];
+ const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests','administrative_decisions','leave_requests'];
  const [imports,rawPlans,manual,exclusions,rawExceptions,ess,decisions,leaves]=(await Promise.all(paths.map(p=>db.ref(p).once('value')))).map(x=>x.val()||{});const {plans,exceptions}=lmApprovedLeaveOverlay(rawPlans,rawExceptions,leaves);
  const rows=[],seen=new Set(),holidays=lmHolidayRanges(decisions);
  for(const [batchId,batch] of Object.entries(lmClockEffectiveImports(imports)))for(const [i,r] of Object.entries(batch?.records||{})){if(!r||typeof r!=='object')continue;const source=String(r.source||'').toLowerCase();if(!/zkteco|device|finger|zk|[1-4]/.test(source))continue;rows.push({id:batchId+':'+i,code:String(r.code||''),date:String(r.timestamp||'').slice(0,10),timestamp:r.timestamp,punch:r.type,status:'IMPORTED',origin:'device'});}
  for(const [id,r] of Object.entries(manual))if(r?.code&&r.date&&r.time)rows.push({id,code:String(r.code),date:r.date,time:r.time,timestamp:r.date+'T'+(r.time.length===5?r.time+':00':r.time),punch:r.punchType,status:'MANUAL',origin:'manual'});
- for(const [id,r] of Object.entries(ess))if(r&&typeof r==='object')rows.push({id,code:'2',date:r.clientDate,time:r.clientTime,punch:r.punchType,status:r.verificationStatus||'PENDING_REVIEW',origin:'ess'});
+ rows.push(...lmUnifiedEssPunchRows(ess));
  const windows=new Map(lmPayCycleEmployees(period).map(e=>[String(getEmployeeCode(e)),lmPayServiceWindow(e,period)]));
  const unique=rows.filter(r=>{if(!windows.has(r.code)||lmPunchExcluded(r,exclusions))return false;if(r.origin!=='device')return true;const k=r.code+'|'+r.timestamp;if(seen.has(k))return false;seen.add(k);return true;});
  const old=[lmAttWorkspace.rows,lmAttWorkspace.shiftPlans,lmAttWorkspace.shiftExceptions];let daily,extensions;
@@ -5031,14 +5031,14 @@ async function lmDashboardAttendanceLoad(){
 function lmDashboardAttendanceSchedule(){
  if(!portalIsAdmin())return;
  const st=lmDashboardAttendanceState;
- if(!st.listening){st.listening=true;for(const path of ['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests/2','administrative_decisions','leave_requests'])db.ref(path).on('value',lmDashboardAttendanceQueue,()=>{st.error=true;lmDashboardAttendancePaint();});}
+ if(!st.listening){st.listening=true;for(const path of ['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests','administrative_decisions','leave_requests'])db.ref(path).on('value',lmDashboardAttendanceQueue,()=>{st.error=true;lmDashboardAttendancePaint();});}
  lmDashboardAttendanceQueue();
 }
 function lmDashboardOtSchedule(){
  if(typeof portalIsAdmin!=='function'||!portalIsAdmin()||typeof db==='undefined'||!db)return;
  if(!lmDashboardOtState.listening){
   lmDashboardOtState.listening=true;
-  for(const path of ['hr_imports/attendance','shift_plans','manual_attendance_punches','shift_exceptions','attendance_punch_exclusions','attendance_requests/2','leave_requests']){
+  for(const path of ['hr_imports/attendance','shift_plans','manual_attendance_punches','shift_exceptions','attendance_punch_exclusions','attendance_requests','leave_requests']){
    db.ref(path).on('value',()=>{lmPayAttendanceLink.month=null;lmDashboardOtQueue();},()=>{});
   }
  }
