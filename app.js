@@ -3578,7 +3578,9 @@ async function lmZkPull(){
   if(!res.ok)throw Error('Bridge HTTP '+res.status);
   const data=await res.json();if(!Array.isArray(data.records))throw Error('Invalid bridge response');
   if(!Array.isArray(allEmployees)||!allEmployees.length)throw Error('Employee directory not loaded');
-  const incomplete=(data.complete!==true)||!Array.isArray(data.devices)||devices.some(id=>!data.devices.some(d=>String(d.id)===String(id)&&d.ok===true));
+  const deviceResults=Array.isArray(data.devices)?data.devices:[];
+  const incomplete=devices.some(id=>{const matches=deviceResults.filter(d=>d&&String(d.id)===String(id));return matches.length!==1||matches[0].ok!==true;});
+  const clockWarning=!incomplete&&(data.complete!==true||deviceResults.some(d=>d?.clock?.status&&d.clock.status!=='OK'));
   const valid=data.records.filter(r=>allCodes.has(String(r.code||'').trim()));
   const rows=valid.filter(r=>allowed.has(String(r.code||'').trim()));
   const unknown=data.records.length-valid.length,filtered=valid.length-rows.length;
@@ -3591,7 +3593,7 @@ async function lmZkPull(){
   const preview=document.getElementById('hr-import-preview-attendance');
   if(preview)preview.innerHTML='<p>'+hrEscape(hrText('معاينة السحب','Pull preview'))+': '+parsed.result.length+' / '+data.records.length+'</p><p class="text-xs text-amber-200">'+hrText('أكواد غير موجودة','Unknown employee codes')+': '+unknown+' · '+hrText('خارج الفلاتر','Filtered out')+': '+filtered+' · '+hrText('مكرر مطابق','Exact duplicates')+': '+duplicates+' · '+hrText('أخطاء البيانات','Validation errors')+': '+parsed.errors.length+'</p>'+(parsed.errors.length?'<p class="text-rose-300">'+parsed.errors.slice(0,10).map(hrEscape).join('; ')+'</p>':'')+'<div class="overflow-x-auto"><table class="hr-feature-table"><thead><tr><th>Code</th><th>Timestamp</th><th>Source</th></tr></thead><tbody>'+parsed.result.slice(0,30).map(r=>'<tr><td>'+hrEscape(r.code)+'</td><td>'+hrEscape(r.timestamp)+'</td><td>'+hrEscape(r.source)+'</td></tr>').join('')+'</tbody></table></div>'+(!incomplete&&parsed.result.length&&!parsed.errors.length?'<button class="portal-action-btn px-4 py-2 mt-3 rounded-xl" onclick="hrCommitImport(\'attendance\')">'+hrText('مراجعة وحفظ الدفعة في Firebase','Review and save to Firebase')+'</button>':'');
   if(preview&&!incomplete&&lmClockPreviewRows.length){preview.insertAdjacentHTML('beforeend',lmClockPreviewPanel());for(const id of ['lm-clock-from-time','lm-clock-to-time'])lmPortalTimePicker(document.getElementById(id),{hour24:true,seconds:true});}
-  status.textContent=(incomplete?hrText('تحذير: سحب غير مكتمل، الحفظ معطل. ','Warning: incomplete pull; saving disabled. '):'')+(data.devices||[]).map(d=>'#'+d.id+': '+(d.ok?d.count+' OK':hrText('خطأ: ','Error: ')+d.error)).join(' | ');
+  status.textContent=(incomplete?hrText('تحذير: سحب غير مكتمل، الحفظ معطل. ','Warning: incomplete pull; saving disabled. '):'')+(clockWarning?hrText('تنبيه: راجع حالة ساعة الأجهزة أو مؤشر اكتمال Bridge. ','Warning: check device clocks or Bridge completion flag. '):'')+deviceResults.filter(Boolean).map(d=>'#'+d.id+': '+(d.ok?d.count+' OK':hrText('خطأ: ','Error: ')+d.error)+(d.clock?.status?' ['+d.clock.status+']':'')).join(' | ');
   document.getElementById('lm-zk-devices-status').textContent=status.textContent;
  }catch(e){hrImportState.attendance={records:[],errors:[String(e.message||e)],filename:''};status.textContent=hrText('تعذر السحب: ','Pull failed: ')+e.message;}
  finally{button.disabled=false;}
