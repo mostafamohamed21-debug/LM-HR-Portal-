@@ -91,7 +91,7 @@ async function lmPortalEnterOriginalWorkspace(code,user){
    portalInitialized=false;
    portalAuth.signOut().finally(()=>location.reload());return;
   }
-  document.querySelectorAll('.hr-nav').forEach(el=>{el.hidden=!lmPortalCanOpenPage(el.dataset.page,access);el.style.display=el.hidden?'none':'';});
+  document.querySelectorAll('.hr-nav').forEach(el=>{el.hidden=!lmPortalCanOpenPage(el.dataset.page,access);if(el.hidden)el.style.setProperty('display','none','important');else el.style.removeProperty('display');});
   if(!lmPortalCanOpenPage(hrActivePage,access))showHRPage(pages.find(p=>lmPortalCanOpenPage(p,access)));
  };
  apply(initial);
