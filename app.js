@@ -3251,18 +3251,27 @@ async function lmPortalIssueInvite(button){
 }
 // Scope configuration is staged separately until scoped database readers are deployed.
 function lmPortalScopePanel(){
- return '<details class="glass-card rounded-2xl p-5 mt-4"><summary class="cursor-pointer text-lg font-bold text-sky-200">'+hrText('نطاق الصلاحيات — إعداد مبدئي','Access scope — staging')+'</summary><p class="text-sm text-amber-300 mt-3">'+hrText('إعداد محفوظ فقط؛ لا يغير الصلاحيات الفعلية حتى تفعيل المحرك','Saved configuration only; enforcement is not active yet')+'</p><div class="flex flex-wrap gap-3 mt-3"><span class="text-sm text-slate-300">'+hrText('اختر الموظف من القائمة أعلى مصفوفة الصلاحيات','Select the employee above the permission matrix')+'</span><select id="lm-scope-mode" class="bg-slate-900 rounded-xl p-3" disabled><option value="own_department">'+hrText('إدارته الحالية','Own department')+'</option><option value="all">'+hrText('جميع الإدارات','All departments')+'</option></select><button id="lm-scope-save" class="portal-ghost-btn" disabled onclick="lmPortalScopeSave(this)">'+hrText('حفظ النطاق والإجراءات','Save scope and action draft')+'</button></div><p id="lm-scope-status" class="text-sm mt-3" aria-live="polite"></p></details>';
+ return '<details class="glass-card rounded-2xl p-5 mt-4"><summary class="cursor-pointer text-lg font-bold text-sky-200">'+hrText('نطاق الصلاحيات — إعداد مبدئي','Access scope — staging')+'</summary><p class="text-sm text-amber-300 mt-3">'+hrText('إعداد محفوظ فقط؛ لا يغير الصلاحيات الفعلية حتى تفعيل المحرك','Saved configuration only; enforcement is not active yet')+'</p><div class="flex flex-wrap gap-3 mt-3"><span class="text-sm text-slate-300">'+hrText('اختر الموظف من القائمة أعلى مصفوفة الصلاحيات','Select the employee above the permission matrix')+'</span><select id="lm-scope-mode" onchange="lmPortalScopeChoices()" class="bg-slate-900 rounded-xl p-3" disabled><option value="own_department">'+hrText('إدارته الحالية','Own department')+'</option><option value="all">'+hrText('جميع الإدارات','All departments')+'</option><option value="departments">'+hrText('إدارات محددة','Selected departments')+'</option><option value="employees">'+hrText('موظفون محددون','Selected employees')+'</option></select><button id="lm-scope-save" class="portal-ghost-btn" disabled onclick="lmPortalScopeSave(this)">'+hrText('حفظ النطاق والإجراءات','Save scope and action draft')+'</button></div><div id="lm-scope-choices" class="mt-3"></div><p id="lm-scope-status" class="text-sm mt-3" aria-live="polite"></p></details>';
+}
+function lmPortalScopeChoices(selected=[]){
+ const host=document.getElementById('lm-scope-choices'),mode=document.getElementById('lm-scope-mode')?.value;
+ if(!host)return;host.replaceChildren();
+ if(!['departments','employees'].includes(mode))return;
+ const items=mode==='departments'?[...new Set(allEmployees.map(e=>String(getField(e,'الإدارة ','الإدارة')||'').trim()).filter(Boolean))].sort().map(v=>[v,v]):allEmployees.map(e=>[String(getEmployeeCode(e)||''),String(getEmployeeName(e)||'')]).filter(e=>/^\d+$/.test(e[0])).sort((a,b)=>Number(a[0])-Number(b[0])).map(e=>[e[0],e[0]+' — '+e[1]]);
+ const select=document.createElement('select');select.id='lm-scope-targets';select.multiple=true;select.size=Math.min(8,Math.max(3,items.length));select.className='bg-slate-900 rounded-xl p-3 border border-slate-600 w-full';
+ for(const [value,label] of items){const opt=new Option(label,value);opt.selected=selected.includes(value);select.add(opt);}
+ const hint=document.createElement('p');hint.className='text-xs text-slate-400 mb-2';hint.textContent=hrText('استخدم Ctrl لاختيار أكثر من عنصر','Hold Ctrl to select multiple items');host.append(hint,select);
 }
 let lmScopeVersion=0;
 async function lmPortalScopeLoad(){
  const version=++lmScopeVersion,code=document.getElementById('lm-portal-invite-code')?.value,mode=document.getElementById('lm-scope-mode'),save=document.getElementById('lm-scope-save'),status=document.getElementById('lm-scope-status');
  if(!mode||!save||!status)return;
- mode.disabled=save.disabled=true;status.textContent='';mode.value='own_department';
+ mode.disabled=save.disabled=true;status.textContent='';mode.value='own_department';lmPortalScopeChoices();
  if(!portalIsAdmin()||!/^\d+$/.test(code||''))return;
  try{
  const snap=await db.ref('portal_scope_drafts/'+code).once('value');
  if(version!==lmScopeVersion||!mode.isConnected)return;
- const v=snap.val();if(v?.mode==='all')mode.value='all';
+ const v=snap.val();if(['all','own_department','departments','employees'].includes(v?.mode))mode.value=v.mode;lmPortalScopeChoices(Array.isArray(v?.targets)?v.targets:[]);
  mode.disabled=save.disabled=false;
  if(v?.permissions)status.dataset.savedActions=String(Object.values(v.permissions).reduce((n,p)=>n+Object.values(p).filter(x=>x===true).length,0));else delete status.dataset.savedActions;
  status.textContent=v?hrText('إعداد محفوظ — غير مفعل','Saved — not enforced')+(status.dataset.savedActions?' | '+hrText('الإجراءات المحفوظة: ','Saved actions: ')+status.dataset.savedActions:''):hrText('لم يتم حفظ نطاق بعد','No scope saved yet');
@@ -3271,10 +3280,12 @@ async function lmPortalScopeLoad(){
 async function lmPortalScopeSave(button){
  const code=document.getElementById('lm-portal-invite-code')?.value,mode=document.getElementById('lm-scope-mode')?.value;
  if(document.querySelector('#hr-accounts-view input[data-portal-module]:disabled'))return lmDialog(hrText('انتظر تحميل الصلاحيات','Wait for permissions to load'));
- if(!portalIsAdmin()||button.disabled||!/^\d+$/.test(code||'')||!['all','own_department'].includes(mode))return;
+ if(!portalIsAdmin()||button.disabled||!/^\d+$/.test(code||'')||!['all','own_department','departments','employees'].includes(mode))return;
  button.disabled=true;
  try{
- await db.ref('portal_scope_drafts/'+code).set({mode,permissions:lmPortalSelectedPermissions(),updatedBy:portalAuth.currentUser.uid,updatedAt:firebase.database.ServerValue.TIMESTAMP});
+ const targets=Array.from(document.getElementById('lm-scope-targets')?.selectedOptions||[],o=>o.value);
+ if(['departments','employees'].includes(mode)&&!targets.length){button.disabled=false;return lmDialog(hrText('حدد عنصرًا واحدًا على الأقل','Select at least one item'));}
+ await db.ref('portal_scope_drafts/'+code).set({mode,targets,permissions:lmPortalSelectedPermissions(),updatedBy:portalAuth.currentUser.uid,updatedAt:firebase.database.ServerValue.TIMESTAMP});
  await lmPortalScopeLoad();
  }catch(e){await lmDialog(hrText('تعذر حفظ النطاق: ','Scope save failed: ')+e.message);if(button.isConnected)button.disabled=false;}
 }
