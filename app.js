@@ -756,7 +756,7 @@ function uploadEmployeePhoto(event){const file=event.target.files?.[0];if(!file|
 
 function showToast(message=null,isError=false){const toast=document.getElementById('toast-notification');const msg=document.getElementById('toast-message');if(!toast||!msg)return;msg.innerText=message||tr('toast_success');msg.classList.toggle('text-red-300',isError);msg.classList.toggle('text-white',!isError);toast.classList.remove('translate-y-32','opacity-0');setTimeout(()=>toast.classList.add('translate-y-32','opacity-0'),3200);}
 function lm27ActiveEmployees(){return (allEmployees||[]).filter(e=>!lm23IsArchived(e));}
-function updateDashboardStats(){const el=document.getElementById('total-employees-count');if(el)el.innerText=lm27ActiveEmployees().length;}
+function updateDashboardStats(){const employees=lm27ActiveEmployees();const el=document.getElementById('total-employees-count');if(el)el.innerText=employees.length;const dept=document.querySelector('[data-translate="active_depts"]')?.nextElementSibling;if(dept)dept.textContent=new Set(employees.map(e=>String(getField(e,'الإدارة ','الإدارة','department ','department')||'').trim()).filter(Boolean)).size;}
 
 function getFirebaseSchema(){
     const keys=new Set();
@@ -1001,7 +1001,7 @@ function lmPortalPagePermission(page){
 }
 function lmPortalCanOpenPage(page,access){
  const key=lmPortalPagePermission(page);
- return !!key&&access?.role==='staff'&&access.status==='Active'&&access.permissions?.[key]?.view===true;
+ return !!key&&access?.role==='staff'&&access.status==='Active'&&(page==='dashboard'?Object.entries(access.permissions||{}).some(([k,p])=>!['security','visitors','security_reports'].includes(k)&&p?.view===true):access.permissions?.[key]?.view===true);
 }
 function showHRPage(page){
     if(!portalAuth.currentUser&&page!=='dashboard')return;
@@ -1023,7 +1023,7 @@ function showHRPage(page){
 }
 function hrCard(label,value,foot=''){return `<div class="hr-kpi"><p class="text-xs text-slate-400">${escapeHtml(label)}</p><div class="text-3xl text-sky-300 font-bold mt-2">${escapeHtml(value)}</div><p class="text-xs text-slate-500 mt-2">${escapeHtml(foot)}</p></div>`}
 function renderHRWorkspace(){
-    document.querySelectorAll('.hr-nav [data-ar]').forEach(el=>{el.textContent=el.dataset[currentLang]});
+    document.querySelectorAll('.hr-nav [data-ar]').forEach(el=>{el.textContent=el.closest('[data-page="dashboard"]')&&portalAuth.currentUser&&!portalIsAdmin()?hrText('الرئيسية','Home'):el.dataset[currentLang]});
     if(hrActivePage==='reports')lmReportsCenter();
     if(hrActivePage==='administrative-decisions')lmDecisionPage();
     if(hrActivePage==='disciplinary')lmDisciplinaryPage();
