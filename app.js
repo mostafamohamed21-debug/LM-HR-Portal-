@@ -371,11 +371,24 @@ function portalSafeRecord(data, code, path) {
 async function readEmployeeSources() {
     await lmPortalRequirePermission('employees','view');
     // Fail closed: a denied /employees_v2 read must not silently show stale records.
-    const v2Snap = await db.ref(PORTAL_EMPLOYEE_COLLECTION).once('value');
-    if (!v2Snap.exists()) throw new Error('EMPLOYEES_V2_MISSING');
+    const ref=db.ref(PORTAL_EMPLOYEE_COLLECTION);
+    let scopedRecords={};
+    if(portalIsAdmin()){
+      const snap=await ref.once('value');if(!snap.exists())throw Error('EMPLOYEES_V2_MISSING');scopedRecords=snap.val()||{};
+    }else{
+      const access=await lmPortalRequirePermission('employees','view');
+      const scope=(await db.ref('portal_scope_drafts/'+access.code).once('value')).val();
+      if(scope?.mode==='all')scopedRecords=(await ref.once('value')).val()||{};
+      else if(scope?.mode==='own_department'){
+        const own=(await ref.child(access.code).once('value')).val();
+        const key=['الإدارة ','الإدارة'].find(k=>typeof own?.[k]==='string'&&own[k].trim());
+        if(!key)throw Error('SCOPE_DEPARTMENT_MISSING');
+        scopedRecords=(await ref.orderByChild(key).equalTo(own[key]).once('value')).val()||{};
+      }else throw Error('SCOPE_NOT_ENABLED');
+    }
     const records = [];
     const byCode = new Set();
-    Object.entries(v2Snap.val() || {}).forEach(([key, data]) => {
+    Object.entries(scopedRecords).forEach(([key, data]) => {
         if (!data || typeof data !== 'object' || Array.isArray(data)) return;
         const embedded = String(getField(data,'code','الكود','employeeCode') || '').trim();
         if (!/^\d+$/.test(key) || embedded !== key) {
