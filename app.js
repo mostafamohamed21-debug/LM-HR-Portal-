@@ -1268,19 +1268,19 @@ function essDrawRequests(){
  const msg=errors?`<p class="text-amber-300 mb-3">${hrText('تعذر قراءة بعض المسارات','Some paths could not be read')}: ${errors}</p>`:'';
  if(!rows.length){area.innerHTML=msg+`<p>${hrText('لا توجد طلبات حاليًا، أو لم تصل بيانات بعد.','No requests yet, or still loading.')}</p>`;return;}
  area.innerHTML=msg+`<div class="ess-command-bar mb-4" role="toolbar" aria-label="${hrText('غرفة التحكم في الطلبات','Requests control room')}">
-<div class="ess-command-title"><span>◈ ${hrText('غرفة التحكم | بصمات الكود 2','Control room | Code 2 punches')}</span><span class="ess-command-count">${hrText('المحدد','Selected')}: <strong id="ess-selected-count">0</strong></span></div>
+<div class="ess-command-title"><span>◈ ${hrText('غرفة التحكم | بصمات الموظفين','Control room | Employee punches')}</span><span class="ess-command-count">${hrText('المحدد','Selected')}: <strong id="ess-selected-count">0</strong></span></div>
 <div class="ess-command-actions">
 <button type="button" class="ess-command-btn ess-command-approve" data-ess-selection-action="APPROVED" disabled>✓ ${hrText('اعتماد المحدد','Approve selected')}</button>
 <button type="button" class="ess-command-btn ess-command-hold" data-ess-selection-action="HELD" disabled>◷ ${hrText('تعليق المحدد','Hold selected')}</button>
 <button type="button" class="ess-command-btn ess-command-reject" data-ess-selection-action="REJECTED" disabled>✕ ${hrText('رفض المحدد','Reject selected')}</button>
-<button type="button" class="ess-command-btn ess-command-delete" id="ess-delete-selected" disabled>▤ ${hrText('حذف المحدد','Delete selected')}</button>
-</div><div class="ess-command-help">${hrText('حدد الطلبات من مربعات الاختيار في الطرف المقابل ثم اختر الإجراء.','Select requests using the checkboxes on the opposite side, then choose an action.')}</div></div><p class="mb-3">${rows.length} ${hrText('طلب','requests')}</p><div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr>${[hrText('النوع','Type'),hrText('الكود','Code'),hrText('الحالة','Status'),hrText('التاريخ','Date'),hrText('التفاصيل','Details'),hrText('إجراء','Action')].map(x=>`<th class="p-2 text-start border-b border-slate-700">${x}</th>`).join('')}<th class="ess-selection-col p-2 border-b border-slate-700"><input type="checkbox" id="ess-select-all" aria-label="${hrText('تحديد كل بصمات الاختبار الظاهرة','Select all visible test punches')}" class="ess-choice"></th></tr></thead><tbody>${rows.slice(0,300).map(r=>{
+<button type="button" class="ess-command-btn ess-command-delete" id="ess-delete-selected" disabled>▤ ${hrText('حذف اختبارات كود 2','Delete Code 2 tests')}</button>
+</div><div class="ess-command-help">${hrText('حدد الطلبات من مربعات الاختيار في الطرف المقابل ثم اختر الإجراء.','Select requests using the checkboxes on the opposite side, then choose an action.')}</div></div><p class="mb-3">${rows.length} ${hrText('طلب','requests')}</p><div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr>${[hrText('النوع','Type'),hrText('الكود','Code'),hrText('الحالة','Status'),hrText('التاريخ','Date'),hrText('التفاصيل','Details'),hrText('إجراء','Action')].map(x=>`<th class="p-2 text-start border-b border-slate-700">${x}</th>`).join('')}<th class="ess-selection-col p-2 border-b border-slate-700"><input type="checkbox" id="ess-select-all" aria-label="${hrText('تحديد كل البصمات الظاهرة','Select all visible punches')}" class="ess-choice"></th></tr></thead><tbody>${rows.slice(0,300).map(r=>{
  const date=r.time?new Date(r.time).toLocaleString(currentLang==='ar'?'ar-EG':'en-GB'):'—';
  const status=r.req.status||r.req.verificationStatus||'—';
  const detail=Object.entries(r.req).filter(([k])=>!['selfieData','code','timestamp','createdAt','status','verificationStatus'].includes(k)).slice(0,8).map(([k,v])=>`${k}: ${typeof v==='object'?'[object]':String(v).slice(0,90)}`).join(' | ');
  const selfie=r.path==='attendance_requests' && typeof r.req.selfieData==='string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(r.req.selfieData) ? `<button type="button" class="ess-selfie-open" aria-label="${hrText('تكبير صورة التحقق','Enlarge verification photo')}" data-selfie-id="${escapeHtml(r.id)}"><img src="${r.req.selfieData}" alt="${hrText('صورة التحقق','Verification selfie')}" class="ess-selfie-thumb"></button>` : '';
  const review=r.path==='attendance_requests'&&r.req.verificationStatus==='PENDING_REVIEW'&&String(r.code)==='2' ? ['APPROVED','REJECTED','HELD'].map((v,i)=>`<button class="px-2 py-1 rounded bg-slate-700 mr-1" onclick="essReviewAttendance('${r.code}','${r.id}','${v}')">${[hrText('موافقة','Approve'),hrText('رفض','Reject'),hrText('تعليق','Hold')][i]}</button>`).join(' ') : '';
- return `<tr class="border-b border-slate-700/40"><td class="p-2">${essEscape(r.type)}</td><td class="p-2">${essEscape(r.code)}</td><td class="p-2">${essEscape(status)}</td><td class="p-2">${essEscape(date)}</td><td class="p-2">${essEscape(detail)} ${selfie}</td><td class="p-2">${(r.path==='attendance_requests'&&String(r.code)==='2') ? '—' : ( (portalIsAdmin() && essAuth.currentUser?.uid===ESS_ADMIN_UID && r.req.status==='Pending' && r.path!=='attendance_requests' && r.path!=='suggestions_and_complaints' ? `<button class="px-2 py-1 bg-emerald-700 rounded" onclick="essDecide('${r.path}','${essEscape(r.code)}','${essEscape(r.id)}','Approved')">${hrText('موافقة','Approve')}</button> <button class="px-2 py-1 bg-red-800 rounded" onclick="essDecide('${r.path}','${essEscape(r.code)}','${essEscape(r.id)}','Rejected')">${hrText('رفض','Reject')}</button>` : '—'))}</td><td class="ess-selection-col p-2">${r.path==='attendance_requests'&&String(r.code)==='2'&&portalIsAdmin()?`<input type="checkbox" class="ess-pilot-check ess-choice" value="${escapeHtml(r.id)}" aria-label="${hrText('تحديد الطلب','Select request')} ${escapeHtml(r.id)}">`:''}</td></tr>`;
+ return `<tr class="border-b border-slate-700/40"><td class="p-2">${essEscape(r.type)}</td><td class="p-2">${essEscape(r.code)}</td><td class="p-2">${essEscape(status)}</td><td class="p-2">${essEscape(date)}</td><td class="p-2">${essEscape(detail)} ${selfie}</td><td class="p-2">${(r.path==='attendance_requests'&&String(r.code)==='2') ? '—' : ( (portalIsAdmin() && essAuth.currentUser?.uid===ESS_ADMIN_UID && r.req.status==='Pending' && r.path!=='attendance_requests' && r.path!=='suggestions_and_complaints' ? `<button class="px-2 py-1 bg-emerald-700 rounded" onclick="essDecide('${r.path}','${essEscape(r.code)}','${essEscape(r.id)}','Approved')">${hrText('موافقة','Approve')}</button> <button class="px-2 py-1 bg-red-800 rounded" onclick="essDecide('${r.path}','${essEscape(r.code)}','${essEscape(r.id)}','Rejected')">${hrText('رفض','Reject')}</button>` : '—'))}</td><td class="ess-selection-col p-2">${r.path==='attendance_requests'&&/^\d+$/.test(r.code)&&/^[-\w]+$/.test(r.id)&&portalIsAdmin()&&(r.code==='2'||['PENDING_REVIEW','HELD'].includes(r.req.verificationStatus))?`<input type="checkbox" class="ess-pilot-check ess-choice" value="${escapeHtml(r.code+':'+r.id)}" aria-label="${hrText('تحديد الطلب','Select request')} ${escapeHtml(r.id)}">`:''}</td></tr>`;
  }).join('')}</tbody></table></div>`;
  essUpdateSelectionUI();
 }
@@ -1295,7 +1295,7 @@ function essUpdateSelectionUI(){
  const counter=area.querySelector('#ess-selected-count');
  if(counter)counter.textContent=String(essSelectedPilotIds.size);
  const del=area.querySelector('#ess-delete-selected');
- if(del)del.disabled=essSelectedPilotIds.size===0;
+ if(del)del.disabled=essSelectedPilotIds.size===0||[...essSelectedPilotIds].some(key=>!key.startsWith('2:'));
  area.querySelectorAll('[data-ess-selection-action]').forEach(b=>b.disabled=essSelectedPilotIds.size===0);
  const all=area.querySelector('#ess-select-all');
  if(all){all.checked=checks.length>0&&checks.every(x=>x.checked);all.indeterminate=checks.some(x=>x.checked)&&!all.checked;}
@@ -1593,8 +1593,9 @@ function essConfirmDelete(ids){
 let essDeletingBatch=false;
 async function essDeleteSelectedPilot(){
  if(essDeletingBatch)return;
- const ids=[...essSelectedPilotIds];
- if(!ids.length)return;
+ const keys=[...essSelectedPilotIds];
+ if(!keys.length||keys.some(key=>!/^2:[-\w]+$/.test(key)))return;
+ const ids=keys.map(key=>key.slice(2));
  if(!essPilotReady()){await lmDialog(hrText('اتصل بحساب إدارة ESS أولًا.','Sign in with the ESS admin account first.'));return;}
  if(!await essConfirmDelete(ids))return;
  essDeletingBatch=true;
@@ -1603,7 +1604,7 @@ async function essDeleteSelectedPilot(){
   for(const id of ids){
    const outcome=await essDeletePilotRequest(id,true);
    results.push(outcome);
-   if(outcome.ok)essSelectedPilotIds.delete(id);
+   if(outcome.ok)essSelectedPilotIds.delete('2:'+id);
   }
   const ok=results.filter(x=>x.ok).length;
   const failed=results.filter(x=>!x.ok);
@@ -1646,7 +1647,7 @@ document.addEventListener('click',event=>{
  if(!btn)return;
  event.preventDefault();
  const id=btn.getAttribute('data-request-id');
- if(id)essDeletePilotRequest(id).then(outcome=>{if(outcome.ok){essSelectedPilotIds.delete(id);lmDialog(hrText('تم حذف بصمة الاختبار.','Test punch deleted.')).then(()=>essRenderRequestPanel());}else if(outcome.reason!=='CANCELLED')essShowDeletionReport(hrText('تعذر حذف الطلب','Request deletion failed'),[outcome]);});
+ if(id)essDeletePilotRequest(id).then(outcome=>{if(outcome.ok){essSelectedPilotIds.delete('2:'+id);lmDialog(hrText('تم حذف بصمة الاختبار.','Test punch deleted.')).then(()=>essRenderRequestPanel());}else if(outcome.reason!=='CANCELLED')essShowDeletionReport(hrText('تعذر حذف الطلب','Request deletion failed'),[outcome]);});
 });
 async function essReviewAttendance(code,id,decision){
  const reason=decision==='REJECTED'||decision==='HELD'?await essReasonDialog(decision,1):'';
@@ -1660,9 +1661,9 @@ async function essApplySelectedDecision(decision){
  if(essSelectionBusy||!['APPROVED','HELD','REJECTED'].includes(decision))return;
  if(!essPilotReady()){await lmDialog(hrText('يلزم اتصال إدارة ESS أولًا.','ESS admin login required.'));return;}
  const ids=[...essSelectedPilotIds];if(!ids.length)return;
- const snap=await essDb.ref('attendance_requests/2').once('value');
+ const snap=await essDb.ref('attendance_requests').once('value');
  const values=snap.val()||{};
- const pending=ids.filter(id=>values[id]?.verificationStatus==='PENDING_REVIEW'||(decision!=='HELD'&&values[id]?.verificationStatus==='HELD'));
+ const pending=ids.filter(key=>{if(!/^\d+:[-\w]+$/.test(key))return false;const [code,id]=key.split(':');const r=values[code]?.[id];return String(r?.code)===code&&(r.verificationStatus==='PENDING_REVIEW'||(decision!=='HELD'&&r.verificationStatus==='HELD'));});
  const skipped=ids.length-pending.length;
  if(!pending.length){await lmDialog(hrText('الطلبات المحددة ليست معلقة للمراجعة.','Selected requests are not pending review.'));return;}
  const names={APPROVED:hrText('اعتماد','Approve'),HELD:hrText('تعليق','Hold'),REJECTED:hrText('رفض','Reject')};
@@ -1671,9 +1672,10 @@ async function essApplySelectedDecision(decision){
  if(!await lmDialog(names[decision]+' '+pending.length+' '+hrText('طلب محدد؟','selected request(s)?'),true))return;
  essSelectionBusy=true;let ok=0,fail=0;
  try{
-  for(const id of pending){
-   try{if(await essAttendanceDecision('2',id,decision,false,reason)){ok++;essSelectedPilotIds.delete(id)}else fail++}
-   catch(e){fail++;console.error('[CODE2] SELECTED_DECISION_FAILED',id,e)}
+  for(const key of pending){
+   const [code,id]=key.split(':');
+   try{if(await essAttendanceDecision(code,id,decision,false,reason)){ok++;essSelectedPilotIds.delete(key)}else fail++}
+   catch(e){fail++;console.error('SELECTED_DECISION_FAILED',code,id,e)}
   }
   await lmDialog(hrText('نجح: ','Succeeded: ')+ok+hrText(' | فشل: ',' | Failed: ')+fail+hrText(' | غير معلق: ',' | Not pending: ')+skipped);
   essUpdateSelectionUI();
@@ -1683,17 +1685,6 @@ document.addEventListener('click',event=>{
  const button=event.target.closest?.('[data-ess-selection-action]');
  if(button){event.preventDefault();essApplySelectedDecision(button.dataset.essSelectionAction)}
 });
-async function essBulkCode2(decision){
- if(decision==='REJECTED'||decision==='HELD')return lmDialog(hrText('استخدم غرفة التحكم لتحديد الطلبات وسبب القرار.','Use the control room to select requests and provide a reason.'));
- if(!essPilotReady()||!['APPROVED','HELD','REJECTED'].includes(decision))return;
- const snap=await essDb.ref('attendance_requests/2').once('value');
- const ids=Object.entries(snap.val()||{}).filter(([,r])=>r?.verificationStatus==='PENDING_REVIEW').map(([id])=>id);
- if(!ids.length){await lmDialog(hrText('لا توجد طلبات معلقة','No pending requests'));return;}
- if(!await lmDialog(hrText('تطبيق '+decision+' على '+ids.length+' طلب؟','Apply '+decision+' to '+ids.length+' requests?'),true))return;
- let ok=0,failed=0;
- for(const id of ids){try{if(await essAttendanceDecision('2',id,decision))ok++;else failed++;}catch(e){failed++;console.error('Bulk failure',id,e);}}
- await lmDialog(hrText('نجح: ','Succeeded: ')+ok+hrText(' | فشل: ',' | Failed: ')+failed);
-}
 // Trigger sweep after admin authentication and while the notifications view remains open.
 let essPilotInterval=null;
 function essStartPilotTimer(){if(essPilotInterval)clearInterval(essPilotInterval);essPilotInterval=setInterval(()=>{if(essPilotReady())essPilotSweep().catch(e=>console.warn('Pilot sweep',e));},60000);}
