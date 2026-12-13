@@ -96,7 +96,9 @@ async function lmPortalEnterOriginalWorkspace(code,user){
  };
  apply(initial);
  if(lmPortalCanOpenPage('employees',initial))await loadEmployeesFromFirebase();
- const first=pages.find(p=>lmPortalCanOpenPage(p,initial));
+ const savedPage=sessionStorage.getItem('lacto_active_code')===code?sessionStorage.getItem('lm_active_page'):null;
+ const first=pages.includes(savedPage)&&lmPortalCanOpenPage(savedPage,initial)?savedPage:pages.find(p=>lmPortalCanOpenPage(p,initial));
+ sessionStorage.setItem('lacto_active_code',code);
  showHRPage(first);
  document.body.classList.add('portal-signed-in');
  hideLogin();
@@ -995,7 +997,7 @@ function showHRPage(page){
 
     if(!['dashboard','employees','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','accounts','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions','disciplinary'].includes(page))return;
     hrActivePage=page;
-    if(portalInitialized&&portalIsAdmin())sessionStorage.setItem('lm_active_page',page);
+    if(portalInitialized&&portalAuth.currentUser)sessionStorage.setItem('lm_active_page',page);
     ['dashboard','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','accounts','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions','disciplinary'].forEach(p=>document.getElementById('hr-'+p+'-view')?.classList.toggle('hidden',p!==page));
     const list=document.getElementById('employees-list-view'),profile=document.getElementById('employee-profile-view');
     if(page==='employees'){if(activeEmployeeCode!==null){if(profile){profile.classList.remove('hidden');profile.style.display='block';}if(list){list.classList.add('hidden');list.style.display='none';}}else{if(list){list.classList.remove('hidden');list.style.display='block';}if(profile){profile.classList.add('hidden');profile.style.display='none';}}}
@@ -1027,7 +1029,8 @@ function renderHRWorkspace(){
 }
 document.addEventListener('DOMContentLoaded',()=>{
  const nav=performance.getEntriesByType('navigation')[0];
- const restore=nav?.type==='reload'&&sessionStorage.getItem('lacto_active_code')===PORTAL_ADMIN_CODE;
+ const savedCode=sessionStorage.getItem('lacto_active_code');
+ const restore=nav?.type==='reload'&&savedCode===PORTAL_ADMIN_CODE;
  const page=restore?sessionStorage.getItem('lm_active_page'):null;
  let unsub=()=>{};
  unsub=portalAuth.onAuthStateChanged(async user=>{
@@ -1037,6 +1040,9 @@ document.addEventListener('DOMContentLoaded',()=>{
     document.getElementById('intro-screen')?.classList.add('fade-out');
     await completeLogin(PORTAL_ADMIN_CODE,null,localStorage.getItem('lacto_saved_code')===PORTAL_ADMIN_CODE,{code:PORTAL_ADMIN_CODE},page||'dashboard');
    }catch(e){console.warn('Session restore failed',e);portalInitialized=false;document.body.classList.remove('portal-signed-in','lm-page-restoring');sessionStorage.removeItem('lacto_active_code');sessionStorage.removeItem('lm_active_page');try{await portalAuth.signOut()}finally{document.documentElement.classList.remove('lm-auth-pending');revealLoginAfterIntro();}}
+  }else if(nav?.type==='reload'&&user&&user.uid!==PORTAL_ADMIN_UID&&/^\d+$/.test(savedCode||'')){
+   try{await lmPortalEnterOriginalWorkspace(savedCode,user);document.getElementById('intro-screen')?.classList.add('fade-out');}
+   catch(e){portalInitialized=false;sessionStorage.removeItem('lacto_active_code');sessionStorage.removeItem('lm_active_page');await portalAuth.signOut().catch(()=>{});document.body.classList.remove('portal-signed-in');document.documentElement.classList.remove('lm-auth-pending');revealLoginAfterIntro();}
   }else{
    sessionStorage.removeItem('lm_active_page');
    sessionStorage.removeItem('lacto_active_code');
