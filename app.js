@@ -1440,13 +1440,13 @@ function essPilotReady(){return portalIsAdmin() && essAuth.currentUser?.uid===ES
 function essCairoDay(ts){const parts=new Intl.DateTimeFormat('en-US',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(ts));const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return `${p.year}-${p.month}-${p.day}`;}
 // Idempotent repair: a previously approved request is still copied to the immutable ledger.
 async function essFinalizeApproved(code,id){
- if(!essPilotReady()||String(code)!=='2'||!/^[-\w]+$/.test(id))throw Error('UNAUTHORIZED');
+ if(!essPilotReady()||!/^\d+$/.test(String(code))||!/^[-\w]+$/.test(id))throw Error('UNAUTHORIZED');
  const r=(await essDb.ref('attendance_requests/'+code+'/'+id).once('value')).val();
  if(!r||r.verificationStatus!=='APPROVED')throw Error('NOT_APPROVED');
  const ts=Number(r.createdAt);
  if(!Number.isFinite(ts)||ts<=0||!['IN','OUT'].includes(r.punchType))throw Error('INVALID_REQUEST');
- const event={requestId:id,code:'2',punchType:r.punchType,punchTimestamp:ts,dayKey:essCairoDay(ts),decisionMethod:r.decisionMethod,reviewedBy:r.reviewedBy,reviewedAt:r.reviewedAt};
- let out;try{out=await essDb.ref('approved_attendance/2/'+id).transaction(old=>old===null?event:undefined,undefined,false);}catch(e){console.error('[CODE2] LEDGER_WRITE_DENIED',{path:'approved_attendance/2/'+id,requestId:id,uid:essAuth.currentUser?.uid,event},e);throw Error('LEDGER_WRITE: '+(e.code||e.message));}
+ const event={requestId:id,code:String(code),punchType:r.punchType,punchTimestamp:ts,dayKey:essCairoDay(ts),decisionMethod:r.decisionMethod,reviewedBy:r.reviewedBy,reviewedAt:r.reviewedAt};
+ let out;try{out=await essDb.ref('approved_attendance/'+code+'/'+id).transaction(old=>old===null?event:undefined,undefined,false);}catch(e){console.error('[ESS] LEDGER_WRITE_DENIED',{path:'approved_attendance/'+code+'/'+id,requestId:id,uid:essAuth.currentUser?.uid,event},e);throw Error('LEDGER_WRITE: '+(e.code||e.message));}
  return out.committed||out.snapshot.exists();
 }
 const essDecisionReasons={
@@ -1472,10 +1472,10 @@ function essReasonDialog(decision,count){
  });
 }
 async function essAttendanceDecision(code,id,decision,auto=false,reason=""){
- if(!essPilotReady()||String(code)!=='2'||!/^[-\w]+$/.test(id))throw Error('UNAUTHORIZED');
+ if(!essPilotReady()||!/^\d+$/.test(String(code))||!/^[-\w]+$/.test(id))throw Error('UNAUTHORIZED');
  if(!['APPROVED','REJECTED','HELD'].includes(decision))throw Error('INVALID_DECISION');
  if((decision==='REJECTED'||decision==='HELD')&&!reason.trim())throw Error('DECISION_REASON_REQUIRED');
- const ref=essDb.ref('attendance_requests/2/'+id);
+ const ref=essDb.ref('attendance_requests/'+code+'/'+id);
  // Use server time offset for UI expiry estimate; the DB rules also enforce auto timing.
  const offsetSnap=await essDb.ref('.info/serverTimeOffset').once('value');
  const serverNow=Date.now()+Number(offsetSnap.val()||0);
@@ -1483,7 +1483,7 @@ async function essAttendanceDecision(code,id,decision,auto=false,reason=""){
   if(!old||!(old.verificationStatus==='PENDING_REVIEW'||(!auto&&old.verificationStatus==='HELD'&&decision!=='HELD')))return;
   if(auto&&(decision!=='APPROVED'||serverNow-Number(old.createdAt||0)<ESS_PILOT_TTL))return;
   return {...old,verificationStatus:decision,decisionMethod:auto?'AUTO_24H':'MANUAL',reviewedBy:ESS_ADMIN_UID,reviewedAt:firebase.database.ServerValue.TIMESTAMP,...(decision==='REJECTED'||decision==='HELD'?{decisionReason:reason}:{})};
- },undefined,false);}catch(e){console.error('[CODE2] REQUEST_UPDATE_DENIED',{path:'attendance_requests/2/'+id,requestId:id,uid:essAuth.currentUser?.uid,decision},e);throw Error('REQUEST_UPDATE: '+(e.code||e.message));}
+ },undefined,false);}catch(e){console.error('[ESS] REQUEST_UPDATE_DENIED',{path:'attendance_requests/'+code+'/'+id,requestId:id,uid:essAuth.currentUser?.uid,decision},e);throw Error('REQUEST_UPDATE: '+(e.code||e.message));}
  if(!result.committed)return false;
  if(decision==='APPROVED')await essFinalizeApproved(code,id);
  return true;
@@ -3413,7 +3413,7 @@ function lmGpsRender(){
    const lat=Number(r.location?.lat), lng=Number(r.location?.lng);
    const validGps=r.location&&r.location.lat!==null&&r.location.lat!==undefined&&r.location.lng!==null&&r.location.lng!==undefined&&Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180;
    const gps=validGps?`<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(lat+','+lng)}" target="_blank" rel="noopener noreferrer" title="${hrText('عرض موقع البصمة على خرائط جوجل','Open punch location in Google Maps')}" aria-label="${hrText('عرض موقع البصمة على خرائط جوجل','Open punch location in Google Maps')}" class="inline-flex items-center justify-center rounded-lg border border-sky-600 px-2 py-1 text-sky-300">📍</a>`:'—';
-   const buttons=pending&&code==='2'?`<button class="portal-action-btn px-3 py-1 mr-1" onclick="essReviewAttendance('2','${escapeHtml(id)}','APPROVED')">${hrText('اعتماد','Approve')}</button><button class="portal-ghost-btn px-3 py-1 mr-1" onclick="essReviewAttendance('2','${escapeHtml(id)}','REJECTED')">${hrText('رفض','Reject')}</button><button class="portal-ghost-btn px-3 py-1" onclick="essReviewAttendance('2','${escapeHtml(id)}','HELD')">${hrText('تعليق','Hold')}</button>`:'—';
+   const buttons=pending&&/^\d+$/.test(code)&&/^[-\w]+$/.test(id)?`<button class="portal-action-btn px-3 py-1 mr-1" onclick="essReviewAttendance('${escapeHtml(code)}','${escapeHtml(id)}','APPROVED')">${hrText('اعتماد','Approve')}</button><button class="portal-ghost-btn px-3 py-1 mr-1" onclick="essReviewAttendance('${escapeHtml(code)}','${escapeHtml(id)}','REJECTED')">${hrText('رفض','Reject')}</button><button class="portal-ghost-btn px-3 py-1" onclick="essReviewAttendance('${escapeHtml(code)}','${escapeHtml(id)}','HELD')">${hrText('تعليق','Hold')}</button>`:'—';
    return `<tr class="border-t border-slate-700"><td class="p-2">${escapeHtml(code)}</td><td class="p-2">${escapeHtml(r.punchType||'—')}</td><td class="p-2">${escapeHtml(r.clientDate||'')} ${escapeHtml(r.clientTime||'')}</td><td class="p-2">${escapeHtml(status)}</td><td class="p-2">${selfie}</td><td class="p-2">${gps}</td><td class="p-2">${buttons}</td></tr>`;
   }).join('')}</tbody></table></div>`;
  };
