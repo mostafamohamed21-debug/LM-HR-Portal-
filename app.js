@@ -3400,21 +3400,21 @@ function lmGpsRender(){
  if(!panel){lmGpsDetach();return;}
  lmGpsDetach();
  if(!portalIsAdmin()){panel.textContent=hrText('مراجعة البصمات متاحة لمسؤول Portal فقط','Only Portal admins can review punches');return;}
- lmGpsRef=db.ref('attendance_requests/2');
+ lmGpsRef=db.ref('attendance_requests');
  lmGpsCallback=snap=>{
   const el=document.getElementById('lm-gps-review');if(!el)return;
-  lmGpsEvidence=snap.val()||{};
-  const rows=Object.entries(lmGpsEvidence).map(([id,r])=>({id,r:r||{}})).sort((a,b)=>Number(b.r.createdAt||0)-Number(a.r.createdAt||0));
+  const rows=Object.entries(snap.val()||{}).flatMap(([code,items])=>Object.entries(items||{}).filter(([id,r])=>r&&typeof r==='object').map(([id,r])=>({code,id,r}))).sort((a,b)=>Number(b.r.createdAt||0)-Number(a.r.createdAt||0));
+  lmGpsEvidence=Object.fromEntries(rows.map(({code,id,r})=>[code+':'+id,r]));
   if(!rows.length){el.textContent=hrText('لا توجد طلبات بصمة مسجلة','No punch requests recorded');return;}
-  el.innerHTML=`<div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr>${[hrText('الموظف','Employee'),hrText('الحركة','Punch'),hrText('التاريخ','Date'),hrText('الحالة','Status'),hrText('الدليل','Evidence'),hrText('الموقع','Location'),hrText('القرار','Decision')].map(t=>`<th class="p-2 text-start">${t}</th>`).join('')}</tr></thead><tbody>${rows.map(({id,r})=>{
+  el.innerHTML=`<div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr>${[hrText('الموظف','Employee'),hrText('الحركة','Punch'),hrText('التاريخ','Date'),hrText('الحالة','Status'),hrText('الدليل','Evidence'),hrText('الموقع','Location'),hrText('القرار','Decision')].map(t=>`<th class="p-2 text-start">${t}</th>`).join('')}</tr></thead><tbody>${rows.map(({code,id,r})=>{
    const status=String(r.verificationStatus||'PENDING_REVIEW');
    const pending=status==='PENDING_REVIEW'||status==='HELD';
-   const selfie=typeof r.selfieData==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(r.selfieData)?`<button class="ess-selfie-open" data-selfie-id="${escapeHtml(id)}"><img class="ess-selfie-thumb" src="${r.selfieData}" alt="Selfie"></button>`:'—';
+   const selfie=typeof r.selfieData==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(r.selfieData)?`<button class="ess-selfie-open" data-selfie-id="${escapeHtml(code+':'+id)}"><img class="ess-selfie-thumb" src="${r.selfieData}" alt="Selfie"></button>`:'—';
    const lat=Number(r.location?.lat), lng=Number(r.location?.lng);
    const validGps=r.location&&r.location.lat!==null&&r.location.lat!==undefined&&r.location.lng!==null&&r.location.lng!==undefined&&Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180;
    const gps=validGps?`<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(lat+','+lng)}" target="_blank" rel="noopener noreferrer" title="${hrText('عرض موقع البصمة على خرائط جوجل','Open punch location in Google Maps')}" aria-label="${hrText('عرض موقع البصمة على خرائط جوجل','Open punch location in Google Maps')}" class="inline-flex items-center justify-center rounded-lg border border-sky-600 px-2 py-1 text-sky-300">📍</a>`:'—';
-   const buttons=pending?`<button class="portal-action-btn px-3 py-1 mr-1" onclick="essReviewAttendance('2','${escapeHtml(id)}','APPROVED')">${hrText('اعتماد','Approve')}</button><button class="portal-ghost-btn px-3 py-1 mr-1" onclick="essReviewAttendance('2','${escapeHtml(id)}','REJECTED')">${hrText('رفض','Reject')}</button><button class="portal-ghost-btn px-3 py-1" onclick="essReviewAttendance('2','${escapeHtml(id)}','HELD')">${hrText('تعليق','Hold')}</button>`:'—';
-   return `<tr class="border-t border-slate-700"><td class="p-2">2</td><td class="p-2">${escapeHtml(r.punchType||'—')}</td><td class="p-2">${escapeHtml(r.clientDate||'')} ${escapeHtml(r.clientTime||'')}</td><td class="p-2">${escapeHtml(status)}</td><td class="p-2">${selfie}</td><td class="p-2">${gps}</td><td class="p-2">${buttons}</td></tr>`;
+   const buttons=pending&&code==='2'?`<button class="portal-action-btn px-3 py-1 mr-1" onclick="essReviewAttendance('2','${escapeHtml(id)}','APPROVED')">${hrText('اعتماد','Approve')}</button><button class="portal-ghost-btn px-3 py-1 mr-1" onclick="essReviewAttendance('2','${escapeHtml(id)}','REJECTED')">${hrText('رفض','Reject')}</button><button class="portal-ghost-btn px-3 py-1" onclick="essReviewAttendance('2','${escapeHtml(id)}','HELD')">${hrText('تعليق','Hold')}</button>`:'—';
+   return `<tr class="border-t border-slate-700"><td class="p-2">${escapeHtml(code)}</td><td class="p-2">${escapeHtml(r.punchType||'—')}</td><td class="p-2">${escapeHtml(r.clientDate||'')} ${escapeHtml(r.clientTime||'')}</td><td class="p-2">${escapeHtml(status)}</td><td class="p-2">${selfie}</td><td class="p-2">${gps}</td><td class="p-2">${buttons}</td></tr>`;
   }).join('')}</tbody></table></div>`;
  };
  lmGpsRef.on('value',lmGpsCallback,e=>{const el=document.getElementById('lm-gps-review');if(el)el.textContent='Firebase: '+(e.code||e.message)});
