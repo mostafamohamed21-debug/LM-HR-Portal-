@@ -4939,9 +4939,9 @@ async function lmPayLinkAttendance(){
   // Match the Unified Daily Attendance report: identical source paths,
   // import normalization, duplicate filtering, pairing, and work-hour engine.
   // Do NOT calculate a second payroll-only punch interpretation.
-  const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests','leave_requests','permission_requests','attendance_policies','mission_requests','disciplinary_incidents'];
+  const paths=['hr_imports/attendance','shift_plans','manual_attendance_punches','attendance_punch_exclusions','shift_exceptions','attendance_requests','leave_requests','permission_requests','attendance_policies','mission_requests','disciplinary_incidents','payroll_disciplinary_pilot'];
   const snaps=await Promise.all(paths.map(path=>db.ref(path).once('value')));
-  const [imports,rawPlans,manual,exclusions,rawExceptions,ess,leaves,permissions,policies,missions,disciplinary]=snaps.map(x=>x.val()||{}),rows=[],issues=[];const {plans,exceptions}=lmApprovedLeaveOverlay(rawPlans,rawExceptions,leaves);
+  const [imports,rawPlans,manual,exclusions,rawExceptions,ess,leaves,permissions,policies,missions,disciplinary,settlements]=snaps.map(x=>x.val()||{}),rows=[],issues=[];const {plans,exceptions}=lmApprovedLeaveOverlay(rawPlans,rawExceptions,leaves);
   rows.push(...lmUnifiedEssPunchRows(ess));
   Object.entries(lmClockEffectiveImports(imports)).forEach(([batchId,batch])=>Object.entries(batch?.records||{}).forEach(([i,r])=>{
    if(!r||typeof r!=='object')return;
@@ -5002,7 +5002,8 @@ async function lmPayLinkAttendance(){
   if(!verifiedTotal)issues.push('NO_VERIFIED_ATTENDANCE_DAYS');
   if(rows.some(r=>r.origin==='unknown'))issues.push('UNRECOGNIZED_IMPORT_SOURCE');
   // Missing days cannot be interpreted as absence or rest without validated schedules.
-  lmPayAttendanceLink.disciplinary=lmPayDisciplinaryInventory(disciplinary,period);
+  lmPayAttendanceLink.disciplinary=lmPayDisciplinaryInventory(disciplinary,period,settlements);
+  lmPayAttendanceLink.disciplinaryLocked=settlements[period.id]||null;
   lmPayAttendanceLink.month=lmPayrollState.month;
   lmPayAttendanceLink.byCode=byCode;
   lmPayAttendanceLink.issues=issues;
@@ -5251,7 +5252,7 @@ function lmPayLinkedInput(e,input){
  const day=linked&&linked.verifiedDays>0?Math.max(0,Number(linked.day)||0):0;
  const night=linked&&linked.verifiedDays>0?Math.max(0,Number(linked.night)||0):0;
  const rate=lmPayNum(input.gross)/30/8;
- const items=(lmPayAttendanceLink.disciplinary||[]).filter(x=>x.code===code&&x.days!==null);const disciplinaryPenalty=lmPayRound(items.reduce((n,x)=>n+x.days,0)*lmPayNum(input.gross)/30);return {...input,penalty:items.length?disciplinaryPenalty:input.penalty,disciplinaryPenalty,disciplinaryItems:items,overtime:lmPayRound(day*rate*1.35+night*rate*1.70+(linked?.rest||0)*rate*2)};
+ const items=(lmPayAttendanceLink.disciplinary||[]).filter(x=>x.code===code&&x.days!==null);const lockedRow=lmPayAttendanceLink.disciplinaryLocked?.rows?.[code];const disciplinaryPenalty=lockedRow?lockedRow.amount:lmPayRound(items.reduce((n,x)=>n+x.days,0)*lmPayNum(input.gross)/30);return {...input,penalty:lockedRow||items.length?disciplinaryPenalty:input.penalty,disciplinaryPenalty,disciplinaryItems:items,overtime:lmPayRound(day*rate*1.35+night*rate*1.70+(linked?.rest||0)*rate*2)};
 }
 function lmPayMonthPickerMarkup(){
  const months=currentLang==='ar'?['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر']:['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -5430,6 +5431,8 @@ async function lmPayApproveDisciplinaryPilot(){
  if(!Object.keys(rows).length)throw Error(t('لا توجد تسويات للاعتماد','No settlements to approve'));
  if(!await lmDialog(t('اعتماد تسوية تجريبية فقط للدورة ','Approve pilot settlement only for ')+month,true))return;
  if(lmPayrollState.month!==month||lmPayAttendanceLink.period!==period)throw Error(t('تغيرت الدورة؛ أعد المراجعة','Cycle changed; review again'));
+ const ledger=(await db.ref('payroll_disciplinary_pilot').once('value')).val()||{};
+ if(Object.values(ledger).some(x=>x?.status==='PILOT_APPROVED'&&x.start>period.start))throw Error(t('توجد دورة لاحقة معتمدة','A later cycle is already approved'));
  const ref=db.ref('payroll_disciplinary_pilot/'+month);
  const result=await ref.transaction(current=>current===null?{status:'PILOT_APPROVED',month,start:period.start,endExclusive:period.endExclusive,approvedBy:access.uid,approvedAt:firebase.database.ServerValue.TIMESTAMP,rows}:undefined);
  if(!result.committed)throw Error(t('سبق اعتماد تسوية هذه الدورة','Cycle settlement already approved'));
@@ -6760,7 +6763,30 @@ async function lmOpenDisciplinaryReview(v,name,refresh){
  try{const rows=lmDisciplinaryCycleHistory((await db.ref('disciplinary_incidents/'+v.code).once('value')).val(),v,period);history.textContent=t('السوابق المعتمدة لنفس البند داخل دورة المرتبات: ','Approved prior incidents in payroll cycle: ')+rows.length+' ('+period.start+' — '+period.lastAttendanceDate+')';for(const x of rows){const p=document.createElement('p');p.textContent=x.date+' — '+(x.sanction||'—');history.append(p);}rep.value=String(Math.min(4,rows.length+1));update();ready=true;approve.disabled=reject.disabled=false;}catch(e){history.textContent=t('تعذر قراءة السوابق؛ الاعتماد متوقف','History unavailable; review blocked');}
 }
 
-function lmPayDisciplinaryInventory(source,period){
+function lmPayDisciplinaryInventory(source,period,settlements={}){
+ const locked=settlements[period.id];
+ if(locked?.status==='PILOT_APPROVED')return Object.entries(locked.rows||{}).flatMap(([code,row])=>Object.values(row.items||{}).map(x=>({...x,code,cycle:period.id,originalDays:x.days+x.carriedOut})));
+ const prior=Object.values(settlements).filter(x=>x?.status==='PILOT_APPROVED'&&x.endExclusive<=period.start).sort((a,b)=>b.endExclusive.localeCompare(a.endExclusive))[0];
+ if(prior){
+ const map={'ربع يوم':0.25,'نصف يوم':0.5,'يوم':1,'يوم واحد':1,'يومان':2,'يومين':2,'ثلاثة أيام':3,'أربعة أيام':4,'خمسة أيام':5,'إنذار':0,'انذار':0};
+ const result=[],codes=new Set([...Object.keys(source||{}),...Object.keys(prior.rows||{})]);
+ for(const code of codes){
+ const current=source[code]||{},queue=[];
+ for(const x of Object.values(prior.rows?.[code]?.items||{})){
+ if(x.carriedOut>0&&current[x.id]?.status!=='Cancelled')queue.push({...x,remaining:x.carriedOut,originalDays:x.days+x.carriedOut});
+ }
+ for(const [id,v] of Object.entries(current)){
+ if(!['Approved','Executed'].includes(v?.status)||!/^\d{4}-\d{2}-\d{2}$/.test(v.date)||v.date<prior.endExclusive||v.date>=period.endExclusive)continue;
+ const sanction=String(v.sanction||'').trim(),days=Object.prototype.hasOwnProperty.call(map,sanction)?map[sanction]:null;
+ if(days===null||days===0){result.push({code,id,date:v.date,sanction,days,originalDays:days,carriedIn:0,carriedOut:0,cycle:period.id});continue;}
+ queue.push({id,date:v.date,sanction,remaining:days,originalDays:days});
+ }
+ queue.sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+ let capacity=5;
+ for(const x of queue){const days=Math.min(capacity,x.remaining);capacity-=days;result.push({...x,code,days,carriedIn:x.date<period.start?x.remaining:0,carriedOut:x.remaining-days,cycle:period.id});}
+ }
+ return result;
+ }
  const daysMap={'ربع يوم':0.25,'نصف يوم':0.5,'يوم':1,'يوم واحد':1,'يومان':2,'يومين':2,'ثلاثة أيام':3,'أربعة أيام':4,'خمسة أيام':5,'إنذار':0,'انذار':0};
  const out=[],startDay=lmSafeCycleSettings().startDay;
  for(const [code,items] of Object.entries(source||{})){
