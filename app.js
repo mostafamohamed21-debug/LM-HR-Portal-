@@ -2765,7 +2765,7 @@ function lm8Appraisal(){
  const t=hrText;
  target.innerHTML=`<section class="hr-panel"><h1 class="text-2xl font-bold text-sky-300 mb-4">${t('إدارة تقييم الأداء','Appraisal Management')}</h1>
  <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
- ${hrCard(t('الموظفون المسجلون','Employees'),String((allEmployees||[]).length),t('من بيانات الموظفين الفعلية','Actual employee records'))}
+ ${hrCard(t('الموظفون المستمرون','Active employees'),String((allEmployees||[]).filter(e=>!lm23IsArchived(e)).length),t('على رأس العمل','Currently employed'))}
  ${hrCard(t('دورات التقييم المعتمدة','Approved cycles'),'—',t('لم يتم الربط بعد','Not connected yet'))}
  ${hrCard(t('التقييمات المكتملة','Completed reviews'),'—',t('لم يتم الربط بعد','Not connected yet'))}</div>
  <div class="flex flex-wrap items-center gap-3 mb-4">
@@ -2774,7 +2774,7 @@ function lm8Appraisal(){
  <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
  <label class="text-sm">${t('بحث بالكود أو الاسم','Search code or name')}<input id="lm8-appraisal-search" class="hr-feature-input mt-2 w-full" type="search" oninput="lm8AppraisalFilter()" placeholder="${t('بحث...','Search...')}"></label>
  <label class="text-sm">${t('الإدارة','Department')}<select id="lm8-appraisal-dept" class="hr-feature-input mt-2 w-full" onchange="lm8AppraisalFilter()"><option value="">${t('كل الإدارات','All departments')}</option>${[...new Set((allEmployees||[]).map(e=>String(lmBilingualDepartment(e)).trim()).filter(Boolean))].sort().map(d=>`<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('')}</select></label></div>
- <p id="lm-appraisal-evidence-status" class="text-sm mb-3">${t('حمّل المؤشرات ثم اختر الإدارة أو ابحث عن موظف.','Load evidence, then select a department or search for an employee.')}</p>
+ <p id="lm-appraisal-evidence-status" class="text-sm mb-3">${t('حمّل المؤشرات لعرض الموظفين المستمرين، ويمكنك تصفية النتائج.','Load active employee evidence, then optionally filter results.')}</p>
  <div id="lm-appraisal-evidence" style="overflow:auto;max-height:55vh"></div><p id="lm8-appraisal-count" class="text-sm mt-2"></p></section>`;
 }
 async function lmAppraisalLoadEvidence(){
@@ -2789,23 +2789,26 @@ async function lmAppraisalLoadEvidence(){
  const evidence=link.appraisalEvidence;if(!evidence||evidence.month!==link.month)throw Error(t('المؤشرات غير متاحة','Evidence unavailable'));
  const esc=x=>escapeHtml(String(x??'—'));
  const headers=[t('الكود','Code'),t('الموظف','Employee'),t('حضور مكتمل','Verified attendance'),t('أيام عمل بلا بصمة للمراجعة','Unpunched workdays for review'),t('تأخير / انصراف مبكر (دقيقة)','Late / early (minutes)'),t('جزاءات معتمدة','Approved sanctions'),t('طلبات مرضي معتمدة','Approved sick requests'),t('طلبات إجازة معتمدة','Approved leave requests')];
- out.innerHTML='<table class="hr-feature-table w-full"><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+lmPayCycleEmployees(p).map(e=>{const c=String(getEmployeeCode(e)),v=evidence.rows[c]||{};return '<tr data-code="'+esc(c)+'" data-name="'+esc(lmBilingualSearch(c,e))+'" data-dept="'+esc(String(lmBilingualDepartment(e)))+'">'+[c,getEmployeeName(e),v.attended||0,v.unpunched||0,v.minutes??'—',v.sanctions||0,v.sick||0,v.leave||0].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>';}).join('')+'</tbody></table>';
+ out.innerHTML='<table class="hr-feature-table w-full"><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+lmPayCycleEmployees(p).filter(e=>!lm23IsArchived(e)).map(e=>{const c=String(getEmployeeCode(e)),v=evidence.rows[c]||{};return '<tr data-code="'+esc(c)+'" data-name="'+esc(lmBilingualSearch(c,e))+'" data-dept="'+esc(String(lmBilingualDepartment(e)))+'">'+[c,getEmployeeName(e),v.attended||0,v.unpunched||0,v.minutes??'—',v.sanctions||0,v.sick||0,v.leave||0].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>';}).join('')+'</tbody></table>';
  lm8AppraisalFilter();
  status.textContent=p.start+' → '+p.lastAttendanceDate+' — '+t('معاينة فقط؛ عدم وجود بصمة لا يثبت الغياب، والمرضي لا يخصم درجات.','Preview only; missing punches do not establish absence; sick leave does not deduct points.');
  }catch(e){status.textContent=e.message;}
 }
-function lm8AppraisalFilter(){
+let lmAppraisalPage=1;
+function lm8AppraisalFilter(page=1){
  const q=String(document.getElementById('lm8-appraisal-search')?.value||'').trim().toLowerCase();
  const d=document.getElementById('lm8-appraisal-dept')?.value||'';
- let shown=0;
- document.querySelectorAll('#lm-appraisal-evidence tbody tr').forEach(r=>{
-  const ok=!!(q||d)&&(!q||( /^\d+$/.test(q)?r.dataset.code===q:r.dataset.name.toLowerCase().includes(q)))&&(!d||r.dataset.dept===d);
-  r.hidden=!ok;if(ok)shown++;
- });
- const count=document.getElementById('lm8-appraisal-count');if(count)count.textContent=hrText('عدد النتائج: ','Results: ')+shown;
+ const rows=[...document.querySelectorAll('#lm-appraisal-evidence tbody tr')];
+ const matches=rows.filter(r=>(!q||(/^\d+$/.test(q)?r.dataset.code===q:r.dataset.name.toLowerCase().includes(q)))&&(!d||r.dataset.dept===d));
+ const pages=Math.max(1,Math.ceil(matches.length/25));lmAppraisalPage=Math.max(1,Math.min(pages,page));
+ const visible=new Set(matches.slice((lmAppraisalPage-1)*25,lmAppraisalPage*25));
+ rows.forEach(r=>r.hidden=!visible.has(r));
+ const count=document.getElementById('lm8-appraisal-count');if(!count)return;
+ count.replaceChildren(document.createTextNode(hrText('عدد النتائج: ','Results: ')+matches.length+' — '+lmAppraisalPage+'/'+pages+' '));
+ if(pages>1)for(const [label,delta] of [[hrText('السابق','Previous'),-1],[hrText('التالي','Next'),1]]){
+ const btn=document.createElement('button');btn.type='button';btn.className='portal-ghost-btn';btn.textContent=label;btn.disabled=lmAppraisalPage+delta<1||lmAppraisalPage+delta>pages;btn.onclick=()=>lm8AppraisalFilter(lmAppraisalPage+delta);count.append(btn);
+ }
 }
-
-
 
 /* Phase 11: render the hover help as a body-level overlay, outside the clipped table. */
 (function(){
