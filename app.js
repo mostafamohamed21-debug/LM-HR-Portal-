@@ -6513,3 +6513,58 @@ function lmDisciplinaryPage(){
 }
 
 // Deployment retry: preserve existing application behavior.
+
+
+/* Manager operational workspace: scoped, read-only until server approval rules are verified. */
+async function lmManagerOperationalPage(page){
+ const root=document.getElementById('hr-'+page+'-view');if(!root)return;
+ const config={'leave-balances':['leave','leave_requests','أرصدة الإجازات','Leave balances'],permissions:['permissions','permission_requests','أرصدة الأذون','Permission balances'],missions:['missions','mission_requests','المأموريات المعتمدة','Approved missions']}[page];
+ if(!config)return;
+ const [module,path,ar,en]=config,uid=portalAuth.currentUser?.uid;
+ root.innerHTML=hrFeatureShell(hrText(ar,en),'', '<div class="hr-panel" data-lm-manager-load>'+hrText('جاري التحميل...','Loading...')+'</div>');
+ const host=root.querySelector('[data-lm-manager-load]');
+ try{
+ const access=await lmPortalRequirePermission(module,'view');
+ const scope=(await db.ref('portal_scope_drafts/'+access.code).once('value')).val();
+ let employees;
+ if(scope?.mode==='all')employees=(await db.ref(PORTAL_EMPLOYEE_COLLECTION).once('value')).val()||{};
+ else if(scope?.mode==='own_department'){
+ const own=(await db.ref(PORTAL_EMPLOYEE_COLLECTION+'/'+access.code).once('value')).val();
+ const field=['الإدارة ','الإدارة'].find(k=>typeof own?.[k]==='string'&&own[k].trim());
+ if(!field)throw Error('SCOPE_DEPARTMENT_MISSING');
+ employees=(await db.ref(PORTAL_EMPLOYEE_COLLECTION).orderByChild(field).equalTo(own[field]).once('value')).val()||{};
+ }else throw Error('SCOPE_NOT_ENABLED');
+ const records=(await lmScopedRequestSnapshot(path,module)).val()||{};
+ await lmPortalRequirePermission(module,'view');
+ if(!host.isConnected||portalAuth.currentUser?.uid!==uid)return;
+ const staff=Object.entries(employees).filter(([code,e])=>/^\d+$/.test(code)&&e&&typeof e==='object');
+ const name=(code,e)=>getEmployeeName(e)||code;
+ const requests=staff.flatMap(([code,e])=>Object.entries(records[code]||{}).filter(([,v])=>v&&typeof v==='object').map(([id,v])=>({code,e,id,v})));
+ const pending=requests.filter(x=>['Pending','ManagerApproved'].includes(x.v.status||'Pending'));
+ const t=hrText,esc=hrEscape;
+ const table=(cols,rows)=>'<div class="overflow-x-auto"><table class="hr-feature-table w-full"><thead><tr>'+cols.map(v=>'<th>'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+ host.innerHTML='<div class="flex flex-wrap gap-2 mb-4"><button class="portal-action-btn" data-main>'+esc(t(ar,en))+'</button><button class="portal-ghost-btn" data-pending>'+esc(t('الطلبات المعلقة','Pending requests'))+' ('+pending.length+')</button></div><div class="flex gap-3 mb-4"><input class="hr-feature-input" data-search placeholder="'+esc(t('بحث بالاسم أو الكود','Search name or code'))+'"><input class="hr-feature-input" type="month" data-month></div><div data-table></div>';
+ const search=host.querySelector('[data-search]'),month=host.querySelector('[data-month]'),out=host.querySelector('[data-table]');
+ month.value=essCairoDay(Date.now()).slice(0,7);month.hidden=page!=='permissions';
+ let showPending=false;
+ const match=(code,e)=>!search.value.trim()||(code+' '+name(code,e)).toLowerCase().includes(search.value.trim().toLowerCase());
+ const fmt=n=>Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+ const draw=()=>{
+ if(showPending||page==='missions'){
+ const rows=(showPending?pending:requests.filter(x=>x.v.status==='Approved')).filter(x=>match(x.code,x.e));
+ out.innerHTML=table([t('الكود','Code'),t('الموظف','Employee'),t('التاريخ','Date'),t('التفاصيل','Details'),t('الحالة','Status')],rows.map(({code,e,v})=>[code,name(code,e),v.date||[v.startDate,v.endDate].filter(Boolean).join(' — '),v.destination||v.notes||v.type||'—',lmBilingualStatus(v.status||'Pending')]));
+ }else if(page==='leave-balances'){
+ out.innerHTML=table([t('الكود','Code'),t('الموظف','Employee'),t('الرصيد','Balance'),t('المستهلك','Used'),t('المتبقي','Remaining')],staff.filter(([c,e])=>match(c,e)).map(([c,e])=>{const opening=lm3Num(lmBField(e,['رصيد الاجازات','رصيد الإجازات','annual leave balance']));const used=Object.values(records[c]||{}).reduce((n,v)=>n+(v?.status==='Approved'?lmLeaveDays(v):0),0);const outside=e.hr_five_percent?.enabled&&e.hr_five_percent?.workStatus==='outside';return [c,name(c,e),outside?0:opening??'—',used,outside?0:opening===null?'—':Math.round((opening-used)*100)/100];}));
+ }else{
+ out.innerHTML='<p class="text-xs mb-3">'+esc(t('الاستهلاك الفعلي يحتاج مطابقة الحضور؛ المعروض حاليًا مدة الأذون المعتمدة فقط.','Actual usage requires attendance reconciliation; approved duration only is shown.'))+'</p>'+table([t('الكود','Code'),t('الموظف','Employee'),t('الرصيد','Allowance'),t('المدة المعتمدة','Approved duration'),t('المتبقي الفعلي','Actual remaining')],staff.filter(([c,e])=>match(c,e)).map(([c,e])=>{const n=Object.values(records[c]||{}).filter(v=>v?.status==='Approved'&&String(v.date||'').startsWith(month.value)).reduce((n,v)=>n+Math.max(0,Math.floor(Number(v.durationMins)||0)),0);return [c,name(c,e),'4:00',month.value?fmt(n):'—','—'];}));
+ }
+ };
+ host.querySelector('[data-main]').onclick=()=>{showPending=false;draw();};host.querySelector('[data-pending]').onclick=()=>{showPending=true;draw();};search.oninput=draw;month.onchange=draw;draw();
+ }catch(e){if(host.isConnected&&portalAuth.currentUser?.uid===uid)host.textContent=hrText('تعذر تحميل البيانات: ','Unable to load data: ')+(e.code||e.message);}
+}
+(function(){
+ const previous=renderHRFeature;
+ renderHRFeature=function(page){if(!portalIsAdmin()&&['leave-balances','permissions'].includes(page))return lmManagerOperationalPage(page);return previous(page);};
+ const previousMission=lmMissionPage;
+ lmMissionPage=function(){if(!portalIsAdmin())return lmManagerOperationalPage('missions');return previousMission();};
+})();
