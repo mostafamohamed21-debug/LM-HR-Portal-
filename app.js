@@ -2763,26 +2763,19 @@ function lm8Format(n){return n==null?'—':String(n);}
 function lm8Appraisal(){
  const target=document.getElementById('hr-appraisal-view');if(!target)return;
  const t=hrText;
- target.innerHTML=`<section class="hr-panel"><h1 class="text-2xl font-bold text-sky-300 mb-2">${t('إدارة تقييم الأداء','Appraisal Management')}</h1><p class="text-sm text-amber-200 mb-5">${t('تصور تشغيلي للمراجعة — لا توجد درجات أو تقييمات افتراضية، ولا يتم الحفظ في البورتال قبل اعتماد نموذج التقييم والصلاحيات.','Design preview only — no invented scores and no database writes before criteria and permissions are approved.')}</p>
- <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-5">
- ${hrCard(t('الموظفون المسجلون','Employees'),String((allEmployees||[]).length),t('من بيانات الموظفين الفعلية','From actual employee records'))}
- ${hrCard(t('دورات التقييم المعتمدة','Approved cycles'),'—',t('لم يتم ربط سجلات التقييم','No appraisal records connected'))}
- ${hrCard(t('التقييمات المكتملة','Completed reviews'),'—',t('لم يتم ربط سجلات التقييم','No appraisal records connected'))}</div>
- <h2 class="font-bold text-sky-300 mb-3">${t('التصور المقترح لدورة التقييم','Proposed appraisal workflow')}</h2>
- <div class="grid grid-cols-1 md:grid-cols-4 gap-3 mb-5">${[
- [t('1. إعداد الدورة','1. Cycle setup'),t('المدة، الإدارة، معايير القياس والأوزان','Period, department, criteria and weights')],
- [t('2. تقييم المدير','2. Manager review'),t('أهداف قابلة للقياس مع أدلة الأداء','Measurable goals and supporting evidence')],
- [t('3. مراجعة الموارد البشرية','3. HR calibration'),t('مراجعة الاتساق والملاحظات والتظلمات','Consistency, notes and appeals')],
- [t('4. الاعتماد والخطة','4. Approval & plan'),t('اعتماد النتيجة وخطة التطوير','Final approval and development plan')]
- ].map(x=>`<div class="rounded-xl border border-slate-600/50 p-4"><strong class="text-sky-200">${x[0]}</strong><p class="text-sm text-slate-300 mt-2">${x[1]}</p></div>`).join('')}</div>
- <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
- <label class="text-sm">${t('بحث بكود الموظف أو اسمه','Search employee code or name')}<input id="lm8-appraisal-search" class="hr-feature-input mt-2 w-full" type="search" oninput="lm8AppraisalFilter()" placeholder="${t('بحث...','Search...')}"></label>
- <label class="text-sm">${t('فلتر الإدارة','Department filter')}<select id="lm8-appraisal-dept" class="hr-feature-input mt-2 w-full" onchange="lm8AppraisalFilter()"><option value="">${t('كل الإدارات','All departments')}</option>${[...new Set((allEmployees||[]).map(e=>String(lmBilingualDepartment(e)).trim()).filter(Boolean))].sort().map(d=>`<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('')}</select></label></div>
- <div style="overflow:auto;max-height:460px"><table class="hr-feature-table w-full"><thead><tr>${[t('الكود','Code'),t('الموظف','Employee'),t('الإدارة','Department'),t('حالة التقييم','Appraisal status')].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody id="lm8-appraisal-rows">${(allEmployees||[]).map(e=>{const c=String(getEmployeeCode(e)),n=String(getEmployeeName(e)),d=String(lmBilingualDepartment(e));return `<tr data-code="${escapeHtml(c)}" data-name="${escapeHtml(lmBilingualSearch(c,e))}" data-dept="${escapeHtml(d)}"><td>${escapeHtml(c)}</td><td>${escapeHtml(n)}</td><td>${escapeHtml(d)}</td><td class="text-slate-400">${t('لم تبدأ دورة تقييم','No appraisal cycle started')}</td></tr>`;}).join('')}</tbody></table></div>
- <p id="lm8-appraisal-count" class="mt-3 text-sm text-slate-300"></p>
- <div class="mt-5 rounded-xl border border-slate-600/50 p-4"><strong>${t('معايير مقترحة للنقاش','Suggested criteria for discussion')}</strong><p class="mt-2 text-sm text-slate-300">${t('تحقيق الأهداف، جودة العمل، الالتزام، العمل الجماعي، المبادرة، والتطوير. الأوزان والتقييم النهائي لم تُعتمد بعد، ولا تُربط الرواتب أو الجزاءات آليًا بنتيجة التقييم.','Goals, quality, reliability, teamwork, initiative, and development. Weights are not approved; no automatic salary or disciplinary decisions.')}</p></div></section>`;
- const panel=document.createElement('div');panel.className='mt-5 rounded-xl border border-slate-600/50 p-4';panel.innerHTML=`<h2 class="font-bold text-sky-300">${t('مؤشرات الأداء الفعلية — المرحلة الأولى','Live performance indicators — phase one')}</h2><p class="text-sm mt-2">${t('جودة 30%، إنتاجية 25%، انضباط 20%، تعاون وسلوك 15%، مبادرة 10%. لا درجات تلقائية قبل اعتماد قواعد القياس.','Quality 30%, productivity 25%, reliability 20%, teamwork and conduct 15%, initiative 10%. No automatic scores before scoring policy approval.')}</p><button class="portal-action-btn mt-3" onclick="lmAppraisalLoadEvidence()">${t('تحميل مؤشرات الدورة الحالية','Load current cycle evidence')}</button><p id="lm-appraisal-evidence-status" class="mt-2"></p><div id="lm-appraisal-evidence" style="overflow:auto;max-height:460px"></div>`;target.querySelector('section').append(panel);
- lm8AppraisalFilter();
+ target.innerHTML=`<section class="hr-panel"><h1 class="text-2xl font-bold text-sky-300 mb-4">${t('إدارة تقييم الأداء','Appraisal Management')}</h1>
+ <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4">
+ ${hrCard(t('الموظفون المسجلون','Employees'),String((allEmployees||[]).length),t('من بيانات الموظفين الفعلية','Actual employee records'))}
+ ${hrCard(t('دورات التقييم المعتمدة','Approved cycles'),'—',t('لم يتم الربط بعد','Not connected yet'))}
+ ${hrCard(t('التقييمات المكتملة','Completed reviews'),'—',t('لم يتم الربط بعد','Not connected yet'))}</div>
+ <div class="flex flex-wrap items-center gap-3 mb-4">
+ <button class="portal-action-btn" onclick="lmAppraisalLoadEvidence()">${t('تحميل مؤشرات الدورة الحالية','Load current cycle evidence')}</button>
+ <details class="text-sm"><summary class="cursor-pointer">${t('معايير وأوزان التقييم','Criteria and weights')}</summary><p class="mt-2">${t('جودة 30%، إنتاجية 25%، انضباط 20%، تعاون وسلوك 15%، مبادرة 10%.','Quality 30%, productivity 25%, reliability 20%, teamwork and conduct 15%, initiative 10%.')}</p></details></div>
+ <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+ <label class="text-sm">${t('بحث بالكود أو الاسم','Search code or name')}<input id="lm8-appraisal-search" class="hr-feature-input mt-2 w-full" type="search" oninput="lm8AppraisalFilter()" placeholder="${t('بحث...','Search...')}"></label>
+ <label class="text-sm">${t('الإدارة','Department')}<select id="lm8-appraisal-dept" class="hr-feature-input mt-2 w-full" onchange="lm8AppraisalFilter()"><option value="">${t('كل الإدارات','All departments')}</option>${[...new Set((allEmployees||[]).map(e=>String(lmBilingualDepartment(e)).trim()).filter(Boolean))].sort().map(d=>`<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('')}</select></label></div>
+ <p id="lm-appraisal-evidence-status" class="text-sm mb-3">${t('حمّل المؤشرات ثم اختر الإدارة أو ابحث عن موظف.','Load evidence, then select a department or search for an employee.')}</p>
+ <div id="lm-appraisal-evidence" style="overflow:auto;max-height:55vh"></div><p id="lm8-appraisal-count" class="text-sm mt-2"></p></section>`;
 }
 async function lmAppraisalLoadEvidence(){
  const status=document.getElementById('lm-appraisal-evidence-status'),out=document.getElementById('lm-appraisal-evidence'),t=hrText;
@@ -2796,7 +2789,8 @@ async function lmAppraisalLoadEvidence(){
  const evidence=link.appraisalEvidence;if(!evidence||evidence.month!==link.month)throw Error(t('المؤشرات غير متاحة','Evidence unavailable'));
  const esc=x=>escapeHtml(String(x??'—'));
  const headers=[t('الكود','Code'),t('الموظف','Employee'),t('حضور مكتمل','Verified attendance'),t('أيام عمل بلا بصمة للمراجعة','Unpunched workdays for review'),t('تأخير / انصراف مبكر (دقيقة)','Late / early (minutes)'),t('جزاءات معتمدة','Approved sanctions'),t('طلبات مرضي معتمدة','Approved sick requests'),t('طلبات إجازة معتمدة','Approved leave requests')];
- out.innerHTML='<table class="hr-feature-table w-full"><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+lmPayCycleEmployees(p).map(e=>{const c=String(getEmployeeCode(e)),v=evidence.rows[c]||{};return '<tr>'+[c,getEmployeeName(e),v.attended||0,v.unpunched||0,v.minutes??'—',v.sanctions||0,v.sick||0,v.leave||0].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>';}).join('')+'</tbody></table>';
+ out.innerHTML='<table class="hr-feature-table w-full"><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+lmPayCycleEmployees(p).map(e=>{const c=String(getEmployeeCode(e)),v=evidence.rows[c]||{};return '<tr data-code="'+esc(c)+'" data-name="'+esc(lmBilingualSearch(c,e))+'" data-dept="'+esc(String(lmBilingualDepartment(e)))+'">'+[c,getEmployeeName(e),v.attended||0,v.unpunched||0,v.minutes??'—',v.sanctions||0,v.sick||0,v.leave||0].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>';}).join('')+'</tbody></table>';
+ lm8AppraisalFilter();
  status.textContent=p.start+' → '+p.lastAttendanceDate+' — '+t('معاينة فقط؛ عدم وجود بصمة لا يثبت الغياب، والمرضي لا يخصم درجات.','Preview only; missing punches do not establish absence; sick leave does not deduct points.');
  }catch(e){status.textContent=e.message;}
 }
@@ -2804,8 +2798,8 @@ function lm8AppraisalFilter(){
  const q=String(document.getElementById('lm8-appraisal-search')?.value||'').trim().toLowerCase();
  const d=document.getElementById('lm8-appraisal-dept')?.value||'';
  let shown=0;
- document.querySelectorAll('#lm8-appraisal-rows tr').forEach(r=>{
-  const ok=(!q||( /^\d+$/.test(q)?r.dataset.code===q:r.dataset.name.includes(q)))&&(!d||r.dataset.dept===d);
+ document.querySelectorAll('#lm-appraisal-evidence tbody tr').forEach(r=>{
+  const ok=!!(q||d)&&(!q||( /^\d+$/.test(q)?r.dataset.code===q:r.dataset.name.toLowerCase().includes(q)))&&(!d||r.dataset.dept===d);
   r.hidden=!ok;if(ok)shown++;
  });
  const count=document.getElementById('lm8-appraisal-count');if(count)count.textContent=hrText('عدد النتائج: ','Results: ')+shown;
