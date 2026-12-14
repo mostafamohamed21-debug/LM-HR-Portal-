@@ -2781,7 +2781,24 @@ function lm8Appraisal(){
  <div style="overflow:auto;max-height:460px"><table class="hr-feature-table w-full"><thead><tr>${[t('الكود','Code'),t('الموظف','Employee'),t('الإدارة','Department'),t('حالة التقييم','Appraisal status')].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody id="lm8-appraisal-rows">${(allEmployees||[]).map(e=>{const c=String(getEmployeeCode(e)),n=String(getEmployeeName(e)),d=String(lmBilingualDepartment(e));return `<tr data-code="${escapeHtml(c)}" data-name="${escapeHtml(lmBilingualSearch(c,e))}" data-dept="${escapeHtml(d)}"><td>${escapeHtml(c)}</td><td>${escapeHtml(n)}</td><td>${escapeHtml(d)}</td><td class="text-slate-400">${t('لم تبدأ دورة تقييم','No appraisal cycle started')}</td></tr>`;}).join('')}</tbody></table></div>
  <p id="lm8-appraisal-count" class="mt-3 text-sm text-slate-300"></p>
  <div class="mt-5 rounded-xl border border-slate-600/50 p-4"><strong>${t('معايير مقترحة للنقاش','Suggested criteria for discussion')}</strong><p class="mt-2 text-sm text-slate-300">${t('تحقيق الأهداف، جودة العمل، الالتزام، العمل الجماعي، المبادرة، والتطوير. الأوزان والتقييم النهائي لم تُعتمد بعد، ولا تُربط الرواتب أو الجزاءات آليًا بنتيجة التقييم.','Goals, quality, reliability, teamwork, initiative, and development. Weights are not approved; no automatic salary or disciplinary decisions.')}</p></div></section>`;
+ const panel=document.createElement('div');panel.className='mt-5 rounded-xl border border-slate-600/50 p-4';panel.innerHTML=`<h2 class="font-bold text-sky-300">${t('مؤشرات الأداء الفعلية — المرحلة الأولى','Live performance indicators — phase one')}</h2><p class="text-sm mt-2">${t('جودة 30%، إنتاجية 25%، انضباط 20%، تعاون وسلوك 15%، مبادرة 10%. لا درجات تلقائية قبل اعتماد قواعد القياس.','Quality 30%, productivity 25%, reliability 20%, teamwork and conduct 15%, initiative 10%. No automatic scores before scoring policy approval.')}</p><button class="portal-action-btn mt-3" onclick="lmAppraisalLoadEvidence()">${t('تحميل مؤشرات الدورة الحالية','Load current cycle evidence')}</button><p id="lm-appraisal-evidence-status" class="mt-2"></p><div id="lm-appraisal-evidence" style="overflow:auto;max-height:460px"></div>`;target.querySelector('section').append(panel);
  lm8AppraisalFilter();
+}
+async function lmAppraisalLoadEvidence(){
+ const status=document.getElementById('lm-appraisal-evidence-status'),out=document.getElementById('lm-appraisal-evidence'),t=hrText;
+ if(!status||!out)return;out.textContent='';
+ if(!portalIsAdmin()){status.textContent=t('الربط التجريبي للمدير العام فقط','Pilot evidence is admin-only');return;}
+ status.textContent=t('جار تحميل البيانات الفعلية...','Loading live evidence...');
+ try{
+ await lmPayLinkAttendance();
+ const link=lmPayAttendanceLink,p=link.period;
+ if(!p||link.month!==lmPayrollState.month)throw Error(t('تعذر تحميل الدورة','Cycle unavailable'));
+ const evidence=link.appraisalEvidence;if(!evidence||evidence.month!==link.month)throw Error(t('المؤشرات غير متاحة','Evidence unavailable'));
+ const esc=x=>escapeHtml(String(x??'—'));
+ const headers=[t('الكود','Code'),t('الموظف','Employee'),t('حضور مكتمل','Verified attendance'),t('أيام عمل بلا بصمة للمراجعة','Unpunched workdays for review'),t('تأخير / انصراف مبكر (دقيقة)','Late / early (minutes)'),t('جزاءات معتمدة','Approved sanctions'),t('طلبات مرضي معتمدة','Approved sick requests'),t('طلبات إجازة معتمدة','Approved leave requests')];
+ out.innerHTML='<table class="hr-feature-table w-full"><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+lmPayCycleEmployees(p).map(e=>{const c=String(getEmployeeCode(e)),v=evidence.rows[c]||{};return '<tr>'+[c,getEmployeeName(e),v.attended||0,v.unpunched||0,v.minutes??'—',v.sanctions||0,v.sick||0,v.leave||0].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>';}).join('')+'</tbody></table>';
+ status.textContent=p.start+' → '+p.lastAttendanceDate+' — '+t('معاينة فقط؛ عدم وجود بصمة لا يثبت الغياب، والمرضي لا يخصم درجات.','Preview only; missing punches do not establish absence; sick leave does not deduct points.');
+ }catch(e){status.textContent=e.message;}
 }
 function lm8AppraisalFilter(){
  const q=String(document.getElementById('lm8-appraisal-search')?.value||'').trim().toLowerCase();
@@ -4992,6 +5009,19 @@ async function lmPayLinkAttendance(){
    permissionEvidence.set(key+'|early_leave',Math.max(0,Math.floor((end-Math.max(...times))/60000)));
   }
   lmPayAttendanceLink.permissions=lmPayPermissionUsage(permissionInventory.filter(p=>!lmAttendanceExempt(policies,p.code,p.date)),permissionEvidence).concat(permissionInventory.filter(p=>lmAttendanceExempt(policies,p.code,p.date)).map(p=>({...p,consumed:0,covered:0,excess:0,unauthorized:0,review:'MANAGER_EXEMPT'})));
+  const appraisalRows={};
+  for(const [code,w] of windows){
+   const v={attended:0,unpunched:0,minutes:null,sanctions:0,sick:0,leave:0};
+   for(const d of daily.filter(x=>String(x.code)===code&&x.date>=w.start&&x.date<=w.last&&x.date<today)){
+    if(/^CALCULATED_[ABCD]$/.test(d.status))v.attended++;
+    if(d.status==='NO_PUNCH'&&!d.defaulted&&!lmIsHoliday(d.date,holidayRanges))v.unpunched++;
+   }
+   for(const [key,minutes] of permissionEvidence){if(!key.startsWith(code+'|'))continue;const [,date,type]=key.split('|');if(lmAttendanceExempt(policies,code,date))continue;const covered=(lmPayAttendanceLink.permissions||[]).filter(x=>x.code===code&&x.date===date&&x.type===type&&x.status==='Approved').reduce((n,x)=>n+(Number(x.covered)||0),0);v.minutes=(v.minutes||0)+Math.max(0,minutes-covered);}
+   v.sanctions=Object.values(disciplinary[code]||{}).filter(x=>['Approved','Executed'].includes(x?.status)&&x.date>=w.start&&x.date<=w.last&&x.date<today).length;
+   for(const x of Object.values(leaves[code]||{})){if(x?.status!=='Approved'||!x.startDate||!x.endDate||x.startDate>w.last||x.endDate<w.start||x.startDate>=today)continue;if(/مرض|sick|medical/i.test(String(x.type||'')))v.sick++;else v.leave++;}
+   appraisalRows[code]=v;
+  }
+  lmPayAttendanceLink.appraisalEvidence={month:lmPayrollState.month,rows:appraisalRows};
   lmPayAttendanceLink.policies=policies;lmPayAttendanceLink.daily=daily;lmPayAttendanceLink.raw880=[];lmPayAttendanceLink.raw109=[];
   lmPayAttendanceLink.sourceCounts={imports:rows.filter(r=>r.origin==='device').length,manual:rows.filter(r=>r.origin==='manual').length,ess:rows.filter(r=>r.origin==='ess').length,scoped:scoped.length};
   // Never silently zero every employee when the source is empty or cannot be verified.
