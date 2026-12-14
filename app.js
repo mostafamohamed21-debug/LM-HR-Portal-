@@ -5411,6 +5411,31 @@ async function lmPayImport(file){
  box.textContent='Imported '+staged.length+' rows into local preview. No Firebase writes / تم تحميل '+staged.length+' صف للمعاينة دون حفظ في قاعدة البيانات.';lmPayRenderRows();
  }catch(e){box.textContent='Import error / خطأ الاستيراد: '+e.message;}
 }
+async function lmPayApproveDisciplinaryPilot(){
+ const t=hrText,month=lmPayrollState.month;
+ try{
+ const access=await lmPortalRequirePermission('payroll','approve');
+ const period=lmPayAttendanceLink.period;
+ if(lmPayAttendanceLink.month!==month||!period)throw Error(t('انتظر اكتمال ربط الحضور','Wait for attendance link'));
+ const items=lmPayAttendanceLink.disciplinary||[];
+ if(items.some(x=>x.days===null))throw Error(t('توجد جزاءات تحتاج مراجعة مالية','Unresolved sanctions require review'));
+ const employees=lmPayCycleEmployees(period),rows={};
+ for(const e of employees){
+ const code=String(getEmployeeCode(e)),parts=items.filter(x=>x.code===code);
+ if(!parts.length)continue;
+ const input=lmPayEmployee(e),gross=Number(input.gross),days=parts.reduce((n,x)=>n+x.days,0);
+ if(!(gross>0)||days>5||days<0)throw Error(t('بيانات تسوية غير صالحة: ','Invalid settlement: ')+code);
+ rows[code]={gross,days,amount:lmPayRound(days*gross/30),items:parts.map(x=>({id:x.id,date:x.date,sanction:x.sanction,days:x.days,carriedIn:x.carriedIn||0,carriedOut:x.carriedOut||0}))};
+ }
+ if(!Object.keys(rows).length)throw Error(t('لا توجد تسويات للاعتماد','No settlements to approve'));
+ if(!await lmDialog(t('اعتماد تسوية تجريبية فقط للدورة ','Approve pilot settlement only for ')+month,true))return;
+ if(lmPayrollState.month!==month||lmPayAttendanceLink.period!==period)throw Error(t('تغيرت الدورة؛ أعد المراجعة','Cycle changed; review again'));
+ const ref=db.ref('payroll_disciplinary_pilot/'+month);
+ const result=await ref.transaction(current=>current===null?{status:'PILOT_APPROVED',month,start:period.start,endExclusive:period.endExclusive,approvedBy:access.uid,approvedAt:firebase.database.ServerValue.TIMESTAMP,rows}:undefined);
+ if(!result.committed)throw Error(t('سبق اعتماد تسوية هذه الدورة','Cycle settlement already approved'));
+ showToast(t('تم حفظ التسوية التجريبية دون صرف','Pilot settlement saved without payment'));
+ }catch(e){showToast(e.message,true);}
+}
 function lmPayReadiness(){
  const all=lmPayCycleEmployees().map(e=>({code:String(getEmployeeCode(e)),name:getEmployeeName(e),input:lmPayEmployee(e)}));
  const issues=[];
@@ -5438,7 +5463,7 @@ function lmPayExport(){
 }
 function lmAnnualRaisePreview(){
  const root=document.getElementById('hr-payroll-view');if(!root)return;
- root.innerHTML=`<div id="lm-pay-layout" style="display:flex;flex-direction:column;align-items:stretch;width:100%;max-width:100%;min-width:0;box-sizing:border-box;margin-inline:auto"><h1 class="text-2xl font-bold mb-3">${hrText('المرتبات — ورشة الحساب والمراجعة','Payroll — Calculation workbench')}</h1><div id="lm-pay-filter-bar" class="glass-card rounded-xl p-3 mb-3 flex flex-wrap gap-3 items-end"><label>${hrText('بحث بالكود أو الاسم','Code/name')}<input id="lm-pay-search" class="hr-feature-input block" oninput="lmPaySearch()"></label><div>${hrText('شهر الدورة','Cycle month')}<div id="lm-pay-month-picker">${lmPayMonthPickerMarkup()}</div></div><label class="portal-ghost-btn" style="cursor:pointer">${hrText('استيراد CSV','Import CSV')}<input type="file" accept=".csv,text/csv" style="display:none" onchange="lmPayImport(this.files[0]);this.value=''"></label><button class="portal-ghost-btn" onclick="lmPayShowReadiness()">${hrText('فحص جاهزية المرتبات','Payroll readiness check')}</button><button class="portal-action-btn" onclick="lmPayExport()">${hrText('تصدير كشف الحساب CSV','Export payroll CSV')}</button><button class="portal-ghost-btn" onclick="lmPayRaisePage()">${hrText('معاينة العلاوة السنوية','Annual raise preview')}</button></div><p id="lm-pay-import-status" class="text-sky-300 text-sm mb-2"></p><details class="glass-card rounded-xl p-3 mb-3"><summary class="font-bold text-sky-300" style="cursor:pointer">${hrText('إعدادات الدورة والمطابقة','Cycle settings and reconciliation')}</summary><div id="lm-pay-pilot-tools" class="mt-3"></div></details><details class="glass-card rounded-xl p-3 mb-3"><summary class="font-bold text-sky-300" style="cursor:pointer">${hrText('تفاصيل ربط الحضور','Attendance link details')} <span id="lm-pay-att-link-status" class="text-xs"></span></summary><div id="lm-pay-att-preview" class="mt-3 text-sm"></div></details><details class="glass-card rounded-xl p-3 mb-3"><summary class="font-bold text-sky-300" style="cursor:pointer">${hrText('تقرير الإضافي والتنبيهات 60%','Overtime report and 60% alerts')}</summary><section class="mt-3" id="lm-ot-radar"></section></details><div id="lm-pay-readiness" class="text-amber-300 mb-2" aria-live="polite"></div><div id="lm-pay-summary" class="text-sky-300 mb-2"></div><div class="overflow-x-auto glass-card rounded-xl" id="lm-payroll-table"></div><div id="lm-pay-pages" class="flex flex-wrap justify-center items-center gap-2 mt-3 mb-4"></div><div id="lm-pay-raise" class="mt-4 hidden"></div></div>`;
+ root.innerHTML=`<div id="lm-pay-layout" style="display:flex;flex-direction:column;align-items:stretch;width:100%;max-width:100%;min-width:0;box-sizing:border-box;margin-inline:auto"><h1 class="text-2xl font-bold mb-3">${hrText('المرتبات — ورشة الحساب والمراجعة','Payroll — Calculation workbench')}</h1><div id="lm-pay-filter-bar" class="glass-card rounded-xl p-3 mb-3 flex flex-wrap gap-3 items-end"><label>${hrText('بحث بالكود أو الاسم','Code/name')}<input id="lm-pay-search" class="hr-feature-input block" oninput="lmPaySearch()"></label><div>${hrText('شهر الدورة','Cycle month')}<div id="lm-pay-month-picker">${lmPayMonthPickerMarkup()}</div></div><label class="portal-ghost-btn" style="cursor:pointer">${hrText('استيراد CSV','Import CSV')}<input type="file" accept=".csv,text/csv" style="display:none" onchange="lmPayImport(this.files[0]);this.value=''"></label><button class="portal-action-btn" onclick="lmPayApproveDisciplinaryPilot()">${hrText('اعتماد تسوية الجزاءات التجريبية','Approve pilot sanction settlement')}</button><button class="portal-ghost-btn" onclick="lmPayShowReadiness()">${hrText('فحص جاهزية المرتبات','Payroll readiness check')}</button><button class="portal-action-btn" onclick="lmPayExport()">${hrText('تصدير كشف الحساب CSV','Export payroll CSV')}</button><button class="portal-ghost-btn" onclick="lmPayRaisePage()">${hrText('معاينة العلاوة السنوية','Annual raise preview')}</button></div><p id="lm-pay-import-status" class="text-sky-300 text-sm mb-2"></p><details class="glass-card rounded-xl p-3 mb-3"><summary class="font-bold text-sky-300" style="cursor:pointer">${hrText('إعدادات الدورة والمطابقة','Cycle settings and reconciliation')}</summary><div id="lm-pay-pilot-tools" class="mt-3"></div></details><details class="glass-card rounded-xl p-3 mb-3"><summary class="font-bold text-sky-300" style="cursor:pointer">${hrText('تفاصيل ربط الحضور','Attendance link details')} <span id="lm-pay-att-link-status" class="text-xs"></span></summary><div id="lm-pay-att-preview" class="mt-3 text-sm"></div></details><details class="glass-card rounded-xl p-3 mb-3"><summary class="font-bold text-sky-300" style="cursor:pointer">${hrText('تقرير الإضافي والتنبيهات 60%','Overtime report and 60% alerts')}</summary><section class="mt-3" id="lm-ot-radar"></section></details><div id="lm-pay-readiness" class="text-amber-300 mb-2" aria-live="polite"></div><div id="lm-pay-summary" class="text-sky-300 mb-2"></div><div class="overflow-x-auto glass-card rounded-xl" id="lm-payroll-table"></div><div id="lm-pay-pages" class="flex flex-wrap justify-center items-center gap-2 mt-3 mb-4"></div><div id="lm-pay-raise" class="mt-4 hidden"></div></div>`;
  // Layout only: shared width and internal horizontal scrolling.
  const layout=root.querySelector('#lm-pay-layout');
  for(const panel of layout.children){
