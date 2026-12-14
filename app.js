@@ -5383,6 +5383,7 @@ function lmPayDetails(code){
  const r=lmPayrollState.results.find(x=>String(x.code)===String(code));if(!r)return;
  lmPayCloseDetails();
  const c=r.calc,lines=[['الأجر الشامل / Gross',r.input.gross],['أجر الاشتراك المستخدم / Insured wage',c.insuredWage],['حصة صاحب العمل التأمينية / Employer insurance (not employee deduction)',c.employerInsurance],['الإضافي النقدي / Overtime',r.input.overtime],['استحقاقات أخرى / Other',r.input.other],['إجمالي الاستحقاقات / Earnings',c.earning],['تأمينات الموظف / Insurance',c.insuranceEmployee],['الإعفاءات الضريبية المحسوبة / Tax exclusions',c.excluded],['الجزاءات / Penalties',c.penalty],['الغياب / Absence',c.absence],['التأخير / Lateness',c.lateness],['الوعاء الشهري / Monthly tax base',c.taxableMonth],['الوعاء السنوي بعد الإعفاء الشخصي / Annual tax base',c.annualTaxable],['ضريبة الدخل / Income tax',c.tax],['صندوق الشهداء / Martyrs',c.martyrs],['إجمالي الاستقطاعات / Deductions',c.deductions],['صافي المرتب / Net',c.net]];
+ if(r.input.disciplinaryItems?.length){const items=r.input.disciplinaryItems;lines.push([hrText('أيام الجزاءات المخصومة','Sanction days deducted'),items.reduce((n,x)=>n+x.days,0)],[hrText('أيام مرحلة من دورات سابقة','Days carried in'),items.reduce((n,x)=>n+(x.carriedIn||0),0)],[hrText('أيام مرحلة للدورة التالية','Days carried out'),items.reduce((n,x)=>n+(x.carriedOut||0),0)]);}
  const modal=document.createElement('div');modal.id='lm-pay-modal';modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');modal.setAttribute('aria-label','Payroll breakdown');
  modal.style.cssText='position:fixed;inset:0;z-index:99999;background:#020617c9;display:flex;align-items:center;justify-content:center;padding:12px';
  modal.onclick=e=>{if(e.target===modal)lmPayCloseDetails()};
@@ -6735,8 +6736,31 @@ async function lmOpenDisciplinaryReview(v,name,refresh){
 }
 
 function lmPayDisciplinaryInventory(source,period){
- const daysMap={'نصف يوم':0.5,'يوم':1,'يوم واحد':1,'يومان':2,'يومين':2,'ثلاثة أيام':3,'أربعة أيام':4,'خمسة أيام':5};
- const out=[];for(const [code,items] of Object.entries(source||{}))for(const [id,v] of Object.entries(items||{})){if(!['Approved','Cancelled'].includes(v?.status)||!/^\d{4}-\d{2}-\d{2}$/.test(v.date)||v.date<period.start||v.date>=period.endExclusive)continue;const sanction=String(v.sanction||'').trim();out.push({code,id,date:v.date,sanction,days:v.status==='Cancelled'?0:Object.prototype.hasOwnProperty.call(daysMap,sanction)?daysMap[sanction]:null});}return out;
+ const daysMap={'ربع يوم':0.25,'نصف يوم':0.5,'يوم':1,'يوم واحد':1,'يومان':2,'يومين':2,'ثلاثة أيام':3,'أربعة أيام':4,'خمسة أيام':5,'إنذار':0,'انذار':0};
+ const out=[],startDay=lmSafeCycleSettings().startDay;
+ for(const [code,items] of Object.entries(source||{})){
+  const rows=Object.entries(items||{}).filter(([id,v])=>['Approved','Executed','Cancelled'].includes(v?.status)&&/^\d{4}-\d{2}-\d{2}$/.test(v.date)&&v.date<period.endExclusive).sort((a,b)=>a[1].date.localeCompare(b[1].date)||a[0].localeCompare(b[0]));
+  let queue=[],cycle=null;
+  function settle(p,report){
+   let capacity=5;
+   for(const item of queue){
+    const before=item.remaining,days=Math.min(capacity,before);capacity-=days;item.remaining-=days;
+    if(report)out.push({...item,days,carriedIn:item.date<p.start?before:0,carriedOut:item.remaining,cycle:p.id});
+   }
+   queue=queue.filter(x=>x.remaining>0);
+  }
+  function advance(p){const [y,m]=p.id.split('-').map(Number);return LactoPayrollCycle.cycle(new Date(Date.UTC(y,m,1)).toISOString().slice(0,7),startDay);}
+  for(const [id,v] of rows){
+   const p=lmDisciplinaryCycleForDate(v.date);
+   if(!cycle)cycle=p;
+   while(cycle.start<p.start){settle(cycle,false);cycle=advance(cycle);}
+   const sanction=String(v.sanction||'').trim(),days=v.status==='Cancelled'?0:Object.prototype.hasOwnProperty.call(daysMap,sanction)?daysMap[sanction]:null;
+   if(days===null||days===0){if(v.date>=period.start)out.push({code,id,date:v.date,sanction,days,originalDays:days,carriedIn:0,carriedOut:0,cycle:period.id});continue;}
+   queue.push({code,id,date:v.date,sanction,originalDays:days,remaining:days});
+  }
+  if(cycle){while(cycle.start<period.start){settle(cycle,false);cycle=advance(cycle);}if(cycle.start===period.start)settle(cycle,true);}
+ }
+ return out;
 }
 
 function lmCancelDisciplinary(v,refresh){
