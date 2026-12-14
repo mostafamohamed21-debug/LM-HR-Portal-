@@ -3977,7 +3977,7 @@ async function lmAttLoad(){
    cacheSignature=JSON.stringify(results.map(res=>res.value.val()));
    if(lmAttReadCache?.uid===cacheUid&&lmAttReadCache.signature===cacheSignature){
     const cached=lmAttReadCache;
-    lmAttWorkspace.rows=cached.rows.map(r=>({...r}));lmAttWorkspace.shiftPlans=JSON.parse(cached.plans);lmAttWorkspace.shiftExceptions=JSON.parse(cached.exceptions);lmAttWorkspace.exclusions=JSON.parse(cached.exclusions);lmAttWorkspace.shiftPlansLoaded=true;lmAttWorkspace.exclusionsReady=true;lmAttWorkspace.loading=false;lmAttFilter();return;
+    lmAttWorkspace.rows=cached.rows.map(r=>({...r}));lmAttWorkspace.shiftPlans=JSON.parse(cached.plans);lmAttWorkspace.shiftExceptions=JSON.parse(cached.exceptions);lmAttWorkspace.exclusions=JSON.parse(cached.exclusions);lmAttWorkspace.shiftPlansLoaded=true;lmAttWorkspace.exclusionsReady=true;try{await lmPublishManagerAttendance();}catch(e){errors.push('manager_attendance_results: '+(e.code||e.message));}lmAttWorkspace.loading=false;lmAttFilter();if(errors.length){const warn=document.getElementById('lm-att-count');if(warn)warn.textContent=errors.join(', ');}return;
    }
   }
   lmAttReadCache=null;
@@ -4007,20 +4007,17 @@ async function lmAttLoad(){
     evidence[row.code][row.date]={punches:row.punches};
    }
    await db.ref('attendance_evidence').set(evidence);
-   const projection={};
-   for(const x of lmAttWorkHourRows(lmAttWorkspace.rows,lmAttHolidayRanges)){
-    if(!/^\d+$/.test(x.code))continue;
-    const punches=evidence[x.code]?.[x.date]?.punches||[];
-    (projection[x.code]||={})[x.date]={shift:x.shift,status:x.status,hours:x.hours,ot:x.ot,dayOt:x.dayOt,nightOt:x.nightOt,restOt:x.restOt,entry:punches[0]?.stamp||'',exit:punches.length>1?punches[punches.length-1].stamp:'',publishedAt:Date.now()};
-   }
-   await db.ref('manager_attendance_results').set(projection);
+
 
   }catch(e){errors.push('attendance_evidence: '+(e.code||e.message));}
  }
+ if(errors.every(x=>x.startsWith('attendance_evidence:'))&&portalIsAdmin()){
+  try{await lmPublishManagerAttendance();}catch(e){errors.push('manager_attendance_results: '+(e.code||e.message));}
+ }
  lmAttWorkspace.loading=false;
  if(!errors.length&&cacheSignature!==null&&cacheUid===portalAuth.currentUser?.uid){lmAttReadCache={uid:cacheUid,signature:cacheSignature,rows:lmAttWorkspace.rows.map(r=>({...r})),plans:JSON.stringify(lmAttWorkspace.shiftPlans||{}),exceptions:JSON.stringify(lmAttWorkspace.shiftExceptions||{}),exclusions:JSON.stringify(lmAttWorkspace.exclusions||{})};}
- const warn=document.getElementById('lm-att-count');if(warn&&errors.length)warn.textContent=hrText('تعذر قراءة بعض المصادر: ','Some sources unavailable: ')+errors.join(', ');
- lmAttFilter();
+ const warn=document.getElementById('lm-att-count');lmAttFilter();
+ if(warn&&errors.length)warn.textContent=hrText('تعذر قراءة أو نشر بعض المصادر: ','Some sources could not be read or published: ')+errors.join(', ');
 }// Derived attendance evidence, separate from payroll calculations.
 function lmAttSharedEvidence(rows){
  const groups=new Map();
@@ -4285,7 +4282,7 @@ function lmAttRenderHours(rows){
  host.innerHTML='<h3 class="font-bold text-sky-300 mb-2">'+hrText('حساب الورديات من البصمات الفعلية','Shift calculation from actual punches')+'</h3>'+
  '<p class="text-sm mb-3">'+hrText('أيام محسوبة: ','Calculated days: ')+ready.length+' · '+hrText('تحتاج مراجعة: ','Review: ')+review.length+' · '+hrText('إضافي نهاري: ','Day OT: ')+day.toFixed(2)+' · '+hrText('إضافي ليلي: ','Night OT: ')+night.toFixed(2)+' · '+hrText('إضافي راحة ×2: ','Rest OT ×2: ')+rest.toFixed(2)+' · '+hrText('الإجمالي المكافئ بالمعامل: ','Weighted total: ')+weightedTotal.toFixed(2)+'</p>'+
  (computed.length?'<div class="overflow-x-auto"><table class="hr-feature-table w-full"><thead><tr>'+[hrText('الكود','Code'),hrText('التاريخ','Date'),hrText('الوردية','Shift'),hrText('ساعات الحضور','Presence hours'),hrText('إضافي نهاري','Day OT'),hrText('إضافي ليلي','Night OT'),hrText('إضافي راحة','Rest OT'),hrText('الإجمالي × المعامل','Weighted total'),hrText('الحالة','Status')].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+computed.slice(0,500).map(x=>'<tr><td>'+lmAttSafe(x.code)+'</td><td>'+lmAttSafe(x.date)+'</td><td>'+lmAttSafe(x.shift||'—')+'</td><td>'+(x.hours===null?'—':x.hours.toFixed(2))+'</td><td>'+(x.dayOt===null?'—':x.dayOt.toFixed(2))+'</td><td>'+(x.nightOt===null?'—':x.nightOt.toFixed(2))+'</td><td>'+(x.restOt===null?'—':x.restOt.toFixed(2))+'</td><td>'+weighted(x)+'</td><td>'+lmAttSafe(x.status||x.reason||'CALCULATED_NOT_POSTED')+'</td></tr>').join('')+'</tbody></table></div>':'<p class="text-sm text-slate-400">'+hrText('لا توجد بصمات أو أيام مجدولة مطابقة','No matching punches or scheduled days')+'</p>');
-}function lmAttFilter(){const el=document.getElementById('lm-att-table');if(!el)return;const rows=lmAttFiltered();lmAttRenderHours(rows);const kpi=document.getElementById('lm-att-kpis'),count=document.getElementById('lm-att-count');const cards=[[hrText('السجلات المعروضة','Records'),rows.length],[hrText('بصمات ESS','ESS punches'),rows.filter(r=>r.origin==='ess').length],[hrText('بصمات الأجهزة','Device punches'),rows.filter(r=>r.origin==='device').length],[hrText('بانتظار المراجعة','Pending review'),rows.filter(r=>r.status==='PENDING_REVIEW'||r.status==='HELD').length]];if(kpi)kpi.innerHTML=cards.map(([label,n])=>`<div class="rounded-xl border border-sky-500/20 bg-slate-900/40 p-3"><p class="text-xs text-slate-400">${label}</p><strong class="text-2xl text-sky-200">${n}</strong></div>`).join('');if(count)count.textContent=rows.length+' '+hrText('سجل مطابق للفلاتر','matching records');el.innerHTML=rows.length?`<table class="hr-feature-table w-full"><thead><tr>${[hrText('الكود','Code'),hrText('اسم الموظف','Employee name'),hrText('التاريخ','Date'),hrText('الوقت','Time'),hrText('الحركة','Punch'),hrText('المصدر','Source'),hrText('الحالة','Status'),hrText('الموقع','Location'),hrText('إجراء الوردية','Shift exception')].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,500).map(r=>`<tr><td>${lmAttSafe(r.code)}</td><td>${lmAttSafe(lmAttEmployeeName(r))}</td><td>${lmAttSafe(lmAttDate(r))}</td><td>${lmAttSafe(lmAttTime(r))}</td><td>${lmAttSafe(lmAttPunchLabel(r))}</td><td>${lmAttSafe(lmAttSource(r))}</td><td>${lmAttSafe(r.status)}</td><td>${lmAttMapLink(r)}</td><td>${lmAttSafe(r.origin==='exception'?lmAttExceptionLabel(r.exceptionKind)+(r.exceptionReason?' — '+r.exceptionReason:''):(lmAttWorkspace.shiftExceptions||{})[lmV5ShiftKey(r.code,r.reportWorkday||lmAttDate(r))]?lmAttExceptionLabel(lmAttWorkspace.shiftExceptions[lmV5ShiftKey(r.code,r.reportWorkday||lmAttDate(r))].kind):'—')}</td></tr>`).join('')}</tbody></table>${rows.length>500?'<p class="text-xs mt-2">'+hrText('يتم عرض أول 500 سجل، ويشمل التصدير جميع السجلات المطابقة.','Showing first 500 records; export includes all filtered records.')+'</p>':''}`:`<p class="text-slate-400 p-4">${hrText('لا توجد سجلات مطابقة','No matching records')}</p>`;}
+}function lmAttFilter(){const el=document.getElementById('lm-att-table');if(!el)return;const rows=lmAttFiltered();lmAttRenderHours(rows);const kpi=document.getElementById('lm-att-kpis'),count=document.getElementById('lm-att-count');const cards=[[hrText('السجلات المعروضة','Records'),rows.length],[hrText('بصمات ESS','ESS punches'),rows.filter(r=>r.origin==='ess').length],[hrText('بصمات الأجهزة','Device punches'),rows.filter(r=>r.origin==='device').length],[hrText('بانتظار المراجعة','Pending review'),rows.filter(r=>r.status==='PENDING_REVIEW'||r.status==='HELD').length]];if(kpi)kpi.innerHTML=cards.map(([label,n])=>`<div class="rounded-xl border border-sky-500/20 bg-slate-900/40 p-3"><p class="text-xs text-slate-400">${label}</p><strong class="text-2xl text-sky-200">${n}</strong></div>`).join('');if(count)count.textContent=rows.length+' '+hrText('سجل مطابق للفلاتر','matching records')+(count.dataset.managerPublished!==undefined?' · '+hrText('تم نشر سجلات المديرين: ','Manager records published: ')+count.dataset.managerPublished:'');el.innerHTML=rows.length?`<table class="hr-feature-table w-full"><thead><tr>${[hrText('الكود','Code'),hrText('اسم الموظف','Employee name'),hrText('التاريخ','Date'),hrText('الوقت','Time'),hrText('الحركة','Punch'),hrText('المصدر','Source'),hrText('الحالة','Status'),hrText('الموقع','Location'),hrText('إجراء الوردية','Shift exception')].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,500).map(r=>`<tr><td>${lmAttSafe(r.code)}</td><td>${lmAttSafe(lmAttEmployeeName(r))}</td><td>${lmAttSafe(lmAttDate(r))}</td><td>${lmAttSafe(lmAttTime(r))}</td><td>${lmAttSafe(lmAttPunchLabel(r))}</td><td>${lmAttSafe(lmAttSource(r))}</td><td>${lmAttSafe(r.status)}</td><td>${lmAttMapLink(r)}</td><td>${lmAttSafe(r.origin==='exception'?lmAttExceptionLabel(r.exceptionKind)+(r.exceptionReason?' — '+r.exceptionReason:''):(lmAttWorkspace.shiftExceptions||{})[lmV5ShiftKey(r.code,r.reportWorkday||lmAttDate(r))]?lmAttExceptionLabel(lmAttWorkspace.shiftExceptions[lmV5ShiftKey(r.code,r.reportWorkday||lmAttDate(r))].kind):'—')}</td></tr>`).join('')}</tbody></table>${rows.length>500?'<p class="text-xs mt-2">'+hrText('يتم عرض أول 500 سجل، ويشمل التصدير جميع السجلات المطابقة.','Showing first 500 records; export includes all filtered records.')+'</p>':''}`:`<p class="text-slate-400 p-4">${hrText('لا توجد سجلات مطابقة','No matching records')}</p>`;}
 function lmAttTime(r){const direct=String(r.time??r.clientTime??'').trim();if(direct)return direct;const stamp=String(r.timestamp??'').trim();const match=stamp.match(/(?:T|\s)(\d{1,2}:\d{2}(?::\d{2})?)/);return match?match[1]:'';}
 function lmAttExport(){const rows=lmAttFiltered();if(!rows.length)return;const cols=['code','employee_name','date','time','punch','pair_status','workday','exception_kind','exception_reason','origin','device','status','id','punch_id','device_id'];const esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const csv='\uFEFF'+[cols.join(','),...rows.map(r=>cols.map(k=>esc(k==='date'?lmAttDate(r):k==='time'?lmAttTime(r):k==='employee_name'?lmAttEmployeeName(r):k==='punch'?lmAttPunchLabel(r):k==='pair_status'?r.reportPairStatus:k==='workday'?r.reportWorkday:k==='punch_id'?(r.id||''):k==='device_id'?(r.device||''):r[k])).join(','))].join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='attendance_filtered.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
@@ -6635,3 +6632,16 @@ async function lmManagerAttendancePage(){
  }catch(e){if(host.isConnected)host.textContent=t('تعذر التحميل: ','Load failed: ')+(e.code||e.message);}
 }
 (function(){const original=renderHRFeature;renderHRFeature=function(page){if(page==='attendance'&&!portalIsAdmin())return lmManagerAttendancePage();return original(page);};})();
+
+async function lmPublishManagerAttendance(){
+ if(!portalIsAdmin())throw Error('ADMIN_REQUIRED');
+ const evidence={};for(const row of lmAttSharedEvidence(lmAttWorkspace.rows||[])){(evidence[row.code]||={})[row.date]={punches:row.punches};}
+   const projection={};
+   for(const x of lmAttWorkHourRows(lmAttWorkspace.rows,lmAttHolidayRanges)){
+    if(!/^\d+$/.test(x.code))continue;
+    const punches=evidence[x.code]?.[x.date]?.punches||[];
+    (projection[x.code]||={})[x.date]={shift:x.shift,status:x.status,hours:x.hours,ot:x.ot,dayOt:x.dayOt,nightOt:x.nightOt,restOt:x.restOt,entry:punches[0]?.stamp||'',exit:punches.length>1?punches[punches.length-1].stamp:'',publishedAt:Date.now()};
+   }
+   await db.ref('manager_attendance_results').set(projection);
+ const count=Object.keys(projection).length;const el=document.getElementById('lm-att-count');if(el)el.dataset.managerPublished=String(count);return count;
+}
