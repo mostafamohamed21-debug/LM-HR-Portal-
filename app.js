@@ -6661,3 +6661,41 @@ async function lmPublishManagerAttendance(){
  await lmPortalRequirePermission('disciplinary','view');if(!root.isConnected||portalAuth.currentUser?.uid!==uid)return;original(staff);
  }catch(e){root.textContent=hrText('تعذر التحميل: ','Load failed: ')+(e.code||e.message);}
 };})();
+
+/* Employee 360: read the canonical disciplinary incident register, never duplicate records. */
+(function(){
+ const original=fahdRender;
+ fahdRender=function(emp){
+  original(emp);
+  const root=document.getElementById('fahd1-native'),tabs=root?.querySelector('.fahd-tabs'),base=root?.querySelector('.fahd-pane');
+  if(!tabs||!base||!emp)return;
+  let btn=document.getElementById('fahd-disciplinary-button'),pane=document.getElementById('fahd-tab-disciplinary');
+  if(!btn){btn=document.createElement('button');btn.type='button';btn.id='fahd-disciplinary-button';tabs.append(btn);}
+  if(!pane){pane=document.createElement('section');pane.id='fahd-tab-disciplinary';pane.className='fahd-pane';base.parentElement.append(pane);}
+  pane.hidden=true;pane.replaceChildren();btn.textContent=hrText('الجزاءات والمخالفات','Disciplinary record');
+  btn.hidden=!portalIsAdmin()&&lmPortalNavigationAccess?.permissions?.disciplinary?.view!==true;
+  const code=String(getEmployeeCode(emp));
+  btn.onclick=async()=>{
+   if(fahdHasUnsavedChanges()&&!window.fahdNavigationApproved){fahdGuardNavigation(()=>btn.click());return;}
+   fahdTab('disciplinary',btn);pane.textContent=hrText('جاري تحميل السجل...','Loading record...');
+   try{
+    const uid=portalAuth.currentUser?.uid;await lmPortalRequirePermission('disciplinary','view');
+    const snap=await db.ref('disciplinary_incidents/'+code).once('value');
+    if(String(activeEmployeeCode)!==code||portalAuth.currentUser?.uid!==uid||!pane.isConnected)return;
+    await lmPortalRequirePermission('disciplinary','view');
+    if(String(activeEmployeeCode)!==code||portalAuth.currentUser?.uid!==uid)return;
+    const rows=Object.values(snap.val()||{}).filter(v=>v&&typeof v==='object').sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+    pane.replaceChildren();
+    const summary=document.createElement('div');summary.className='fahd-summary mb-4';
+    for(const [label,count] of [[hrText('إجمالي الوقائع','Total incidents'),rows.length],[hrText('بانتظار المراجعة','Pending'),rows.filter(v=>v.status==='Pending').length],[hrText('معتمدة أو منفذة','Approved or executed'),rows.filter(v=>['Approved','Executed'].includes(v.status)).length]]){const tile=document.createElement('div');tile.className='fahd-tile';const l=document.createElement('span'),n=document.createElement('strong');l.textContent=label;n.textContent=count;tile.append(l,n);summary.append(tile);}
+    pane.append(summary);
+    if(!rows.length){const p=document.createElement('p');p.textContent=hrText('لا توجد مخالفات مسجلة','No recorded incidents');pane.append(p);return;}
+    const wrap=document.createElement('div');wrap.className='overflow-x-auto';const table=document.createElement('table');table.className='hr-feature-table w-full';const head=table.createTHead().insertRow();
+    for(const label of [hrText('التاريخ','Date'),hrText('البند','Clause'),hrText('المخالفة','Offence'),hrText('التفاصيل','Details'),hrText('الحالة','Status'),hrText('التكرار المعتمد','Approved repetition'),hrText('الجزاء المعتمد','Approved sanction')]){const th=document.createElement('th');th.textContent=label;head.append(th);}
+    const body=table.createTBody();
+    for(const v of rows){const clause=lmDisciplinaryCatalogue.find(x=>String(x.id)===String(v.clause)&&Number(x.group)===Number(v.group));const status={Pending:hrText('بانتظار المراجعة','Pending'),Approved:hrText('معتمد','Approved'),Executed:hrText('منفذ','Executed'),Rejected:hrText('مرفوض','Rejected')}[v.status]||String(v.status||'—');const tr=body.insertRow();for(const val of [v.date,v.clause,clause?.ar,v.notes,status,v.repetition,v.sanction])tr.insertCell().textContent=String(val??'—');}
+    wrap.append(table);pane.append(wrap);
+   }catch(e){if(String(activeEmployeeCode)===code)pane.textContent=hrText('تعذر قراءة السجل: ','Unable to read record: ')+(e.code||e.message);}
+  };
+ };
+})();
