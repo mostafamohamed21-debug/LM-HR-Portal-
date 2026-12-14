@@ -4007,6 +4007,14 @@ async function lmAttLoad(){
     evidence[row.code][row.date]={punches:row.punches};
    }
    await db.ref('attendance_evidence').set(evidence);
+   const projection={};
+   for(const x of lmAttWorkHourRows(lmAttWorkspace.rows,lmAttHolidayRanges)){
+    if(!/^\d+$/.test(x.code))continue;
+    const punches=evidence[x.code]?.[x.date]?.punches||[];
+    (projection[x.code]||={})[x.date]={shift:x.shift,status:x.status,hours:x.hours,ot:x.ot,dayOt:x.dayOt,nightOt:x.nightOt,restOt:x.restOt,entry:punches[0]?.stamp||'',exit:punches.length>1?punches[punches.length-1].stamp:'',publishedAt:Date.now()};
+   }
+   await db.ref('manager_attendance_results').set(projection);
+
   }catch(e){errors.push('attendance_evidence: '+(e.code||e.message));}
  }
  lmAttWorkspace.loading=false;
@@ -6602,3 +6610,23 @@ async function lmManagerAppraisalPreview(){
  }catch(e){if(host.isConnected)host.textContent=t('تعذر التحميل: ','Load failed: ')+(e.code||e.message);}
 }
 (function(){const original=lm8Appraisal;lm8Appraisal=function(){return portalIsAdmin()?original():lmManagerAppraisalPreview();};})();
+
+async function lmManagerAttendancePage(){
+ const root=document.getElementById('hr-attendance-view');if(!root)return;
+ const t=hrText,esc=hrEscape,uid=portalAuth.currentUser?.uid;
+ root.innerHTML=hrFeatureShell(t('الحضور والانصراف','Attendance'),'','<div class="hr-panel" data-manager-att>'+t('جاري التحميل','Loading')+'</div>');
+ const host=root.querySelector('[data-manager-att]');
+ try{
+ const access=await lmPortalRequirePermission('attendance','view'),scope=(await db.ref('portal_scope_drafts/'+access.code).once('value')).val();
+ let ref=db.ref(PORTAL_EMPLOYEE_COLLECTION);
+ if(scope?.mode==='own_department'){const own=(await ref.child(access.code).once('value')).val(),field=['الإدارة ','الإدارة'].find(k=>typeof own?.[k]==='string'&&own[k].trim());if(!field)throw Error('SCOPE_DEPARTMENT_MISSING');ref=ref.orderByChild(field).equalTo(own[field]);}else if(scope?.mode!=='all')throw Error('SCOPE_NOT_ENABLED');
+ const staff=Object.entries((await ref.once('value')).val()||{}).filter(([c,e])=>/^\d+$/.test(c)&&e&&typeof e==='object');
+ if(!host.isConnected||portalAuth.currentUser?.uid!==uid)return;
+ host.innerHTML='<input class="hr-feature-input mb-3" data-search placeholder="'+t('بحث بالكود أو الاسم','Search code or name')+'"><div data-list></div><div data-record></div>';
+ const list=host.querySelector('[data-list]'),record=host.querySelector('[data-record]'),search=host.querySelector('[data-search]');
+ let request=0;
+ const draw=()=>{list.replaceChildren();for(const [code,e] of staff.filter(([c,e])=>(c+' '+getEmployeeName(e)).toLowerCase().includes(search.value.toLowerCase()))){const row=document.createElement('div');row.className='flex justify-between items-center border-b border-slate-700/40 p-2';const name=document.createElement('span');name.textContent=code+' — '+getEmployeeName(e);const btn=document.createElement('button');btn.className='portal-action-btn';btn.textContent=t('فتح السجل','Open record');btn.onclick=async()=>{const seq=++request;record.textContent=t('جاري القراءة','Loading');try{await lmPortalRequirePermission('attendance','view');const data=(await db.ref('manager_attendance_results/'+code).once('value')).val();if(seq!==request||!host.isConnected||portalAuth.currentUser?.uid!==uid)return;record.innerHTML='<h3 class="font-bold mt-4">'+esc(name.textContent)+'</h3><p class="text-xs">'+t('آخر نتائج منشورة من محرك الحضور','Last published attendance engine results')+'</p><div class="overflow-x-auto"><table class="hr-feature-table w-full"><thead><tr>'+['التاريخ','الوردية','الحضور','الانصراف','الساعات','إضافي نهاري','إضافي ليلي','إضافي راحة','الحالة'].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+Object.entries(data||{}).sort(([a],[b])=>b.localeCompare(a)).map(([d,x])=>'<tr>'+[d,x.shift,x.entry,x.exit,x.hours,x.dayOt,x.nightOt,x.restOt,x.status].map(v=>'<td>'+esc(String(v??'—'))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(!data?t('لا توجد نتائج منشورة','No published results'):'');}catch(e){if(seq===request)record.textContent=t('تعذر قراءة السجل: ','Unable to read record: ')+(e.code||e.message);}};row.append(name,btn);list.append(row);}};
+ search.oninput=draw;draw();
+ }catch(e){if(host.isConnected)host.textContent=t('تعذر التحميل: ','Load failed: ')+(e.code||e.message);}
+}
+(function(){const original=renderHRFeature;renderHRFeature=function(page){if(page==='attendance'&&!portalIsAdmin())return lmManagerAttendancePage();return original(page);};})();
