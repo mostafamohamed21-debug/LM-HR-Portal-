@@ -6568,3 +6568,34 @@ async function lmManagerOperationalPage(page){
  const previousMission=lmMissionPage;
  lmMissionPage=function(){if(!portalIsAdmin())return lmManagerOperationalPage('missions');return previousMission();};
 })();
+
+
+/* Staff appraisal preview: no persisted scores until appraisal rules are deployed. */
+async function lmManagerAppraisalPreview(){
+ const root=document.getElementById('hr-appraisal-view');if(!root)return;
+ const t=hrText,uid=portalAuth.currentUser?.uid;
+ root.innerHTML=hrFeatureShell(t('تقييم الأداء','Performance appraisal'),t('معاينة نموذج التقييم — لا يتم حفظ الدرجات','Appraisal preview — scores are not saved'),'<div class="hr-panel" id="lm-manager-appraisal-host">'+t('جاري التحميل','Loading')+'</div>');
+ const host=root.querySelector('#lm-manager-appraisal-host');
+ try{
+ const access=await lmPortalRequirePermission('appraisal','view');
+ const scope=(await db.ref('portal_scope_drafts/'+access.code).once('value')).val();
+ let ref=db.ref(PORTAL_EMPLOYEE_COLLECTION);
+ if(scope?.mode==='own_department'){
+ const own=(await ref.child(access.code).once('value')).val();
+ const field=['الإدارة ','الإدارة'].find(k=>typeof own?.[k]==='string'&&own[k].trim());
+ if(!field)throw Error('SCOPE_DEPARTMENT_MISSING');
+ ref=ref.orderByChild(field).equalTo(own[field]);
+ }else if(scope?.mode!=='all')throw Error('SCOPE_NOT_ENABLED');
+ const staff=Object.entries((await ref.once('value')).val()||{}).filter(([c,e])=>/^\d+$/.test(c)&&e&&typeof e==='object');
+ await lmPortalRequirePermission('appraisal','view');
+ if(!host.isConnected||portalAuth.currentUser?.uid!==uid)return;
+ const criteria=[['جودة العمل','Quality',30],['الإنتاجية','Productivity',25],['الحضور والالتزام','Attendance',20],['التعاون والسلوك','Teamwork',15],['المبادرة والتطوير','Initiative',10]];
+ const esc=hrEscape;
+ host.innerHTML='<div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-5">'+hrCard(t('الموظفون في النطاق','Employees in scope'),String(staff.length),'')+hrCard(t('التقييمات المحفوظة','Saved reviews'),'—',t('غير مربوط','Not connected'))+hrCard(t('نتيجة المعاينة','Preview score'),'<span id="lm-ma-score">—</span>','')+'</div><div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5"><label>'+t('دورة التقييم','Review cycle')+'<input type="month" class="hr-feature-input block w-full mt-2" data-cycle></label><label>'+t('الموظف','Employee')+'<select class="hr-feature-input block w-full mt-2" data-employee><option value="">'+t('اختر الموظف','Select employee')+'</option>'+staff.map(([c,e])=>'<option value="'+esc(c)+'">'+esc(c+' — '+getEmployeeName(e))+'</option>').join('')+'</select></label></div><div data-form hidden><div class="grid grid-cols-1 md:grid-cols-2 gap-4">'+criteria.map(([ar,en,w],i)=>'<div class="glass-card rounded-xl p-4"><div class="flex justify-between"><strong>'+esc(t(ar,en))+'</strong><span>'+w+'%</span></div><div class="flex items-center gap-3 mt-4"><input type="range" min="0" max="100" value="0" class="w-full accent-sky-500" data-score="'+i+'"><output data-value="'+i+'">0</output></div></div>').join('')+'</div><label class="block mt-4">'+t('ملاحظات المدير','Manager notes')+'<textarea class="hr-feature-input block w-full mt-2" rows="3"></textarea></label><p class="text-amber-300 text-sm mt-3">'+t('الأوزان مقترحة، والنتيجة للمعاينة فقط دون أثر مالي.','Proposed weights; preview only, no payroll effect.')+'</p></div>';
+ host.querySelector('[data-cycle]').value=essCairoDay(Date.now()).slice(0,7);
+ const form=host.querySelector('[data-form]'),select=host.querySelector('[data-employee]');
+ const score=()=>{let sum=0;host.querySelectorAll('[data-score]').forEach(el=>{const i=Number(el.dataset.score),v=Number(el.value);sum+=v*criteria[i][2]/100;host.querySelector('[data-value="'+i+'"]').textContent=v;});const out=host.querySelector('#lm-ma-score');if(out)out.textContent=select.value?sum.toFixed(1)+'%':'—';};
+ select.onchange=()=>{form.hidden=!select.value;form.querySelectorAll('input').forEach(el=>el.value=0);form.querySelector('textarea').value='';score();};form.oninput=score;
+ }catch(e){if(host.isConnected)host.textContent=t('تعذر التحميل: ','Load failed: ')+(e.code||e.message);}
+}
+(function(){const original=lm8Appraisal;lm8Appraisal=function(){return portalIsAdmin()?original():lmManagerAppraisalPreview();};})();
