@@ -2788,11 +2788,28 @@ async function lmAppraisalLoadEvidence(){
  if(!p||link.month!==lmPayrollState.month)throw Error(t('تعذر تحميل الدورة','Cycle unavailable'));
  const evidence=link.appraisalEvidence;if(!evidence||evidence.month!==link.month)throw Error(t('المؤشرات غير متاحة','Evidence unavailable'));
  const esc=x=>escapeHtml(String(x??'—'));
- const headers=[t('الكود','Code'),t('الموظف','Employee'),t('حضور مكتمل','Verified attendance'),t('أيام عمل بلا بصمة للمراجعة','Unpunched workdays for review'),t('تأخير / انصراف مبكر (دقيقة)','Late / early (minutes)'),t('جزاءات معتمدة','Approved sanctions'),t('طلبات مرضي معتمدة','Approved sick requests'),t('طلبات إجازة معتمدة','Approved leave requests')];
- out.innerHTML='<table class="hr-feature-table w-full"><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+lmPayCycleEmployees(p).filter(e=>!lm23IsArchived(e)).map(e=>{const c=String(getEmployeeCode(e)),v=evidence.rows[c]||{};return '<tr data-code="'+esc(c)+'" data-name="'+esc(lmBilingualSearch(c,e))+'" data-dept="'+esc(String(lmBilingualDepartment(e)))+'">'+[c,getEmployeeName(e),v.attended||0,v.unpunched||0,v.minutes??'—',v.sanctions||0,v.sick||0,v.leave||0].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>';}).join('')+'</tbody></table>';
+ const headers=[t('الكود','Code'),t('الموظف','Employee'),t('حضور مكتمل','Verified attendance'),t('أيام عمل بلا بصمة للمراجعة','Unpunched workdays for review'),t('تأخير / انصراف مبكر (دقيقة)','Late / early (minutes)'),t('جزاءات معتمدة','Approved sanctions'),t('طلبات مرضي معتمدة','Approved sick requests'),t('طلبات إجازة معتمدة','Approved leave requests'),t('معاينة التقييم','Score preview')];
+ out.innerHTML='<table class="hr-feature-table w-full"><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+lmPayCycleEmployees(p).filter(e=>!lm23IsArchived(e)).map(e=>{const c=String(getEmployeeCode(e)),v=evidence.rows[c]||{};return '<tr data-code="'+esc(c)+'" data-name="'+esc(lmBilingualSearch(c,e))+'" data-dept="'+esc(String(lmBilingualDepartment(e)))+'">'+[c,getEmployeeName(e),v.attended||0,v.unpunched||0,v.minutes??'—',v.sanctions||0,v.sick||0,v.leave||0].map(x=>'<td>'+esc(x)+'</td>').join('')+'<td><button type="button" class="portal-ghost-btn" data-appraisal-code="'+esc(c)+'">'+t('تقييم','Review')+'</button></td></tr>';}).join('')+'</tbody></table>';
+ out.querySelectorAll('[data-appraisal-code]').forEach(btn=>btn.onclick=()=>lmAppraisalScorePreview(btn.dataset.appraisalCode,evidence,p));
  lm8AppraisalFilter();
  status.textContent=p.start+' → '+p.lastAttendanceDate+' — '+t('معاينة فقط؛ عدم وجود بصمة لا يثبت الغياب، والمرضي لا يخصم درجات.','Preview only; missing punches do not establish absence; sick leave does not deduct points.');
  }catch(e){status.textContent=e.message;}
+}
+const LM_APPRAISAL_WEIGHTS=Object.freeze([30,25,20,15,10]);
+function lmAppraisalWeightedScore(values){
+ if(values.length!==5||values.some(v=>v===null||!Number.isFinite(v)||v<0||v>100))return null;
+ return Math.round(values.reduce((n,v,i)=>n+v*LM_APPRAISAL_WEIGHTS[i]/100,0)*100)/100;
+}
+function lmAppraisalScorePreview(code,evidence,period){
+ if(!portalIsAdmin())return;
+ const t=hrText,e=allEmployees.find(x=>String(getEmployeeCode(x))===code),v=evidence.rows[code];if(!e||!v)return;
+ document.getElementById('lm-appraisal-score-dialog')?.remove();
+ const d=document.createElement('dialog');d.id='lm-appraisal-score-dialog';d.dir=currentLang==='ar'?'rtl':'ltr';d.style.cssText='position:fixed;inset:0;margin:auto;width:min(620px,94vw);max-height:85vh;overflow:auto;padding:24px;border:1px solid #64748b;border-radius:14px;background:#101d35;color:#e2e8f0';
+ const esc=x=>escapeHtml(String(x??'—'));
+ const labels=[t('جودة العمل','Quality'),t('الإنتاجية وتحقيق الأهداف','Productivity'),t('الحضور والانضباط','Attendance and reliability'),t('التعاون والسلوك','Teamwork and conduct'),t('المبادرة والتطوير','Initiative')];
+ d.innerHTML='<h2 class="text-xl font-bold mb-3">'+esc(getEmployeeName(e))+' — '+esc(code)+'</h2><p class="mb-3">'+esc(period.start+' → '+period.lastAttendanceDate)+'</p><p class="mb-3 text-sm">'+esc(t('معاينة حسابية فقط. أدخل درجات تجريبية من 100؛ لا حفظ ولا اعتماد.','Calculation preview only. Enter trial scores out of 100; no saving or approval.'))+'</p><p class="mb-3 text-sm">'+esc(t('حضور مكتمل: ','Verified days: ')+v.attended+' | '+t('بلا بصمة للمراجعة: ','Unpunched for review: ')+v.unpunched+' | '+t('دقائق غير مغطاة: ','Uncovered minutes: ')+(v.minutes??'—')+' | '+t('جزاءات: ','Sanctions: ')+v.sanctions+' | '+t('مرضي: ','Sick: ')+v.sick)+'</p>'+labels.map((label,i)=>'<label class="flex items-center justify-between gap-3 mb-3"><span>'+esc(label)+' ('+LM_APPRAISAL_WEIGHTS[i]+'%)</span><input class="hr-feature-input" style="width:100px" type="number" min="0" max="100" step="0.1" data-score="'+i+'" placeholder="—"></label>').join('')+'<p id="lm-appraisal-total" class="text-xl font-bold text-sky-300 my-4">— / 100</p><p class="text-sm mb-3">'+esc(t('لا تخصم درجات المرضي تلقائياً؛ لا تعتبر البصمات الناقصة غياباً ولا تكرر أثر المخالفة.','No automatic sick-leave deduction; missing punches are not absence; avoid duplicate incident deductions.'))+'</p><button class="portal-ghost-btn" type="button">'+esc(t('إغلاق','Close'))+'</button>';
+ document.body.append(d);d.querySelector('button').onclick=()=>d.close();d.addEventListener('close',()=>d.remove(),{once:true});
+ const inputs=[...d.querySelectorAll('[data-score]')];const refresh=()=>{const total=lmAppraisalWeightedScore(inputs.map(x=>x.value===''||!x.validity.valid?null:Number(x.value)));d.querySelector('#lm-appraisal-total').textContent=(total===null?'—':total.toFixed(2))+' / 100';};inputs.forEach(x=>x.addEventListener('input',refresh));d.showModal();
 }
 let lmAppraisalPage=1;
 function lm8AppraisalFilter(page=1){
