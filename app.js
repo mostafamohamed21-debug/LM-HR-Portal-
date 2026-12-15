@@ -6695,7 +6695,7 @@ async function lmManagerAppraisalPreview(){
  if(!field)throw Error('SCOPE_DEPARTMENT_MISSING');
  ref=ref.orderByChild(field).equalTo(own[field]);
  }else throw Error('SCOPE_NOT_ENABLED');
- const staff=Object.entries((await ref.once('value')).val()||{}).filter(([c,e])=>/^\d+$/.test(c)&&e&&typeof e==='object'&&!lm23IsArchived(e));
+ const staff=Object.entries((await ref.once('value')).val()||{}).filter(([c,e])=>/^\d+$/.test(c)&&c!==String(access.code)&&e&&typeof e==='object'&&!lm23IsArchived(e));
  await lmPortalRequirePermission('appraisal','view');
  if(!host.isConnected||portalAuth.currentUser?.uid!==uid)return;
  const criteria=[['جودة العمل','Quality',30],['الإنتاجية','Productivity',25],['الحضور والالتزام','Attendance',20],['التعاون والسلوك','Teamwork',15],['المبادرة والتطوير','Initiative',10]];
