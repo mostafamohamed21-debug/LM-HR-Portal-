@@ -569,14 +569,14 @@
     "portal_activation": {
       "$code": {
         ".write": "(auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') && $code.matches(/^[0-9]+$/) && $code !== '778' && root.child('employees_v2').child($code).exists() && newData.exists()",
-        ".validate": "newData.hasChildren(['status','tokenHash','role','actorUid','updatedAt','auditId']) && (newData.child('role').val() === 'staff' || ($code === '2' && newData.child('role').val() === 'commercial_technical_director')) && ((newData.child('status').val() === 'Pending' && newData.child('tokenHash').isString() && newData.child('tokenHash').val().matches(/^[a-f0-9]{64}$/) && newData.child('actorUid').val() === auth.uid && newData.child('updatedAt').val() === now) || (data.child('status').val() === 'Pending' && newData.child('status').val() === 'Cancelled' && newData.child('tokenHash').val() === '')) && (newData.child('role').val() !== 'commercial_technical_director' || (((newData.child('permissions/dashboard/view').val() === true || newData.child('permissions/employees/view').val() === true || newData.child('permissions/attendance/view').val() === true || newData.child('permissions/payroll/view').val() === true || newData.child('permissions/appraisal/view').val() === true || newData.child('permissions/leave/view').val() === true || newData.child('permissions/service-center/view').val() === true) && (newData.child('permissions/leave/view').val() !== true || newData.child('permissions/employees/view').val() === true)))) && (newData.child('permissions/milk-bonus/view').val() !== true || newData.child('permissions/payroll/view').val() === true)",
+        ".validate": "newData.hasChildren(['status','tokenHash','role','actorUid','updatedAt','auditId']) && (newData.child('role').val() === 'staff' || ($code === '2' && newData.child('role').val() === 'commercial_technical_director')) && ((newData.child('status').val() === 'Pending' && newData.child('tokenHash').isString() && newData.child('tokenHash').val().matches(/^[a-f0-9]{64}$/) && newData.child('actorUid').val() === auth.uid && newData.child('updatedAt').val() === now) || (data.child('status').val() === 'Pending' && newData.child('status').val() === 'Cancelled' && newData.child('tokenHash').val() === '')) && (newData.child('role').val() !== 'commercial_technical_director' || (((newData.child('permissions/dashboard/view').val() === true || newData.child('permissions/employees/view').val() === true || newData.child('permissions/attendance/view').val() === true || newData.child('permissions/payroll/view').val() === true || newData.child('permissions/appraisal/view').val() === true || newData.child('permissions/leave/view').val() === true || newData.child('permissions/service-center/view').val() === true) && (newData.child('permissions/leave/view').val() !== true || newData.child('permissions/employees/view').val() === true)))) && (newData.child('permissions/milk-bonus/view').val() !== true || newData.child('permissions/payroll/view').val() === true) && (newData.child('permissions/payroll-cycle/view').val() !== true || newData.child('permissions/payroll/view').val() === true)",
         "permissions": {
           ".read": "auth != null && root.child('portal_activation_claims').child($code).child('authUid').val() === auth.uid && root.child('portal_activation_claims').child($code).child('proof').val() === data.parent().child('tokenHash').val() && data.parent().child('status').val() === 'Pending' && now - data.parent().child('updatedAt').val() <= 86400000",
           "$module": {
             "$action": {
-              ".validate": "(true) && (newData.parent().parent().parent().child('role').val() !== 'commercial_technical_director' || (($action === 'view' || ($action === 'approve' && ($module === 'leave' || $module === 'service-center' || $module === 'milk-bonus'))) && ($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center' || $module === 'milk-bonus') && newData.val() === true)) && ($module !== 'milk-bonus' || ($action === 'view' || ($code === '122' && ($action === 'create' || $action === 'edit' || $action === 'delete')) || (($code === '110' || $code === '2') && $action === 'approve'))) && ($module !== 'forms-library' || ($action === 'view' || ($code === '128' && ($action === 'create' || $action === 'edit' || $action === 'delete'))))"
+              ".validate": "(true) && (newData.parent().parent().parent().child('role').val() !== 'commercial_technical_director' || (($action === 'view' || ($module === 'payroll-cycle' && ($action === 'create' || $action === 'edit' || $action === 'delete')) || ($action === 'approve' && ($module === 'leave' || $module === 'service-center' || $module === 'milk-bonus' || $module === 'payroll-cycle'))) && ($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center' || $module === 'milk-bonus' || $module === 'payroll-cycle') && newData.val() === true)) && ($module !== 'milk-bonus' || ($action === 'view' || ($code === '122' && ($action === 'create' || $action === 'edit' || $action === 'delete')) || (($code === '110' || $code === '2') && $action === 'approve'))) && ($module !== 'forms-library' || ($action === 'view' || ($code === '128' && ($action === 'create' || $action === 'edit' || $action === 'delete')))) && ($module !== 'payroll-cycle' || ($action === 'view' || $action === 'create' || $action === 'edit' || $action === 'delete' || (($action === 'approve') && ($code === '110' || $code === '2'))))"
             },
-            ".validate": "(true) && (newData.parent().parent().child('role').val() !== 'commercial_technical_director' || (($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center' || $module === 'milk-bonus') && newData.child('view').val() === true)) && ($module !== 'milk-bonus' || (newData.child('view').val() === true && newData.parent().child('payroll/view').val() === true && ($code === '122' || $code === '110' || $code === '2'))) && ($module !== 'forms-library' || (newData.child('view').val() === true && ($code === '20' || $code === '128' || $code === '120' || $code === '522')))"
+            ".validate": "(true) && (newData.parent().parent().child('role').val() !== 'commercial_technical_director' || (($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center' || $module === 'milk-bonus' || $module === 'payroll-cycle') && newData.child('view').val() === true)) && ($module !== 'milk-bonus' || (newData.child('view').val() === true && newData.parent().child('payroll/view').val() === true && ($code === '122' || $code === '110' || $code === '2'))) && ($module !== 'forms-library' || (newData.child('view').val() === true && ($code === '20' || $code === '128' || $code === '120' || $code === '522'))) && ($module !== 'payroll-cycle' || (newData.child('view').val() === true && newData.parent().child('payroll/view').val() === true && ($code === '122' || $code === '110' || $code === '2')))"
           }
         },
         "role": {
@@ -607,13 +607,13 @@
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
         ".write": "((auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') && newData.exists()) || (auth != null && auth.uid === $uid && !data.exists() && newData.exists() && auth.token.email === ('portal-' + newData.child('code').val() + '@staff.lactomisr.invalid') && root.child('portal_activation_claims').child(newData.child('code').val()).child('authUid').val() === auth.uid && root.child('portal_activation_claims').child(newData.child('code').val()).child('proof').val() === root.child('portal_activation').child(newData.child('code').val()).child('tokenHash').val() && root.child('portal_activation').child(newData.child('code').val()).child('status').val() === 'Pending' && now >= root.child('portal_activation').child(newData.child('code').val()).child('updatedAt').val() && now - root.child('portal_activation').child(newData.child('code').val()).child('updatedAt').val() <= 86400000 && newData.child('role').val() === root.child('portal_activation').child(newData.child('code').val()).child('role').val() && newData.child('status').val() === 'Active')",
-        ".validate": "newData.hasChildren(['code','role','status']) && newData.child('code').isString() && newData.child('code').val().matches(/^[0-9]+$/) && newData.child('code').val() !== '778' && (newData.child('role').val() === 'staff' || newData.child('role').val() === 'security' || (newData.child('code').val() === '2' && newData.child('role').val() === 'commercial_technical_director')) && (newData.child('status').val() === 'Active' || newData.child('status').val() === 'Stopped') && (!data.exists() || newData.child('code').val() === data.child('code').val()) && (newData.child('role').val() !== 'commercial_technical_director' || (((newData.child('permissions/dashboard/view').val() === true || newData.child('permissions/employees/view').val() === true || newData.child('permissions/attendance/view').val() === true || newData.child('permissions/payroll/view').val() === true || newData.child('permissions/appraisal/view').val() === true || newData.child('permissions/leave/view').val() === true || newData.child('permissions/service-center/view').val() === true) && (newData.child('permissions/leave/view').val() !== true || newData.child('permissions/employees/view').val() === true)))) && (newData.child('permissions/milk-bonus/view').val() !== true || newData.child('permissions/payroll/view').val() === true)",
+        ".validate": "newData.hasChildren(['code','role','status']) && newData.child('code').isString() && newData.child('code').val().matches(/^[0-9]+$/) && newData.child('code').val() !== '778' && (newData.child('role').val() === 'staff' || newData.child('role').val() === 'security' || (newData.child('code').val() === '2' && newData.child('role').val() === 'commercial_technical_director')) && (newData.child('status').val() === 'Active' || newData.child('status').val() === 'Stopped') && (!data.exists() || newData.child('code').val() === data.child('code').val()) && (newData.child('role').val() !== 'commercial_technical_director' || (((newData.child('permissions/dashboard/view').val() === true || newData.child('permissions/employees/view').val() === true || newData.child('permissions/attendance/view').val() === true || newData.child('permissions/payroll/view').val() === true || newData.child('permissions/appraisal/view').val() === true || newData.child('permissions/leave/view').val() === true || newData.child('permissions/service-center/view').val() === true) && (newData.child('permissions/leave/view').val() !== true || newData.child('permissions/employees/view').val() === true)))) && (newData.child('permissions/milk-bonus/view').val() !== true || newData.child('permissions/payroll/view').val() === true) && (newData.child('permissions/payroll-cycle/view').val() !== true || newData.child('permissions/payroll/view').val() === true)",
         "permissions": {
           ".validate": "(auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || newData.hasChildren()",
           "$module": {
-            ".validate": "((auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || newData.hasChildren()) && (newData.parent().parent().child('role').val() !== 'commercial_technical_director' || (($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center' || $module === 'milk-bonus') && newData.child('view').val() === true)) && ($module !== 'milk-bonus' || (newData.child('view').val() === true && newData.parent().child('payroll/view').val() === true && (newData.parent().parent().child('code').val() === '122' || newData.parent().parent().child('code').val() === '110' || newData.parent().parent().child('code').val() === '2'))) && ($module !== 'forms-library' || (newData.child('view').val() === true && (newData.parent().parent().child('code').val() === '20' || newData.parent().parent().child('code').val() === '128' || newData.parent().parent().child('code').val() === '120' || newData.parent().parent().child('code').val() === '522')))",
+            ".validate": "((auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || newData.hasChildren()) && (newData.parent().parent().child('role').val() !== 'commercial_technical_director' || (($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center' || $module === 'milk-bonus' || $module === 'payroll-cycle') && newData.child('view').val() === true)) && ($module !== 'milk-bonus' || (newData.child('view').val() === true && newData.parent().child('payroll/view').val() === true && (newData.parent().parent().child('code').val() === '122' || newData.parent().parent().child('code').val() === '110' || newData.parent().parent().child('code').val() === '2'))) && ($module !== 'forms-library' || (newData.child('view').val() === true && (newData.parent().parent().child('code').val() === '20' || newData.parent().parent().child('code').val() === '128' || newData.parent().parent().child('code').val() === '120' || newData.parent().parent().child('code').val() === '522'))) && ($module !== 'payroll-cycle' || (newData.child('view').val() === true && newData.parent().child('payroll/view').val() === true && (newData.parent().parent().child('code').val() === '122' || newData.parent().parent().child('code').val() === '110' || newData.parent().parent().child('code').val() === '2')))",
             "$action": {
-              ".validate": "(newData.isBoolean() && ((auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || newData.val() === false || root.child('portal_activation').child(newData.parent().parent().parent().child('code').val()).child('permissions').child($module).child($action).val() === true)) && (newData.parent().parent().parent().child('role').val() !== 'commercial_technical_director' || (($action === 'view' || ($action === 'approve' && ($module === 'leave' || $module === 'service-center' || $module === 'milk-bonus'))) && ($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center' || $module === 'milk-bonus') && newData.val() === true)) && ($module !== 'milk-bonus' || ($action === 'view' || (newData.parent().parent().parent().child('code').val() === '122' && ($action === 'create' || $action === 'edit' || $action === 'delete')) || ((newData.parent().parent().parent().child('code').val() === '110' || newData.parent().parent().parent().child('code').val() === '2') && $action === 'approve'))) && ($module !== 'forms-library' || ($action === 'view' || (newData.parent().parent().parent().child('code').val() === '128' && ($action === 'create' || $action === 'edit' || $action === 'delete'))))"
+              ".validate": "(newData.isBoolean() && ((auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || newData.val() === false || root.child('portal_activation').child(newData.parent().parent().parent().child('code').val()).child('permissions').child($module).child($action).val() === true)) && (newData.parent().parent().parent().child('role').val() !== 'commercial_technical_director' || (($action === 'view' || ($module === 'payroll-cycle' && ($action === 'create' || $action === 'edit' || $action === 'delete')) || ($action === 'approve' && ($module === 'leave' || $module === 'service-center' || $module === 'milk-bonus' || $module === 'payroll-cycle'))) && ($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center' || $module === 'milk-bonus' || $module === 'payroll-cycle') && newData.val() === true)) && ($module !== 'milk-bonus' || ($action === 'view' || (newData.parent().parent().parent().child('code').val() === '122' && ($action === 'create' || $action === 'edit' || $action === 'delete')) || ((newData.parent().parent().parent().child('code').val() === '110' || newData.parent().parent().parent().child('code').val() === '2') && $action === 'approve'))) && ($module !== 'forms-library' || ($action === 'view' || (newData.parent().parent().parent().child('code').val() === '128' && ($action === 'create' || $action === 'edit' || $action === 'delete')))) && ($module !== 'payroll-cycle' || ($action === 'view' || $action === 'create' || $action === 'edit' || $action === 'delete' || (($action === 'approve') && (newData.parent().parent().parent().child('code').val() === '110' || newData.parent().parent().parent().child('code').val() === '2'))))"
             }
           }
         },
@@ -641,7 +641,7 @@
       ".read": "(auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('view').val() === true && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('view').val() === true)",
       "$cycle": {
         "$code": {
-          ".write": "$cycle.matches(/^[0-9]{4}-[0-9]{2}$/) && $code.matches(/^[0-9]+$/) && !root.child('payroll_approvals').child($cycle).child($code).exists() && !root.child('payroll_published').child($code).child($cycle).exists() && ((!data.exists() && newData.exists() && ((auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('view').val() === true && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('create').val() === true))) || (data.exists() && newData.exists() && ((auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('view').val() === true && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('edit').val() === true))) || (data.exists() && !newData.exists() && ((auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('view').val() === true && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('delete').val() === true))))",
+          ".write": "!root.child('payroll_cycle_sources').child($cycle).exists() && ($cycle.matches(/^[0-9]{4}-[0-9]{2}$/) && $code.matches(/^[0-9]+$/) && !root.child('payroll_approvals').child($cycle).child($code).exists() && !root.child('payroll_published').child($code).child($cycle).exists() && ((!data.exists() && newData.exists() && ((auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('view').val() === true && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('create').val() === true))) || (data.exists() && newData.exists() && ((auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('view').val() === true && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('edit').val() === true))) || (data.exists() && !newData.exists() && ((auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('view').val() === true && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('delete').val() === true)))))",
           ".validate": "newData.hasChildren(['gross','net','actorUid','updatedAt']) && newData.child('gross').isNumber() && newData.child('net').isNumber() && newData.child('gross').val() >= 0 && newData.child('net').val() >= 0 && newData.child('actorUid').val() === auth.uid && newData.child('updatedAt').val() === now"
         }
       }
@@ -650,7 +650,7 @@
       ".read": "(auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('view').val() === true && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('view').val() === true)",
       "$cycle": {
         "$code": {
-          ".write": "$cycle.matches(/^[0-9]{4}-[0-9]{2}$/) && $code.matches(/^[0-9]+$/) && !data.exists() && newData.exists() && ((auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('view').val() === true && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('approve').val() === true)) && root.child(\"payroll_drafts\").child($cycle).child($code).exists()",
+          ".write": "!root.child('payroll_cycle_sources').child($cycle).exists() && ($cycle.matches(/^[0-9]{4}-[0-9]{2}$/) && $code.matches(/^[0-9]+$/) && !data.exists() && newData.exists() && ((auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('view').val() === true && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('approve').val() === true)) && root.child(\"payroll_drafts\").child($cycle).child($code).exists())",
           ".validate": "newData.hasChildren(['actorUid','updatedAt']) && newData.child('actorUid').val() === auth.uid && newData.child('updatedAt').val() === now",
           "actorUid": {
             ".validate": "newData.isString()"
@@ -669,8 +669,8 @@
       "$code": {
         ".read": "auth != null && root.child('ess_accounts').child($code).child('authUid').val() === auth.uid && root.child('ess_accounts').child($code).child('status').val() === 'Active'",
         "$cycle": {
-          ".write": "$cycle.matches(/^[0-9]{4}-[0-9]{2}$/) && $code.matches(/^[0-9]+$/) && !data.exists() && newData.exists() && ((auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('view').val() === true && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('approve').val() === true)) && root.child('payroll_approvals').child($cycle).child($code).exists()",
-          ".validate": "newData.hasChildren(['gross','net','actorUid','updatedAt']) && newData.child('gross').isNumber() && newData.child('net').isNumber() && newData.child('gross').val() >= 0 && newData.child('net').val() >= 0 && newData.child('actorUid').val() === auth.uid && newData.child('updatedAt').val() === now && newData.child('gross').val() === root.child('payroll_drafts').child($cycle).child($code).child('gross').val() && newData.child('net').val() === root.child('payroll_drafts').child($cycle).child($code).child('net').val()",
+          ".write": "((!root.child('payroll_cycle_sources').child($cycle).exists() && ($cycle.matches(/^[0-9]{4}-[0-9]{2}$/) && $code.matches(/^[0-9]+$/) && !data.exists() && newData.exists() && ((auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('view').val() === true && root.child('portal_access').child(auth.uid).child('permissions').child('payroll').child('approve').val() === true)) && root.child('payroll_approvals').child($cycle).child($code).exists())) || ($cycle.matches(/^[0-9]{4}-(0[1-9]|1[0-2])$/) && $code.matches(/^[0-9]+$/) && !data.exists() && newData.exists() && (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/approve').val() === true) && root.child('payroll_cycle_final').child($cycle).exists() && root.child('payroll_cycle_sources').child($cycle).child('rows').child($code).exists()))",
+          ".validate": "(newData.hasChildren(['gross','net','actorUid','updatedAt']) && newData.child('gross').isNumber() && newData.child('net').isNumber() && newData.child('gross').val() >= 0 && newData.child('net').val() >= 0 && newData.child('actorUid').val() === auth.uid && newData.child('updatedAt').val() === now) && ((!root.child('payroll_cycle_sources').child($cycle).exists() && (newData.hasChildren(['gross','net','actorUid','updatedAt']) && newData.child('gross').isNumber() && newData.child('net').isNumber() && newData.child('gross').val() >= 0 && newData.child('net').val() >= 0 && newData.child('actorUid').val() === auth.uid && newData.child('updatedAt').val() === now && newData.child('gross').val() === root.child('payroll_drafts').child($cycle).child($code).child('gross').val() && newData.child('net').val() === root.child('payroll_drafts').child($cycle).child($code).child('net').val())) || (root.child('payroll_cycle_final').child($cycle).exists() && ((root.child('payroll_cycle_drafts').child($cycle).child(root.child('payroll_cycle_final').child($cycle).child('batch').val()).child('rows').child($code).exists() && newData.child('gross').val() === root.child('payroll_cycle_drafts').child($cycle).child(root.child('payroll_cycle_final').child($cycle).child('batch').val()).child('rows').child($code).child('input/gross').val() && newData.child('net').val() === root.child('payroll_cycle_drafts').child($cycle).child(root.child('payroll_cycle_final').child($cycle).child('batch').val()).child('rows').child($code).child('calc/net').val()) || (!root.child('payroll_cycle_drafts').child($cycle).child(root.child('payroll_cycle_final').child($cycle).child('batch').val()).child('rows').child($code).exists() && newData.child('gross').val() === root.child('payroll_cycle_sources').child($cycle).child('rows').child($code).child('input/gross').val() && newData.child('net').val() === root.child('payroll_cycle_sources').child($cycle).child('rows').child($code).child('calc/net').val()))))",
           "gross": {
             ".validate": "newData.isNumber()"
           },
@@ -1246,6 +1246,345 @@
         "$other": {
           ".validate": false
         }
+      }
+    },
+    "payroll_cycle_sources": {
+      ".read": "(auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true) || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true) || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true)",
+      "$cycle": {
+        ".write": "(auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') && $cycle.matches(/^[0-9]{4}-(0[1-9]|1[0-2])$/) && newData.exists() && !root.child('payroll_cycle_drafts').child($cycle).exists() && !root.child('payroll_cycle_final').child($cycle).exists() && !root.child('payroll_approvals').child($cycle).exists()",
+        ".validate": "newData.hasChildren(['start', 'endExclusive', 'publishedAt', 'actorUid', 'config', 'rows']) && (newData.child('start').val() < newData.child('endExclusive').val())",
+        "start": {
+          ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
+        },
+        "endExclusive": {
+          ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)"
+        },
+        "publishedAt": {
+          ".validate": "newData.val() === now"
+        },
+        "actorUid": {
+          ".validate": "newData.val() === auth.uid"
+        },
+        "config": {
+          ".validate": "newData.hasChildren(['taxPhone', 'taxTransport', 'taxGlasses', 'insuranceMin', 'insuranceMax']) && (newData.child('insuranceMax').val() >= newData.child('insuranceMin').val())",
+          "taxPhone": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1"
+          },
+          "taxTransport": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1"
+          },
+          "taxGlasses": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1"
+          },
+          "insuranceMin": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+          },
+          "insuranceMax": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "rows": {
+          "$code": {
+            ".validate": "newData.hasChildren(['input', 'calc', 'name']) && ($code.matches(/^[0-9]+$/) && root.child('employees_v2').child($code).exists() && newData.child('calc/net').val() >= newData.child('calc/earning').val() - newData.child('calc/deductions').val() - 0.011 && newData.child('calc/net').val() <= newData.child('calc/earning').val() - newData.child('calc/deductions').val() + 0.011)",
+            "input": {
+              ".validate": "newData.hasChildren(['gross', 'insurance', 'phone', 'transport', 'glasses', 'bonus', 'meal', 'overtime', 'other', 'penalty', 'loan', 'medical', 'absence', 'lateness', 'included', 'insured', 'secondary']) && (true)",
+              "gross": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "insurance": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "phone": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "transport": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "glasses": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "bonus": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "meal": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "overtime": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "other": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "penalty": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "loan": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "medical": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "absence": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "lateness": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "included": {
+                ".validate": "newData.isBoolean()"
+              },
+              "insured": {
+                ".validate": "newData.isBoolean()"
+              },
+              "secondary": {
+                ".validate": "newData.isBoolean()"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
+            "calc": {
+              ".validate": "newData.hasChildren(['earning', 'deductions', 'net', 'insuranceEmployee', 'employerInsurance', 'tax', 'martyrs']) && (true)",
+              "earning": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "deductions": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "net": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "insuranceEmployee": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "employerInsurance": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "tax": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "martyrs": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "payroll_cycle_drafts": {
+      ".read": "(auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true) || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true) || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true)",
+      "$cycle": {
+        "$batch": {
+          ".write": "$cycle.matches(/^[0-9]{4}-(0[1-9]|1[0-2])$/) && $batch.matches(/^[A-Za-z0-9_-]{8,64}$/) && root.child('payroll_cycle_sources').child($cycle).exists() && !root.child('payroll_cycle_final').child($cycle).exists() && !root.child('payroll_cycle_submissions').child($cycle).child($batch).exists() && ((!data.exists() && newData.exists() && ((auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/create').val() === true) || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/create').val() === true) || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/create').val() === true))) || (data.exists() && newData.exists() && ((auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/edit').val() === true) || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/edit').val() === true) || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/edit').val() === true))) || (data.exists() && !newData.exists() && ((auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/delete').val() === true) || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/delete').val() === true) || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/delete').val() === true))))",
+          ".validate": "newData.hasChildren(['actorUid', 'updatedAt', 'sourceVersion', 'previousVersion']) && (true)",
+          "actorUid": {
+            ".validate": "newData.val() === auth.uid"
+          },
+          "updatedAt": {
+            ".validate": "newData.val() === now"
+          },
+          "sourceVersion": {
+            ".validate": "newData.val() === root.child('payroll_cycle_sources').child($cycle).child('publishedAt').val()"
+          },
+          "previousVersion": {
+            ".validate": "(!data.parent().exists() && newData.val() === 0) || (data.parent().exists() && newData.val() === data.parent().child('updatedAt').val())"
+          },
+          "rows": {
+            "$code": {
+              ".validate": "newData.hasChildren(['input', 'calc']) && ($code.matches(/^[0-9]+$/) && root.child('payroll_cycle_sources').child($cycle).child('rows').child($code).exists() && newData.child('input/gross').val() === root.child('payroll_cycle_sources').child($cycle).child('rows').child($code).child('input/gross').val() && newData.child('input/insurance').val() === root.child('payroll_cycle_sources').child($cycle).child('rows').child($code).child('input/insurance').val() && newData.child('input/overtime').val() === root.child('payroll_cycle_sources').child($cycle).child('rows').child($code).child('input/overtime').val() && newData.child('input/penalty').val() === root.child('payroll_cycle_sources').child($cycle).child('rows').child($code).child('input/penalty').val() && newData.child('input/absence').val() === root.child('payroll_cycle_sources').child($cycle).child('rows').child($code).child('input/absence').val() && newData.child('input/lateness').val() === root.child('payroll_cycle_sources').child($cycle).child('rows').child($code).child('input/lateness').val() && newData.child('input/insured').val() === root.child('payroll_cycle_sources').child($cycle).child('rows').child($code).child('input/insured').val() && newData.child('input/secondary').val() === root.child('payroll_cycle_sources').child($cycle).child('rows').child($code).child('input/secondary').val() && newData.child('input/included').val() === root.child('payroll_cycle_sources').child($cycle).child('rows').child($code).child('input/included').val() && newData.child('calc/net').val() >= newData.child('calc/earning').val() - newData.child('calc/deductions').val() - 0.011 && newData.child('calc/net').val() <= newData.child('calc/earning').val() - newData.child('calc/deductions').val() + 0.011)",
+              "input": {
+                ".validate": "newData.hasChildren(['gross', 'insurance', 'phone', 'transport', 'glasses', 'bonus', 'meal', 'overtime', 'other', 'penalty', 'loan', 'medical', 'absence', 'lateness', 'included', 'insured', 'secondary']) && (true)",
+                "gross": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "insurance": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "phone": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "transport": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "glasses": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "bonus": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "meal": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "overtime": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "other": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "penalty": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "loan": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "medical": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "absence": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "lateness": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "included": {
+                  ".validate": "newData.isBoolean()"
+                },
+                "insured": {
+                  ".validate": "newData.isBoolean()"
+                },
+                "secondary": {
+                  ".validate": "newData.isBoolean()"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              },
+              "calc": {
+                ".validate": "newData.hasChildren(['earning', 'deductions', 'net', 'insuranceEmployee', 'employerInsurance', 'tax', 'martyrs']) && (true)",
+                "earning": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "deductions": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "net": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "insuranceEmployee": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "employerInsurance": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "tax": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "martyrs": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "payroll_cycle_submissions": {
+      ".read": "(auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director')",
+      "$cycle": {
+        "$batch": {
+          ".validate": "newData.hasChildren(['actorUid', 'at']) && newData.child('actorUid').val() === auth.uid && newData.child('at').val() === now && newData.child('draftVersion').val() === root.child('payroll_cycle_drafts').child($cycle).child($batch).child('updatedAt').val()",
+          "actorUid": {
+            ".validate": "newData.isString()"
+          },
+          "at": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          },
+          ".write": "$cycle.matches(/^[0-9]{4}-(0[1-9]|1[0-2])$/) && $batch.matches(/^[A-Za-z0-9_-]{8,64}$/) && !root.child('payroll_cycle_final').child($cycle).exists() && (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/edit').val() === true) && root.child('payroll_cycle_drafts').child($cycle).child($batch).exists() && !data.exists() && newData.exists() && root.child('payroll_cycle_drafts').child($cycle).child($batch).child('sourceVersion').val() === root.child('payroll_cycle_sources').child($cycle).child('publishedAt').val()",
+          "draftVersion": {
+            ".validate": "newData.isNumber()"
+          }
+        }
+      }
+    },
+    "payroll_cycle_finance_reviews": {
+      ".read": "(auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director')",
+      "$cycle": {
+        "$batch": {
+          ".validate": "newData.hasChildren(['actorUid', 'at', 'decision', 'note']) && newData.child('actorUid').val() === auth.uid && newData.child('at').val() === now && (newData.child('decision').val() !== 'RETURNED' || newData.child('note').val().length > 0)",
+          "actorUid": {
+            ".validate": "newData.isString()"
+          },
+          "at": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          },
+          "decision": {
+            ".validate": "newData.val() === 'APPROVED' || newData.val() === 'RETURNED'"
+          },
+          "note": {
+            ".validate": "newData.isString() && newData.val().length <= 500"
+          },
+          ".write": "$cycle.matches(/^[0-9]{4}-(0[1-9]|1[0-2])$/) && $batch.matches(/^[A-Za-z0-9_-]{8,64}$/) && !root.child('payroll_cycle_final').child($cycle).exists() && (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/approve').val() === true) && root.child('payroll_cycle_submissions').child($cycle).child($batch).exists() && !data.exists() && newData.exists()"
+        }
+      }
+    },
+    "payroll_cycle_director_returns": {
+      ".read": "(auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director')",
+      "$cycle": {
+        "$batch": {
+          ".validate": "newData.hasChildren(['actorUid', 'at', 'note']) && newData.child('actorUid').val() === auth.uid && newData.child('at').val() === now",
+          "actorUid": {
+            ".validate": "newData.isString()"
+          },
+          "at": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          },
+          "note": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 500"
+          },
+          ".write": "$cycle.matches(/^[0-9]{4}-(0[1-9]|1[0-2])$/) && $batch.matches(/^[A-Za-z0-9_-]{8,64}$/) && !root.child('payroll_cycle_final').child($cycle).exists() && (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director' && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/approve').val() === true) && root.child('payroll_cycle_finance_reviews').child($cycle).child($batch).child('decision').val() === 'APPROVED' && !data.exists() && newData.exists()"
+        }
+      }
+    },
+    "payroll_cycle_final": {
+      ".read": "(auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director')",
+      "$cycle": {
+        ".validate": "newData.hasChildren(['actorUid', 'at', 'batch']) && newData.child('actorUid').val() === auth.uid && newData.child('at').val() === now",
+        "actorUid": {
+          ".validate": "newData.isString()"
+        },
+        "at": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        },
+        "batch": {
+          ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{8,64}$/)"
+        },
+        ".write": "$cycle.matches(/^[0-9]{4}-(0[1-9]|1[0-2])$/) && (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director' && root.child('portal_access').child(auth.uid).child('permissions/payroll-cycle/approve').val() === true) && root.child('payroll_cycle_finance_reviews').child($cycle).child(newData.child('batch').val()).child('decision').val() === 'APPROVED' && root.child('payroll_cycle_submissions').child($cycle).child(newData.child('batch').val()).exists() && !root.child('payroll_cycle_director_returns').child($cycle).child(newData.child('batch').val()).exists() && !data.exists() && newData.exists()"
       }
     }
   }
