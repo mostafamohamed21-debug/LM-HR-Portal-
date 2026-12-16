@@ -16,7 +16,7 @@ async function main(){
  await env.clearDatabase();
  await env.withSecurityRulesDisabled(async ctx=>{await set(ref(ctx.database()),{
  employees_v2:{2:{code:'2','الإدارة ':'Executive'},11:{code:'11','الإدارة ':'Production'},12:{code:'12','الإدارة ':'Production'},20:{code:'20','الإدارة ':'HR'},99:{code:'99','الإدارة ':'Production'},122:{code:'122','الإدارة ':'HR'},128:{code:'128','الإدارة ':'QC'},155:{code:'155','الإدارة ':'Security'}},
- portal_access:{'manager-uid':{code:'11',role:'staff',status:'Active',permissions:{employees:{view:true},attendance:{view:true},appraisal:{view:true,approve:true}}},'hr-uid':{code:'20',role:'staff',status:'Active',permissions:{employees:{view:true},attendance:{view:true}}},'payroll-uid':{code:'122',role:'staff',status:'Active',permissions:{payroll:{view:true,create:true}}},'security-uid':{code:'155',role:'staff',status:'Active',permissions:{security:{view:true,create:true}}}},
+ portal_access:{'manager-uid':{code:'11',role:'staff',status:'Active',permissions:{employees:{view:true},attendance:{view:true},appraisal:{view:true,approve:true},disciplinary:{view:true,create:true,approve:true}}},'hr-uid':{code:'20',role:'staff',status:'Active',permissions:{employees:{view:true},attendance:{view:true}}},'payroll-uid':{code:'122',role:'staff',status:'Active',permissions:{payroll:{view:true,create:true}}},'security-uid':{code:'155',role:'staff',status:'Active',permissions:{security:{view:true,create:true}}}},
  portal_scope_drafts:{11:{mode:'own_department'},20:{mode:'all'},122:{mode:'all'}},
  ess_accounts:{2:{authUid:ESS2,status:'Active'},128:{authUid:'ess128',status:'Active'}},
  manager_attendance_results:{12:{'2026-12-01':{hours:8}},128:{'2026-12-01':{hours:8}}},
@@ -65,6 +65,26 @@ async function main(){
  await ok('staff manager scoped attendance',read(manager,'manager_attendance_results/12'));
  await no('staff manager cross department attendance',read(manager,'manager_attendance_results/128'));
  await no('staff manager director review',read(manager,'appraisal_manager_submissions'));
+ // Regression tests for the two recovered roots.
+ const incident=(code,uid)=>({code,clause:'LATE-1',group:1,date:'2026-12-14',notes:'Test incident',status:'Pending',actorUid:uid,createdAt:serverTimestamp()});
+ const review={status:'Approved',reviewUid:'manager-uid',reviewAt:serverTimestamp(),reviewReason:'Test approval',sanction:'Warning',repetition:1};
+ const incPath='disciplinary_incidents/12/example';
+ await ok('manager creates incident in own department',write(manager,incPath,incident('12','manager-uid')));
+ await ok('manager reads own department incident',read(manager,incPath));
+ await no('manager reads incident outside own department',read(manager,'disciplinary_incidents/128'));
+ await no('manager creates incident outside own department',write(manager,'disciplinary_incidents/128/example',incident('128','manager-uid')));
+ await no('manager cannot approve incident with spoofed UID',update(ref(manager,incPath),{...review,reviewUid:ADMIN}));
+ await ok('manager approves own department incident',update(ref(manager,incPath),review));
+ await no('manager cannot cancel approved incident',update(ref(manager,incPath),{status:'Cancelled',cancelUid:'manager-uid',cancelAt:serverTimestamp(),cancelReason:'Test cancellation'}));
+ await no('director cannot read disciplinary records in phase one',read(director,incPath));
+ await no('director cannot write disciplinary incident',write(director,'disciplinary_incidents/12/director',incident('12','director-uid')));
+ await no('ESS cannot read disciplinary records',read(ess128,incPath));
+ await ok('admin cancels approved incident',update(ref(admin,incPath),{status:'Cancelled',cancelUid:ADMIN,cancelAt:serverTimestamp(),cancelReason:'Test cancellation'}));
+ assert.equal((await read(admin,incPath)).val().status,'Cancelled');
+ await no('admin cannot delete incident audit history',write(admin,incPath,null));
+ await ok('admin publishes manager attendance',write(admin,'manager_attendance_results/12/2026-12-02',{hours:8}));
+ await no('ordinary manager cannot edit published attendance',write(manager,'manager_attendance_results/12/2026-12-02/hours',12));
+ await no('ESS cannot read manager attendance projection',read(ess128,'manager_attendance_results/128'));
  await ok('staff manager submission unchanged',write(manager,'appraisal_manager_submissions/99/2026-12',{status:'MANAGER_APPROVED',actorUid:'manager-uid',createdAt:serverTimestamp(),notes:'test',total:80,s0:80,s1:80,s2:80,s3:80,s4:80}));
  await ok('payroll staff existing view',read(payroll,'payroll_published'));
  await ok('HR manager existing all employee view',read(hr,'employees_v2'));

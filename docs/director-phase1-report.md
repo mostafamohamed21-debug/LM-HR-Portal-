@@ -8,15 +8,15 @@
 - التحويل الصريح لحساب البورتال الحالي للكود 2 من إدارة الحسابات إن كان staff، دون تغيير UID أو كلمة المرور أو حساب ESS. الدعوة القديمة المعلقة يمكن إلغاؤها وإعادة إصدارها؛ لا تحويل تلقائي للحسابات.
 - صلاحيات الإدارات الأخرى وعملياتها لم تتغير؛ ليس للمدير التجاري والفني أي صلاحية إنشاء/تعديل/حذف/اعتماد في هذه المرحلة.
 - مسار تقييم المديرين المباشر منفصل عن مسار مراجعة تقييمات الموظفين. الحفظ وتقييم المديرين والاعتماد النهائي والتقييم السنوي مراحل لاحقة، وليست مفعلة هنا.
-- قواعد مدير الحضور المنشور `manager_attendance_results` كانت غائبة من الملف المرسل؛ أضيفت قراءة مقيدة للمديرين بنفس نطاق حضورهم الحالي، وقراءة المدير التجاري والفني، وكتابة الأدمن فقط.
-- الملف الأساسي المرسل لا يحتوي على `disciplinary_incidents`. لم نغير هذه الوحدة. إن كانت قواعد الإنتاج الفعلية تحتوي على قواعد أخرى لا توجد في الملف المرسل، استخدم سكربت الدمج على آخر تصدير من Firebase بدلاً من استبدالها بملف ناقص.
+- قواعد حضور المديرين المنشور `manager_attendance_results` استعيدت حرفياً من نسخة قواعد إلغاء الجزاءات السابقة، مع إضافة قراءة المدير التجاري والفني فقط.
+- الملفان المرسلان firbase.txt و firbase(1).txt متطابقان بايتاً ببايت (43 مساراً رئيسياً). كلاهما يفتقد `disciplinary_incidents` و `manager_attendance_results`. استعيدت القاعدتان من firebase_disciplinary_cancel_rules(1).json التي تتطابق في جميع المسارات المشتركة مع الملفين، مع الحفاظ على المسارات الأحدث الخاصة بتسوية الجزاءات والتقييم والصلاحيات. قاعدة الجزاءات مستعادة حرفياً، دون أي توسيع لصلاحيات المدير التجاري والفني. جميع المسارات الأخرى في النسخة السابقة للدور المستقل لم تتغير.
 
 ## نتائج الاختبارات المنفذة
 Firebase Database Emulator v4.11.2 وFirebase Auth Emulator، مشروع وهمي `demo-lm-director`، بيانات مصطنعة؛ لم يتم الاتصال ببيانات المصنع الفعلية.
-- 54 اختبار سماح/منع ناجح على محرك قواعد Firebase الفعلي.
+- 69 اختبار سماح/منع ناجح على محرك قواعد Firebase الفعلي.
 - 7 مجموعات اختبار لحساب Firebase Authentication والتفعيل والدخول وحارس الصلاحيات من دوال app.js الفعلية. اختبار Node يستخدم persistence من نوع NONE بدلاً من SESSION؛ عرض المتصفح وإعادة التحميل على الموقع المنشور لم يُختبرا.
 - فحص JavaScript Syntax وفحص JSON نجحا.
-- 61 حالة/مجموعة ناجحة إجمالاً؛ اختبار واجهة الإنتاج بعد نشر القواعد لا يزال مطلوباً.
+- 76 حالة/مجموعة ناجحة إجمالاً؛ اختبار واجهة الإنتاج بعد نشر القواعد لا يزال مطلوباً.
 
 ## إعادة الاختبار
 نفّذ من جذر المستودع باستخدام Node.js 20+ وJava 21:
@@ -74,6 +74,21 @@ PASS deny: staff manager cross department
 PASS allow: staff manager scoped attendance
 PASS deny: staff manager cross department attendance
 PASS deny: staff manager director review
+PASS allow: manager creates incident in own department
+PASS allow: manager reads own department incident
+PASS deny: manager reads incident outside own department
+PASS deny: manager creates incident outside own department
+PASS deny: manager cannot approve incident with spoofed UID
+PASS allow: manager approves own department incident
+PASS deny: manager cannot cancel approved incident
+PASS deny: director cannot read disciplinary records in phase one
+PASS deny: director cannot write disciplinary incident
+PASS deny: ESS cannot read disciplinary records
+PASS allow: admin cancels approved incident
+PASS deny: admin cannot delete incident audit history
+PASS allow: admin publishes manager attendance
+PASS deny: ordinary manager cannot edit published attendance
+PASS deny: ESS cannot read manager attendance projection
 PASS allow: staff manager submission unchanged
 PASS allow: payroll staff existing view
 PASS allow: HR manager existing all employee view
@@ -91,7 +106,7 @@ PASS deny: admin cannot assign director role to different code
 PASS deny: admin cannot grant director extra permissions
 PASS allow: admin explicitly converts existing code 2 staff UID
 PASS deny: converted account cannot edit payroll
-TOTAL PASSED: 54
+TOTAL PASSED: 69
 PASS actual app createFirstPassword with Firebase Auth and RTDB emulators
 PASS actual app lmPortalStaffLogin accepted independent role
 PASS actual page authorization allow/deny

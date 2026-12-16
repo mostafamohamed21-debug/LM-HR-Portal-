@@ -39,19 +39,18 @@ enforce_preset(access)
 # Fixed, read-only role, no blanket staff/admin inheritance. Existing write rules unchanged.
 for key,module in [('employees_v2','employees'),('employee_field_definitions','employees'),('payroll_published','payroll'),('appraisal_monthly','appraisal'),('appraisal_manager_submissions','appraisal')]:
  addread(r[key],read(module))
-# Existing attendance reader uses this projection, which is missing from the supplied file.
-# Restore narrow scoped staff reads by deriving the existing per-employee attendance guards,
-# not raw punches or employee update permissions.
-if 'manager_attendance_results' not in r:
- existing=r['attendance']
- derived={}
- for key in ('2','$code'):
-  old=existing[key]['.read']
-  # Keep only the staff clause; ESS cannot read the portal-only projection.
-  marker=" || ((auth != null && root.child('portal_access')"
-  assert marker in old
-  derived[key]={'.read':'((auth != null && root.child(\'portal_access\')'+old.split(marker,1)[1]}
- r['manager_attendance_results']={'.write':admin,**derived}
+# Restore only absent roots from the tested canonical merged rules. Never overwrite
+# a live export's existing attendance or disciplinary rules.
+canonical = Path(__file__).resolve().parent.parent / 'firebase_commercial_technical_director.json'
+if not canonical.exists(): canonical = Path(__file__).resolve().parent / 'firebase_commercial_technical_director.json'
+if not canonical.exists() and any(k not in r for k in ('manager_attendance_results','disciplinary_incidents')):
+ raise FileNotFoundError('Canonical merged rules required to restore missing historical roots')
+if any(k not in r for k in ('manager_attendance_results','disciplinary_incidents')):
+ historical=json.loads(canonical.read_text())['rules']
+ for key in ('manager_attendance_results','disciplinary_incidents'):
+  if key not in r:
+   r[key]=copy.deepcopy(historical[key])
+   if key=='manager_attendance_results': r[key].pop('.read',None)
 addread(r['manager_attendance_results'],read('attendance'))
 # Snapshot of all original paths outside explicitly touched nodes is preserved.
 out.write_text(json.dumps(doc,ensure_ascii=False,indent=2)+'\n')
