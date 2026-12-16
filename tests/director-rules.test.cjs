@@ -27,8 +27,8 @@ async function main(){
  const invite=(role,perms)=>({status:'Pending',tokenHash:proof,role,permissions:perms,actorUid:ADMIN,updatedAt:serverTimestamp(),auditId:'test-audit'});
  const claim=uid=>({authUid:uid,proof,createdAt:serverTimestamp()});
  const account=(code,role,perms)=>({code,role,status:'Active',permissions:perms});
- await no('director role for other code',write(admin,'portal_activation/11',invite(ROLE,permissions)));
- await no('director invite with payroll approval',write(admin,'portal_activation/2',invite(ROLE,{...permissions,payroll:{view:true,approve:true}})));
+ await ok('administrator can issue director role to another code',write(admin,'portal_activation/11',invite(ROLE,permissions)));
+ await ok('administrator may grant payroll approval in invitation',write(admin,'portal_activation/2',invite(ROLE,{...permissions,payroll:{view:true,approve:true}})));
  await ok('issue director invitation',write(admin,'portal_activation/2',invite(ROLE,permissions)));
  await no('unauthenticated invitation role read',read(env.unauthenticatedContext().database(),'portal_activation/2/role'));
  await no('read role before claim',read(director,'portal_activation/2/role'));
@@ -49,7 +49,7 @@ async function main(){
  await ok('published salaries',read(director,'payroll_published'));
  await ok('manager submissions',read(director,'appraisal_manager_submissions'));
  await ok('approved appraisal records',read(director,'appraisal_monthly'));
- await no('payroll draft',read(director,'payroll_drafts'));
+ await ok('explicit payroll view includes legacy draft reading',read(director,'payroll_drafts'));
  await no('employee edit',write(director,'employees_v2/12/phone','555'));
  await no('attendance edit',write(director,'manager_attendance_results/12/2026-12-01/hours',12));
  await no('payroll edit',write(director,'payroll_published/12/2026-12/net',100));
@@ -98,8 +98,8 @@ async function main(){
  await ok('regular staff claim',write(newcomer,'portal_activation_claims/99',claim('staff-new')));
  await ok('regular staff create',write(newcomer,'portal_access/staff-new',account('99','staff',{employees:{view:true}})));
  await ok('admin existing account list',read(admin,'portal_access'));
- await no('admin cannot assign director role to different code',write(admin,'portal_access/manager-uid/role',ROLE));
- await no('admin cannot grant director extra permissions',write(admin,'portal_access/director-uid/permissions/payroll/approve',true));
+ await ok('admin may assign director role to different code',write(admin,'portal_access/manager-uid/role',ROLE));await ok('restore manager workspace role',write(admin,'portal_access/manager-uid/role','staff'));
+ await ok('admin may grant director payroll approval',write(admin,'portal_access/director-uid/permissions/payroll/approve',true));await ok('admin revokes payroll approval',write(admin,'portal_access/director-uid/permissions/payroll/approve',null));
  await env.withSecurityRulesDisabled(async ctx=>{await set(ref(ctx.database(),'portal_access/director-uid'),account('2','staff',{employees:{view:true},payroll:{view:true,approve:true}}));});
  await ok('admin explicitly converts existing code 2 staff UID',update(ref(admin),{'portal_access/director-uid/role':ROLE,'portal_access/director-uid/permissions':permissions}));
  assert.equal((await read(director,'portal_access/director-uid')).val().role,ROLE);

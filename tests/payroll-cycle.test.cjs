@@ -27,9 +27,9 @@ async function main(){
  await ok('grant 122 draft actions',write(admin,'portal_access/pay/permissions',permissions('122')));
  await ok('grant 110 draft and finance actions',write(admin,'portal_access/finance/permissions',permissions('110')));
  await ok('grant 2 draft and final actions without broad payroll approval',write(admin,'portal_access/director/permissions',permissions('2')));
- await no('wrong employee cannot gain payroll cycle permissions',write(admin,'portal_access/staff/permissions',permissions('122')));
- await no('122 cannot gain approval',write(admin,'portal_access/pay/permissions/payroll-cycle/approve',true));
- await no('director broad approval still denied',write(admin,'portal_access/director/permissions/payroll/approve',true));
+ await ok('admin may grant other employee cycle permissions',write(admin,'portal_access/staff/permissions',permissions('122')));await ok('revoke grant',write(admin,'portal_access/staff/permissions/payroll-cycle',null));
+ await ok('admin may grant 122 approval',write(admin,'portal_access/pay/permissions/payroll-cycle/approve',true));await ok('restore preparation-only permission',write(admin,'portal_access/pay/permissions/payroll-cycle/approve',null));
+ await ok('admin may grant director broad approval',write(admin,'portal_access/director/permissions/payroll/approve',true));await ok('revoke broad approval',write(admin,'portal_access/director/permissions/payroll/approve',null));
  await no('prerequisite cannot be removed',write(admin,'portal_access/pay/permissions/payroll',null));
  await no('ESS cannot read entire cycle',read(ess,path(0)));await no('unrelated staff cannot read',read(staff,path(0)));
  await ok('122 can read source',read(pay,path(0)));await ok('110 can read source',read(finance,path(0)));await ok('2 can read source',read(director,path(0)));

@@ -22,13 +22,13 @@ async function main(){
  await no('anonymous cannot read directory',read(anon,'milk_bonus_sources'));
  await ok('admin publishes minimized source',write(admin,'milk_bonus_sources',source));
  await no('existing payroll view does not implicitly grant milk access',read(pay,'milk_bonus_sources'));
- await no('admin cannot grant milk submodule to unrelated account',write(admin,'portal_access/other/permissions',perms('122')));
+ await ok('admin may grant milk submodule to another account',write(admin,'portal_access/other/permissions',perms('122')));await ok('revoke temporary milk grant',write(admin,'portal_access/other/permissions/milk-bonus',null));
  await ok('admin assigns payroll head milk permissions',write(admin,'portal_access/pay/permissions',perms('122')));
  await ok('admin assigns finance milk approval',write(admin,'portal_access/finance/permissions',perms('110')));
  await ok('admin assigns director milk approval only',write(admin,'portal_access/director/permissions',perms('2')));
  await no('director still cannot grant self broad payroll approval',write(director,'portal_access/director/permissions/payroll/approve',true));
- await no('director cannot gain milk edit permission even through admin',write(admin,'portal_access/director/permissions/milk-bonus/edit',true));
- await no('finance cannot gain milk create permission',write(admin,'portal_access/finance/permissions/milk-bonus/create',true));
+ await ok('admin can grant director milk edit',write(admin,'portal_access/director/permissions/milk-bonus/edit',true));await ok('revoke milk edit',write(admin,'portal_access/director/permissions/milk-bonus/edit',null));
+ await ok('admin can grant finance milk create',write(admin,'portal_access/finance/permissions/milk-bonus/create',true));await ok('revoke milk create',write(admin,'portal_access/finance/permissions/milk-bonus/create',null));
  await no('cannot remove prerequisite payroll view',write(admin,'portal_access/pay/permissions/payroll',null));
  await ok('payroll head reads minimized projection',read(pay,'milk_bonus_sources'));
  await ok('finance reads evidence',read(finance,'milk_bonus_sources'));
@@ -75,9 +75,9 @@ async function main(){
  await ok('admin revokes new submodule',write(admin,'portal_access/pay/permissions/milk-bonus',null));
  await no('revoked submodule cannot read sources',read(pay,'milk_bonus_sources'));
  await no('ESS cannot read approved amounts',read(ess,'milk_bonus_final'));
- const app=fs.readFileSync('app.js','utf8');const start=app.indexOf('function lmMilkAllowedAction'),end=app.indexOf('function lmMilkDownload',start);const ctx=vm.createContext({LM_DIRECTOR_ROLE:ROLE,hrText:(a,b)=>b});
+ const app=fs.readFileSync('app.js','utf8');const start=app.indexOf('function lmMilkAllowedAction'),end=app.indexOf('function lmMilkDownload',start);const ctx=vm.createContext({LM_DIRECTOR_ROLE:ROLE,hrText:(a,b)=>b,lmPortalEligibleAction:()=>true});
  vm.runInContext(app.slice(start,end),ctx);
- for(const [expression,expected] of [["lmMilkAllowedAction('122','approve')",false],["lmMilkAllowedAction('110','approve')",true],["lmMilkAmount('')",null],["lmMilkAmount(null)",null],["lmMilkAmount('0')",0],["lmMilkAmount('12.345')",12.35],["lmMilkDates('2026-11-21','2026-12-20').length",30],["lmMilkAttendance({'a':'PRESENT','b':'NO_ENTRY'},['a','b','c']).missing",1],["lmMilkStage('x',{}, {}, {}, {batch:'x'})",'FINAL'],["lmMilkStage('x',{}, {x:{decision:'RETURNED'}}, {}, null)",'RETURNED']]){assert.equal(vm.runInContext(expression,ctx),expected);console.log('PASS logic:',expression);n++;}
+ for(const [expression,expected] of [["lmMilkAllowedAction('122','approve')",true],["lmMilkAllowedAction('110','approve')",true],["lmMilkAmount('')",null],["lmMilkAmount(null)",null],["lmMilkAmount('0')",0],["lmMilkAmount('12.345')",12.35],["lmMilkDates('2026-11-21','2026-12-20').length",30],["lmMilkAttendance({'a':'PRESENT','b':'NO_ENTRY'},['a','b','c']).missing",1],["lmMilkStage('x',{}, {}, {}, {batch:'x'})",'FINAL'],["lmMilkStage('x',{}, {x:{decision:'RETURNED'}}, {}, null)",'RETURNED']]){assert.equal(vm.runInContext(expression,ctx),expected);console.log('PASS logic:',expression);n++;}
  console.log('TOTAL MILK PASSED:',n);
  }finally{await env.cleanup();}
 }

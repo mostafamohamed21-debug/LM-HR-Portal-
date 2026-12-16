@@ -24,9 +24,9 @@ async function main(){
  await no('legacy director has no implicit loan access',read(dir,'loan_requests'));
  await ok('admin grants optional director modules',write(admin,'portal_access/director/permissions',permissions));
  await no('director cannot award self permissions',write(dir,'portal_access/director/permissions/appraisal/approve',true));
- await no('admin cannot grant director payroll approval',write(admin,'portal_access/director/permissions/payroll/approve',true));
- await no('admin cannot grant director unknown action',write(admin,'portal_access/director/permissions/leave/edit',true));
- await no('admin cannot grant leave without employee view',write(admin,'portal_access/director/permissions/employees',null));
+ await ok('admin may grant director payroll approval',write(admin,'portal_access/director/permissions/payroll/approve',true));await ok('admin revokes grant',write(admin,'portal_access/director/permissions/payroll/approve',null));
+ await no('unknown action rejected',write(admin,'portal_access/director/permissions/leave/unknown',true));
+ await ok('leave permission independent of employee file view',write(admin,'portal_access/director/permissions/employees',null));await ok('restore explicitly granted employee view',write(admin,'portal_access/director/permissions/employees',{view:true}));
  await ok('admin can turn off individual view',write(admin,'portal_access/director/permissions/dashboard',null));
  await no('director cannot add reporting managers',write(dir,'director_manager_roster/11',true));
  await no('admin cannot add director to own roster',write(admin,'director_manager_roster/2',true));
@@ -72,7 +72,8 @@ async function main(){
  await no('revoked leave view enforced',read(dir,'leave_requests'));
  await ok('admin can reduce account to payroll view only',write(admin,'portal_access/director/permissions',{payroll:{view:true}}));
  await no('revoked loan view enforced',read(dir,'loan_requests'));
- await no('admin cannot remove every view',write(admin,'portal_access/director/permissions',null));
+ await ok('admin can remove every view',write(admin,'portal_access/director/permissions',null));
+ await no('all views revoked: no payroll summary',read(dir,'director_payroll_summaries'));
  await ok('admin stops director',write(admin,'portal_access/director/status','Stopped'));
  await no('stopped director cannot see summary',read(dir,'director_payroll_summaries'));
  // Actual pure application functions.

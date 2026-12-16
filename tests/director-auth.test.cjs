@@ -18,8 +18,8 @@ async function main(){
  let message,route,signOutErrors=0;
  const ctx=vm.createContext({db,portalAuth:auth,firebase,crypto:globalThis.crypto,TextEncoder,console,document:{getElementById:id=>els[id]},hrText:(ar,en)=>en,showLoginMessage:(msg,status)=>message={msg,status},sessionStorage:{setItem(){},removeItem(){}},window:{location:{assign:url=>route=url}},portalIsAdmin:()=>false,lmPortalEnterOriginalWorkspace:async(code,user)=>{route={code,uid:user.uid};}});
  vm.runInContext(
- "const PORTAL_ADMIN_CODE='778';"+block("const LM_DIRECTOR_CODE", "let lmPortalNavigationAccess=null;")+block("async function lmPortalStaffLogin(", "let allEmployees =")+block("let lmPortalActivationBusy=false;", "async function completeLogin(").replace("}catch(e){\n if(created","}catch(e){console.error(e);\n if(created")+block("function lmPortalPagePermission(", "function showHRPage(")+
- "const LM_PORTAL_PERMISSION_MODULES="+JSON.stringify([...modules,'security','reports','leave'].map(m=>[m]))+";const LM_PORTAL_PERMISSION_ACTIONS=[['view'],['edit'],['approve']];",ctx);
+ "const PORTAL_ADMIN_CODE='778';"+block("const LM_DIRECTOR_ROLE", "let lmPortalNavigationAccess=null;")+block("async function lmPortalStaffLogin(", "let allEmployees =")+block("let lmPortalActivationBusy=false;", "async function completeLogin(").replace("}catch(e){\n if(created","}catch(e){console.error(e);\n if(created")+block("function lmPortalPagePermission(", "function showHRPage(")+
+ "function lmWorkflowPermission(a,m,x){return lmPortalHasPermission(a,m,x);} const LM_PORTAL_PERMISSION_MODULES="+JSON.stringify([...modules,'security','reports','leave'].map(m=>[m]))+";const LM_PORTAL_PERMISSION_ACTIONS=[['view'],['edit'],['approve']];",ctx);
  try{
   await env.clearDatabase();
   const hash=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('abcde234'))).toString('hex');

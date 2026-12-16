@@ -20,9 +20,9 @@ async function main(){
  await ok('enable HR manager view',write(admin,'portal_access/hr/permissions',view));
  await ok('enable HR employee view',write(admin,'portal_access/worker/permissions',view));
  await ok('enable senior personnel editor',write(admin,'portal_access/senior/permissions',full));
- await no('cannot assign editing to HR manager',write(admin,'portal_access/hr/permissions/forms-library/edit',true));
- await no('cannot assign forms access to a department manager',write(admin,'portal_access/manager/permissions',view));
- await no('director cannot acquire library view',write(admin,'portal_access/director/permissions/forms-library',{view:true}));
+ await ok('admin may assign editing to HR manager',write(admin,'portal_access/hr/permissions/forms-library/edit',true));await ok('admin revokes edit',write(admin,'portal_access/hr/permissions/forms-library/edit',null));
+ await ok('admin may assign forms access to another manager',write(admin,'portal_access/manager/permissions',view));await ok('revoke temporary grant',write(admin,'portal_access/manager/permissions/forms-library',null));
+ await ok('admin may grant director forms view',write(admin,'portal_access/director/permissions/forms-library',{view:true}));await ok('revoke temporary grant',write(admin,'portal_access/director/permissions/forms-library',null));
  await ok('HR reads catalog',read(hr,'forms_library_templates'));
  await ok('HR employee reads catalog',read(worker,'forms_library_templates'));
  await no('HR manager cannot issue a template edit',write(hr,path,template('hr')));
@@ -41,7 +41,7 @@ async function main(){
  assert.equal(vm.runInContext("lmFormsRender('Hello {{name}} {{job}}',{name:'Test'})",ctx),'Hello Test ....................');n++;
  assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext("lmFormsTokens('{{name}} {{name}} {{job}}')",ctx))),['name','job']);n++;
  assert.equal(vm.runInContext("lmFormsAllowedAction('128','edit')",ctx),true);n++;
- assert.equal(vm.runInContext("lmFormsAllowedAction('20','edit')",ctx),false);n++;
+ assert.equal(vm.runInContext("lmFormsAllowedAction('20','edit')",ctx),true);n++;
  console.log('TOTAL FORMS PASSED:',n);
  }finally{await env.cleanup();}
 }
