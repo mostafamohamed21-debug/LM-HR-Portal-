@@ -569,14 +569,14 @@
     "portal_activation": {
       "$code": {
         ".write": "(auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') && $code.matches(/^[0-9]+$/) && $code !== '778' && root.child('employees_v2').child($code).exists() && newData.exists()",
-        ".validate": "newData.hasChildren(['status','tokenHash','role','actorUid','updatedAt','auditId']) && (newData.child('role').val() === 'staff' || ($code === '2' && newData.child('role').val() === 'commercial_technical_director')) && ((newData.child('status').val() === 'Pending' && newData.child('tokenHash').isString() && newData.child('tokenHash').val().matches(/^[a-f0-9]{64}$/) && newData.child('actorUid').val() === auth.uid && newData.child('updatedAt').val() === now) || (data.child('status').val() === 'Pending' && newData.child('status').val() === 'Cancelled' && newData.child('tokenHash').val() === '')) && (newData.child('role').val() !== 'commercial_technical_director' || (((newData.child('permissions/dashboard/view').val() === true || newData.child('permissions/employees/view').val() === true || newData.child('permissions/attendance/view').val() === true || newData.child('permissions/payroll/view').val() === true || newData.child('permissions/appraisal/view').val() === true || newData.child('permissions/leave/view').val() === true || newData.child('permissions/service-center/view').val() === true) && (newData.child('permissions/leave/view').val() !== true || newData.child('permissions/employees/view').val() === true))))",
+        ".validate": "newData.hasChildren(['status','tokenHash','role','actorUid','updatedAt','auditId']) && (newData.child('role').val() === 'staff' || ($code === '2' && newData.child('role').val() === 'commercial_technical_director')) && ((newData.child('status').val() === 'Pending' && newData.child('tokenHash').isString() && newData.child('tokenHash').val().matches(/^[a-f0-9]{64}$/) && newData.child('actorUid').val() === auth.uid && newData.child('updatedAt').val() === now) || (data.child('status').val() === 'Pending' && newData.child('status').val() === 'Cancelled' && newData.child('tokenHash').val() === '')) && (newData.child('role').val() !== 'commercial_technical_director' || (((newData.child('permissions/dashboard/view').val() === true || newData.child('permissions/employees/view').val() === true || newData.child('permissions/attendance/view').val() === true || newData.child('permissions/payroll/view').val() === true || newData.child('permissions/appraisal/view').val() === true || newData.child('permissions/leave/view').val() === true || newData.child('permissions/service-center/view').val() === true) && (newData.child('permissions/leave/view').val() !== true || newData.child('permissions/employees/view').val() === true)))) && (newData.child('permissions/milk-bonus/view').val() !== true || newData.child('permissions/payroll/view').val() === true)",
         "permissions": {
           ".read": "auth != null && root.child('portal_activation_claims').child($code).child('authUid').val() === auth.uid && root.child('portal_activation_claims').child($code).child('proof').val() === data.parent().child('tokenHash').val() && data.parent().child('status').val() === 'Pending' && now - data.parent().child('updatedAt').val() <= 86400000",
           "$module": {
             "$action": {
-              ".validate": "(true) && (newData.parent().parent().parent().child('role').val() !== 'commercial_technical_director' || (($action === 'view' || ($action === 'approve' && ($module === 'leave' || $module === 'service-center'))) && ($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center') && newData.val() === true))"
+              ".validate": "(true) && (newData.parent().parent().parent().child('role').val() !== 'commercial_technical_director' || (($action === 'view' || ($action === 'approve' && ($module === 'leave' || $module === 'service-center' || $module === 'milk-bonus'))) && ($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center' || $module === 'milk-bonus') && newData.val() === true)) && ($module !== 'milk-bonus' || ($action === 'view' || ($code === '122' && ($action === 'create' || $action === 'edit' || $action === 'delete')) || (($code === '110' || $code === '2') && $action === 'approve'))) && ($module !== 'forms-library' || ($action === 'view' || ($code === '128' && ($action === 'create' || $action === 'edit' || $action === 'delete'))))"
             },
-            ".validate": "(true) && (newData.parent().parent().child('role').val() !== 'commercial_technical_director' || (($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center') && newData.child('view').val() === true))"
+            ".validate": "(true) && (newData.parent().parent().child('role').val() !== 'commercial_technical_director' || (($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center' || $module === 'milk-bonus') && newData.child('view').val() === true)) && ($module !== 'milk-bonus' || (newData.child('view').val() === true && newData.parent().child('payroll/view').val() === true && ($code === '122' || $code === '110' || $code === '2'))) && ($module !== 'forms-library' || (newData.child('view').val() === true && ($code === '20' || $code === '128' || $code === '120' || $code === '522')))"
           }
         },
         "role": {
@@ -607,13 +607,13 @@
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
         ".write": "((auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') && newData.exists()) || (auth != null && auth.uid === $uid && !data.exists() && newData.exists() && auth.token.email === ('portal-' + newData.child('code').val() + '@staff.lactomisr.invalid') && root.child('portal_activation_claims').child(newData.child('code').val()).child('authUid').val() === auth.uid && root.child('portal_activation_claims').child(newData.child('code').val()).child('proof').val() === root.child('portal_activation').child(newData.child('code').val()).child('tokenHash').val() && root.child('portal_activation').child(newData.child('code').val()).child('status').val() === 'Pending' && now >= root.child('portal_activation').child(newData.child('code').val()).child('updatedAt').val() && now - root.child('portal_activation').child(newData.child('code').val()).child('updatedAt').val() <= 86400000 && newData.child('role').val() === root.child('portal_activation').child(newData.child('code').val()).child('role').val() && newData.child('status').val() === 'Active')",
-        ".validate": "newData.hasChildren(['code','role','status']) && newData.child('code').isString() && newData.child('code').val().matches(/^[0-9]+$/) && newData.child('code').val() !== '778' && (newData.child('role').val() === 'staff' || newData.child('role').val() === 'security' || (newData.child('code').val() === '2' && newData.child('role').val() === 'commercial_technical_director')) && (newData.child('status').val() === 'Active' || newData.child('status').val() === 'Stopped') && (!data.exists() || newData.child('code').val() === data.child('code').val()) && (newData.child('role').val() !== 'commercial_technical_director' || (((newData.child('permissions/dashboard/view').val() === true || newData.child('permissions/employees/view').val() === true || newData.child('permissions/attendance/view').val() === true || newData.child('permissions/payroll/view').val() === true || newData.child('permissions/appraisal/view').val() === true || newData.child('permissions/leave/view').val() === true || newData.child('permissions/service-center/view').val() === true) && (newData.child('permissions/leave/view').val() !== true || newData.child('permissions/employees/view').val() === true))))",
+        ".validate": "newData.hasChildren(['code','role','status']) && newData.child('code').isString() && newData.child('code').val().matches(/^[0-9]+$/) && newData.child('code').val() !== '778' && (newData.child('role').val() === 'staff' || newData.child('role').val() === 'security' || (newData.child('code').val() === '2' && newData.child('role').val() === 'commercial_technical_director')) && (newData.child('status').val() === 'Active' || newData.child('status').val() === 'Stopped') && (!data.exists() || newData.child('code').val() === data.child('code').val()) && (newData.child('role').val() !== 'commercial_technical_director' || (((newData.child('permissions/dashboard/view').val() === true || newData.child('permissions/employees/view').val() === true || newData.child('permissions/attendance/view').val() === true || newData.child('permissions/payroll/view').val() === true || newData.child('permissions/appraisal/view').val() === true || newData.child('permissions/leave/view').val() === true || newData.child('permissions/service-center/view').val() === true) && (newData.child('permissions/leave/view').val() !== true || newData.child('permissions/employees/view').val() === true)))) && (newData.child('permissions/milk-bonus/view').val() !== true || newData.child('permissions/payroll/view').val() === true)",
         "permissions": {
           ".validate": "(auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || newData.hasChildren()",
           "$module": {
-            ".validate": "((auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || newData.hasChildren()) && (newData.parent().parent().child('role').val() !== 'commercial_technical_director' || (($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center') && newData.child('view').val() === true))",
+            ".validate": "((auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || newData.hasChildren()) && (newData.parent().parent().child('role').val() !== 'commercial_technical_director' || (($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center' || $module === 'milk-bonus') && newData.child('view').val() === true)) && ($module !== 'milk-bonus' || (newData.child('view').val() === true && newData.parent().child('payroll/view').val() === true && (newData.parent().parent().child('code').val() === '122' || newData.parent().parent().child('code').val() === '110' || newData.parent().parent().child('code').val() === '2'))) && ($module !== 'forms-library' || (newData.child('view').val() === true && (newData.parent().parent().child('code').val() === '20' || newData.parent().parent().child('code').val() === '128' || newData.parent().parent().child('code').val() === '120' || newData.parent().parent().child('code').val() === '522')))",
             "$action": {
-              ".validate": "(newData.isBoolean() && ((auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || newData.val() === false || root.child('portal_activation').child(newData.parent().parent().parent().child('code').val()).child('permissions').child($module).child($action).val() === true)) && (newData.parent().parent().parent().child('role').val() !== 'commercial_technical_director' || (($action === 'view' || ($action === 'approve' && ($module === 'leave' || $module === 'service-center'))) && ($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center') && newData.val() === true))"
+              ".validate": "(newData.isBoolean() && ((auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || newData.val() === false || root.child('portal_activation').child(newData.parent().parent().parent().child('code').val()).child('permissions').child($module).child($action).val() === true)) && (newData.parent().parent().parent().child('role').val() !== 'commercial_technical_director' || (($action === 'view' || ($action === 'approve' && ($module === 'leave' || $module === 'service-center' || $module === 'milk-bonus'))) && ($module === 'dashboard' || $module === 'employees' || $module === 'attendance' || $module === 'payroll' || $module === 'appraisal' || $module === 'leave' || $module === 'service-center' || $module === 'milk-bonus') && newData.val() === true)) && ($module !== 'milk-bonus' || ($action === 'view' || (newData.parent().parent().parent().child('code').val() === '122' && ($action === 'create' || $action === 'edit' || $action === 'delete')) || ((newData.parent().parent().parent().child('code').val() === '110' || newData.parent().parent().parent().child('code').val() === '2') && $action === 'approve'))) && ($module !== 'forms-library' || ($action === 'view' || (newData.parent().parent().parent().child('code').val() === '128' && ($action === 'create' || $action === 'edit' || $action === 'delete'))))"
             }
           }
         },
@@ -1067,6 +1067,184 @@
         },
         "cycleComplete": {
           ".validate": "newData.isBoolean()"
+        }
+      }
+    },
+    "milk_bonus_sources": {
+      ".read": "(auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director')",
+      ".write": "auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2'",
+      ".validate": "newData.hasChildren(['publishedAt','directory']) && newData.child('publishedAt').val() === now"
+    },
+    "milk_bonus_drafts": {
+      ".read": "(auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director')",
+      "$cycle": {
+        "$batch": {
+          ".write": "$cycle.matches(/^[0-9]{4}-(0[1-9]|1[0-2])$/) && $batch.matches(/^[A-Za-z0-9_-]{8,64}$/) && !root.child('milk_bonus_final').child($cycle).exists() && !root.child('milk_bonus_submissions').child($cycle).child($batch).exists() && ((!data.exists() && newData.exists() && (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/create').val() === true)) || (data.exists() && newData.exists() && (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/edit').val() === true)) || (data.exists() && !newData.exists() && (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/delete').val() === true)))",
+          ".validate": "newData.hasChildren(['start','end','quantity','unit','dates','categoryAmounts','entries','actorUid','updatedAt']) && newData.child('start').val() <= newData.child('end').val() && newData.child('actorUid').val() === auth.uid && newData.child('updatedAt').val() === now",
+          "start": {
+            ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-(0[1-9]|1[0-2])-[0-9]{2}$/)"
+          },
+          "end": {
+            ".validate": "newData.isString() && newData.val().matches(/^[0-9]{4}-(0[1-9]|1[0-2])-[0-9]{2}$/)"
+          },
+          "quantity": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+          },
+          "unit": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24"
+          },
+          "dates": {
+            "$date": {
+              ".validate": "$date.matches(/^[0-9]{4}-(0[1-9]|1[0-2])-[0-9]{2}$/) && newData.val() === true && $date >= newData.parent().parent().child('start').val() && $date <= newData.parent().parent().child('end').val()"
+            }
+          },
+          "categoryAmounts": {
+            ".validate": "newData.hasChildren(['A','B','C'])",
+            "A": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+            },
+            "B": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+            },
+            "C": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "entries": {
+            "$code": {
+              ".validate": "$code.matches(/^[0-9]+$/) && root.child('milk_bonus_sources/directory').child($code).exists() && newData.hasChildren(['category','amount','evidence'])",
+              "category": {
+                ".validate": "newData.val() === 'A' || newData.val() === 'B' || newData.val() === 'C'"
+              },
+              "amount": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000"
+              },
+              "evidence": {
+                "$date": {
+                  ".validate": "$date.matches(/^[0-9]{4}-(0[1-9]|1[0-2])-[0-9]{2}$/) && newData.isString() && (root.child('milk_bonus_sources').child('attendance').child($code).child($date).exists() ? newData.val() === root.child('milk_bonus_sources').child('attendance').child($code).child($date).val() : newData.val() === 'MISSING') && newData.parent().parent().parent().parent().child('dates').child($date).val() === true"
+                }
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "actorUid": {
+            ".validate": "newData.isString()"
+          },
+          "updatedAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "milk_bonus_submissions": {
+      ".read": "(auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director')",
+      "$cycle": {
+        "$batch": {
+          ".validate": "newData.hasChildren(['actorUid', 'at']) && newData.child('actorUid').val() === auth.uid && newData.child('at').val() === now",
+          "actorUid": {
+            ".validate": "newData.isString()"
+          },
+          "at": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          },
+          ".write": "$cycle.matches(/^[0-9]{4}-(0[1-9]|1[0-2])$/) && $batch.matches(/^[A-Za-z0-9_-]{8,64}$/) && !root.child('milk_bonus_final').child($cycle).exists() && (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/edit').val() === true) && root.child('milk_bonus_drafts').child($cycle).child($batch).exists() && !data.exists() && newData.exists()"
+        }
+      }
+    },
+    "milk_bonus_finance_reviews": {
+      ".read": "(auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director')",
+      "$cycle": {
+        "$batch": {
+          ".validate": "newData.hasChildren(['actorUid', 'at', 'decision', 'note']) && newData.child('actorUid').val() === auth.uid && newData.child('at').val() === now",
+          "actorUid": {
+            ".validate": "newData.isString()"
+          },
+          "at": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          },
+          "decision": {
+            ".validate": "newData.val() === 'APPROVED' || newData.val() === 'RETURNED'"
+          },
+          "note": {
+            ".validate": "newData.isString() && newData.val().length <= 500"
+          },
+          ".write": "$cycle.matches(/^[0-9]{4}-(0[1-9]|1[0-2])$/) && $batch.matches(/^[A-Za-z0-9_-]{8,64}$/) && !root.child('milk_bonus_final').child($cycle).exists() && (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/approve').val() === true) && root.child('milk_bonus_submissions').child($cycle).child($batch).exists() && !data.exists() && newData.exists()"
+        }
+      }
+    },
+    "milk_bonus_director_returns": {
+      ".read": "(auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director')",
+      "$cycle": {
+        "$batch": {
+          ".validate": "newData.hasChildren(['actorUid', 'at', 'note']) && newData.child('actorUid').val() === auth.uid && newData.child('at').val() === now",
+          "actorUid": {
+            ".validate": "newData.isString()"
+          },
+          "at": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          },
+          "note": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 500"
+          },
+          ".write": "$cycle.matches(/^[0-9]{4}-(0[1-9]|1[0-2])$/) && $batch.matches(/^[A-Za-z0-9_-]{8,64}$/) && !root.child('milk_bonus_final').child($cycle).exists() && (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director' && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/approve').val() === true) && root.child('milk_bonus_finance_reviews').child($cycle).child($batch).child('decision').val() === 'APPROVED' && !data.exists() && newData.exists()"
+        }
+      }
+    },
+    "milk_bonus_final": {
+      ".read": "(auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '122' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '110' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff') || (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director')",
+      "$cycle": {
+        ".validate": "newData.hasChildren(['actorUid', 'at', 'batch']) && newData.child('actorUid').val() === auth.uid && newData.child('at').val() === now",
+        "actorUid": {
+          ".validate": "newData.isString()"
+        },
+        "at": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        },
+        "batch": {
+          ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{8,64}$/)"
+        },
+        ".write": "$cycle.matches(/^[0-9]{4}-(0[1-9]|1[0-2])$/) && (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('permissions/payroll/view').val() === true && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '2' && root.child('portal_access').child(auth.uid).child('role').val() === 'commercial_technical_director' && root.child('portal_access').child(auth.uid).child('permissions/milk-bonus/approve').val() === true) && root.child('milk_bonus_finance_reviews').child($cycle).child(newData.child('batch').val()).child('decision').val() === 'APPROVED' && root.child('milk_bonus_submissions').child($cycle).child(newData.child('batch').val()).exists() && !root.child('milk_bonus_director_returns').child($cycle).child(newData.child('batch').val()).exists() && !data.exists() && newData.exists()"
+      }
+    },
+    "forms_library_templates": {
+      ".read": "(auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/forms-library/view').val() === true && (root.child('portal_access').child(auth.uid).child('code').val() === '20' || root.child('portal_access').child(auth.uid).child('code').val() === '128' || root.child('portal_access').child(auth.uid).child('code').val() === '120' || root.child('portal_access').child(auth.uid).child('code').val() === '522'))",
+      "$id": {
+        ".write": "$id.matches(/^[A-Za-z0-9_-]{8,80}$/) && ((auth != null && auth.uid === 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2') || ((!data.exists() && newData.exists() && (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/forms-library/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '128' && root.child('portal_access').child(auth.uid).child('permissions/forms-library/create').val() === true)) || (data.exists() && newData.exists() && (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/forms-library/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '128' && root.child('portal_access').child(auth.uid).child('permissions/forms-library/edit').val() === true)) || (data.exists() && !newData.exists() && (auth != null && root.child('portal_access').child(auth.uid).child('status').val() === 'Active' && root.child('portal_access').child(auth.uid).child('role').val() === 'staff' && root.child('portal_access').child(auth.uid).child('permissions/forms-library/view').val() === true && root.child('portal_access').child(auth.uid).child('code').val() === '128' && root.child('portal_access').child(auth.uid).child('permissions/forms-library/delete').val() === true))))",
+        ".validate": "newData.hasChildren(['title','body','actorUid','updatedAt']) && newData.child('actorUid').val() === auth.uid && newData.child('updatedAt').val() === now",
+        "title": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 120"
+        },
+        "body": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 12000"
+        },
+        "actorUid": {
+          ".validate": "newData.isString()"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
         }
       }
     }

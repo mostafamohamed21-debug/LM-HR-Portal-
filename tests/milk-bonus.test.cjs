@@ -1,0 +1,84 @@
+const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm');
+const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
+const {ref,get,set,update,serverTimestamp}=require('firebase/database');
+const ADMIN='iwiAJHISsqaMAVtT3NG3SNqaQ7m2',ROLE='commercial_technical_director';
+const cycle='2026-12',id='batch0000001',id2='batch0000002',id3='batch0000003';
+const base='milk_bonus_drafts/'+cycle+'/',sub='milk_bonus_submissions/'+cycle+'/',fin='milk_bonus_finance_reviews/'+cycle+'/',ret='milk_bonus_director_returns/'+cycle+'/',final='milk_bonus_final/'+cycle;
+const perms=(code)=>({payroll:{view:true},'milk-bonus':code==='122'?{view:true,create:true,edit:true,delete:true}:{view:true,approve:true}});
+async function main(){
+ const env=await initializeTestEnvironment({projectId:'demo-lm-director',database:{rules:fs.readFileSync('firebase_commercial_technical_director.json','utf8')}});
+ let n=0;const ok=async(l,p)=>{await assertSucceeds(p);console.log('PASS allow:',l);n++};const no=async(l,p)=>{await assertFails(p);console.log('PASS deny:',l);n++};
+ const db=u=>env.authenticatedContext(u).database(),admin=db(ADMIN),pay=db('pay'),finance=db('finance'),director=db('director'),other=db('other'),ess=db('ess'),anon=env.unauthenticatedContext().database();
+ const read=(d,p)=>get(ref(d,p)),write=(d,p,v)=>set(ref(d,p),v);
+ const actor=(uid)=>({actorUid:uid,at:serverTimestamp()});
+ const draft=(uid='pay')=>({start:'2026-11-21',end:'2026-12-20',quantity:1200,unit:'kg',dates:{'2026-12-01':true,'2026-12-02':true},categoryAmounts:{A:500,B:350,C:0},entries:{128:{category:'A',amount:480,evidence:{'2026-12-01':'PRESENT','2026-12-02':'NO_ENTRY'}}},actorUid:uid,updatedAt:serverTimestamp()});
+ const account=(code,role,permissions)=>({code,role,status:'Active',permissions});
+ try{
+ await env.clearDatabase();
+ await env.withSecurityRulesDisabled(async ctx=>set(ref(ctx.database()),{
+ employees_v2:{2:{code:'2'},110:{code:'110'},122:{code:'122'},128:{code:'128'},356:{code:'356'}},portal_access:{pay:account('122','staff',{payroll:{view:true}}),finance:account('110','staff',{payroll:{view:true}}),director:account('2',ROLE,{payroll:{view:true}}),other:account('356','staff',{payroll:{view:true}})},ess_accounts:{128:{authUid:'ess',status:'Active'}}
+ }));
+ const source={publishedAt:serverTimestamp(),directory:{128:{name:'Demo',department:'Production',active:true}},attendance:{128:{'2026-12-01':'PRESENT','2026-12-02':'NO_ENTRY'}}};
+ await no('anonymous cannot read directory',read(anon,'milk_bonus_sources'));
+ await ok('admin publishes minimized source',write(admin,'milk_bonus_sources',source));
+ await no('existing payroll view does not implicitly grant milk access',read(pay,'milk_bonus_sources'));
+ await no('admin cannot grant milk submodule to unrelated account',write(admin,'portal_access/other/permissions',perms('122')));
+ await ok('admin assigns payroll head milk permissions',write(admin,'portal_access/pay/permissions',perms('122')));
+ await ok('admin assigns finance milk approval',write(admin,'portal_access/finance/permissions',perms('110')));
+ await ok('admin assigns director milk approval only',write(admin,'portal_access/director/permissions',perms('2')));
+ await no('director still cannot grant self broad payroll approval',write(director,'portal_access/director/permissions/payroll/approve',true));
+ await no('director cannot gain milk edit permission even through admin',write(admin,'portal_access/director/permissions/milk-bonus/edit',true));
+ await no('finance cannot gain milk create permission',write(admin,'portal_access/finance/permissions/milk-bonus/create',true));
+ await no('cannot remove prerequisite payroll view',write(admin,'portal_access/pay/permissions/payroll',null));
+ await ok('payroll head reads minimized projection',read(pay,'milk_bonus_sources'));
+ await ok('finance reads evidence',read(finance,'milk_bonus_sources'));
+ await ok('director sees evidence',read(director,'milk_bonus_sources'));
+ await no('ESS cannot see payroll source',read(ess,'milk_bonus_sources'));
+ await no('IT role cannot see payroll source',read(other,'milk_bonus_sources'));
+ await no('payroll head cannot publish attendance source',write(pay,'milk_bonus_sources',source));
+ await no('finance cannot create manual batch',write(finance,base+id,draft('finance')));
+ await no('director cannot create manual batch',write(director,base+id,draft('director')));
+ await no('admin remains able to view but cannot impersonate payroll head',write(admin,base+id,draft(ADMIN)));
+ const bad=draft();bad.entries[128].evidence['2026-12-02']='PRESENT';
+ await no('forged presence blocked by published source',write(pay,base+id,bad));
+ const wrong=draft();wrong.entries[128].evidence['2026-12-01']='NO_ENTRY';
+ await no('forged absence blocked',write(pay,base+id,wrong));
+ const badCat=draft();badCat.entries[128].category='D';await no('unknown category denied',write(pay,base+id,badCat));
+ const neg=draft();neg.entries[128].amount=-1;await no('negative incentive denied',write(pay,base+id,neg));
+ const fake=draft();fake.entries[999]=fake.entries[128];await no('unknown employee denied',write(pay,base+id,fake));
+ await ok('save actual manual draft',write(pay,base+id,draft()));
+ const change=draft();change.entries[128].amount=600;await ok('edit draft before submission',write(pay,base+id,change));
+ await no('finance cannot approve before submission',write(finance,fin+id,{...actor('finance'),decision:'APPROVED',note:''}));
+ await no('director cannot finalize before finance approval',write(director,final,{...actor('director'),batch:id}));
+ await no('staff cannot submit nonexistent draft',write(pay,sub+id2,actor('pay')));
+ await ok('payroll head submits',write(pay,sub+id,actor('pay')));
+ await no('submitted draft cannot change',write(pay,base+id,draft()));
+ await no('submitted draft cannot be deleted',write(pay,base+id,null));
+ await no('payroll head cannot approve own batch',write(pay,fin+id,{...actor('pay'),decision:'APPROVED',note:''}));
+ await no('finance cannot spoof director',write(finance,final,{...actor('finance'),batch:id}));
+ await ok('finance returns first revision to payroll head',write(finance,fin+id,{...actor('finance'),decision:'RETURNED',note:'Review quantity'}));
+ await no('finance cannot change historical decision',write(finance,fin+id,{...actor('finance'),decision:'APPROVED',note:''}));
+ await no('director cannot approve finance-returned revision',write(director,final,{...actor('director'),batch:id}));
+ await ok('payroll head creates new revision',write(pay,base+id2,draft()));
+ await ok('submit new revision',write(pay,sub+id2,actor('pay')));
+ await ok('finance first approval',write(finance,fin+id2,{...actor('finance'),decision:'APPROVED',note:''}));
+ await ok('director returns approved first-stage batch',write(director,ret+id2,{...actor('director'),note:'Review'}));
+ await no('director cannot approve returned batch',write(director,final,{...actor('director'),batch:id2}));
+ await ok('payroll head creates third revision',write(pay,base+id3,draft()));
+ await ok('submit third revision',write(pay,sub+id3,actor('pay')));
+ await ok('finance approves third revision',write(finance,fin+id3,{...actor('finance'),decision:'APPROVED',note:''}));
+ await ok('director finalizes only finance-approved revision',write(director,final,{...actor('director'),batch:id3}));
+ await no('no duplicate finalization',write(director,final,{...actor('director'),batch:id3}));
+ await no('no post-final drafts',write(pay,base+'batch0000004',draft()));
+ await no('final cannot be deleted',write(director,final,null));
+ await no('cannot return after final',write(director,ret+id3,{...actor('director'),note:'Late'}));
+ await ok('admin revokes new submodule',write(admin,'portal_access/pay/permissions/milk-bonus',null));
+ await no('revoked submodule cannot read sources',read(pay,'milk_bonus_sources'));
+ await no('ESS cannot read approved amounts',read(ess,'milk_bonus_final'));
+ const app=fs.readFileSync('app.js','utf8');const start=app.indexOf('function lmMilkAllowedAction'),end=app.indexOf('function lmMilkDownload',start);const ctx=vm.createContext({LM_DIRECTOR_ROLE:ROLE,hrText:(a,b)=>b});
+ vm.runInContext(app.slice(start,end),ctx);
+ for(const [expression,expected] of [["lmMilkAllowedAction('122','approve')",false],["lmMilkAllowedAction('110','approve')",true],["lmMilkAmount('')",null],["lmMilkAmount(null)",null],["lmMilkAmount('0')",0],["lmMilkAmount('12.345')",12.35],["lmMilkDates('2026-11-21','2026-12-20').length",30],["lmMilkAttendance({'a':'PRESENT','b':'NO_ENTRY'},['a','b','c']).missing",1],["lmMilkStage('x',{}, {}, {}, {batch:'x'})",'FINAL'],["lmMilkStage('x',{}, {x:{decision:'RETURNED'}}, {}, null)",'RETURNED']]){assert.equal(vm.runInContext(expression,ctx),expected);console.log('PASS logic:',expression);n++;}
+ console.log('TOTAL MILK PASSED:',n);
+ }finally{await env.cleanup();}
+}
+main().catch(e=>{console.error(e);process.exitCode=1});
