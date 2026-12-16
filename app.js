@@ -55,6 +55,26 @@ const PORTAL_ADMIN_EMAIL = 'mostafa.mohamed21@gmail.com';
 const PORTAL_ADMIN_UID = 'iwiAJHISsqaMAVtT3NG3SNqaQ7m2';
 function portalIsAdmin() { return !!portalAuth.currentUser && portalAuth.currentUser.uid === PORTAL_ADMIN_UID; }
 const PORTAL_SECURITY_CODES = Object.freeze(['155','358','157']);
+const LM_DIRECTOR_CODE = '2';
+const LM_DIRECTOR_ROLE = 'commercial_technical_director';
+const LM_DIRECTOR_MODULES = Object.freeze(['dashboard','employees','attendance','payroll','appraisal']);
+function lmPortalIsDirector(access) {
+ return access?.status==='Active' && access.role===LM_DIRECTOR_ROLE && access.code===LM_DIRECTOR_CODE;
+}
+function lmPortalDirectorPermissions(){
+ return Object.fromEntries(LM_DIRECTOR_MODULES.map(module=>[module,{view:true}]));
+}
+function lmPortalWorkspaceRole(access){
+ return access?.role==='staff'||lmPortalIsDirector(access);
+}
+function lmPortalDirectorAllows(access,module,action){
+ return lmPortalIsDirector(access)&&action==='view'&&LM_DIRECTOR_MODULES.includes(module)&&access.permissions?.[module]?.view===true;
+}
+async function lmPortalReadScope(access){
+ if(access.role===LM_DIRECTOR_ROLE)return {mode:'all'};
+ return (await db.ref('portal_scope_drafts/'+access.code).once('value')).val();
+}
+
 function lmPortalStaffEmail(code){return 'portal-'+String(code)+'@staff.lactomisr.invalid';}
 async function lmPortalStaffRole(code,user){
  if(!user||!/^\d+$/.test(String(code)))return null;
@@ -69,7 +89,10 @@ async function lmPortalRequirePermission(module,action){
  if(portalIsAdmin())return {uid:user.uid,role:'admin',code:PORTAL_ADMIN_CODE};
  if(!LM_PORTAL_PERMISSION_MODULES.some(m=>m[0]===module)||!LM_PORTAL_PERMISSION_ACTIONS.some(a=>a[0]===action))throw Error('ACCESS_DENIED');
  const access=(await db.ref('portal_access/'+user.uid).once('value')).val();
- if(portalAuth.currentUser?.uid!==user.uid||access?.status!=='Active'||access.role!=='staff'||access.permissions?.[module]?.view!==true||access.permissions?.[module]?.[action]!==true)throw Error('ACCESS_DENIED');
+ if(portalAuth.currentUser?.uid!==user.uid||access?.status!=='Active')throw Error('ACCESS_DENIED');
+ if(access.role===LM_DIRECTOR_ROLE){
+  if(!lmPortalDirectorAllows(access,module,action))throw Error('ACCESS_DENIED');
+ }else if(access.role!=='staff'||access.permissions?.[module]?.view!==true||access.permissions?.[module]?.[action]!==true)throw Error('ACCESS_DENIED');
  return {uid:user.uid,role:access.role,code:String(access.code)};
 }
 let lmPortalNavigationAccess=null;
@@ -84,6 +107,10 @@ async function lmPortalEnterOriginalWorkspace(code,user){
  portalInitialized=true;
  const apply=access=>{
   if(portalAuth.currentUser?.uid!==user.uid)return;
+  if(access?.role!==initial.role){
+   lmPortalNavigationAccess=null;portalInitialized=false;document.body.classList.remove('portal-signed-in');
+   portalAuth.signOut().finally(()=>location.reload());return;
+  }
   lmPortalNavigationAccess=access;
   const badge=document.getElementById('lm-header-badge');if(badge){badge.hidden=true;badge.style.setProperty('display','none','important');}
   if(!access||String(access.code)!==code||!pages.some(p=>lmPortalCanOpenPage(p,access))){
@@ -98,6 +125,13 @@ async function lmPortalEnterOriginalWorkspace(code,user){
  };
  apply(initial);
  if(lmPortalCanOpenPage('employees',initial))await loadEmployeesFromFirebase();
+ if(lmPortalIsDirector(initial)){
+  const employee=allEmployees.find(e=>getEmployeeCode(e)===code);
+  currentUserData={...(employee||{}),code,name:employee?getEmployeeName(employee):code};
+  lmUpdateHeaderIdentity();
+  const label=document.getElementById('current-user-label');if(label){label.removeAttribute('data-translate');label.textContent=hrText('المدير التجاري والفني','Commercial & Technical Director');label.classList.remove('hidden');}
+ }
+
  const savedPage=sessionStorage.getItem('lacto_active_code')===code?sessionStorage.getItem('lm_active_page'):null;
  const first=pages.includes(savedPage)&&lmPortalCanOpenPage(savedPage,initial)?savedPage:pages.find(p=>lmPortalCanOpenPage(p,initial));
  sessionStorage.setItem('lacto_active_code',code);
@@ -119,7 +153,7 @@ async function lmPortalStaffLogin(code,pass){
    window.location.assign('security-gate.html');
    return;
   }
-  if(role.role!=='staff')throw Error('UNAUTHORIZED_STAFF');
+  if(!lmPortalWorkspaceRole(role))throw Error('UNAUTHORIZED_STAFF');
   await lmPortalEnterOriginalWorkspace(code,user);
  }catch(e){sessionStorage.removeItem('lm_security_code');await portalAuth.signOut().catch(()=>{});throw e;}
 }
@@ -379,7 +413,7 @@ async function readEmployeeSources() {
       const snap=await ref.once('value');if(!snap.exists())throw Error('EMPLOYEES_V2_MISSING');scopedRecords=snap.val()||{};
     }else{
       const access=await lmPortalRequirePermission('employees','view');
-      const scope=(await db.ref('portal_scope_drafts/'+access.code).once('value')).val();
+      const scope=await lmPortalReadScope(access);
       if(scope?.mode==='all')scopedRecords=(await ref.once('value')).val()||{};
       else if(scope?.mode==='own_department'){
         const own=(await ref.child(access.code).once('value')).val();
@@ -482,7 +516,15 @@ async function createFirstPassword(){
  committed=true;
  const permissions=(await db.ref('portal_activation/'+code+'/permissions').once('value')).val();
  if(!permissions||!Object.values(permissions).some(p=>p&&p.view===true))throw Error('NO_ISSUED_PERMISSIONS');
- await db.ref('portal_access/'+created.uid).set({code,role:'staff',status:'Active',permissions});
+ let role='staff';
+ if(code===LM_DIRECTOR_CODE){
+  // Legacy rules do not expose invitation role. A legacy staff invitation can still activate;
+  // a director invitation cannot be downgraded because Firebase matches the issued role.
+  try{role=(await db.ref('portal_activation/'+code+'/role').once('value')).val();}
+  catch(e){if(!/permission.denied/i.test(String(e.code||e.message)))throw e;}
+ }
+ if(role!=='staff'&&!(role===LM_DIRECTOR_ROLE&&code===LM_DIRECTOR_CODE))throw Error('INVALID_ISSUED_ROLE');
+ await db.ref('portal_access/'+created.uid).set({code,role,status:'Active',permissions});
  await portalAuth.signOut();
  showLoginMessage(hrText('تم تفعيل الحساب بنجاح.','Account activated successfully.'),'success');
  document.getElementById('first-password-setup')?.classList.add('hidden');
@@ -1001,6 +1043,7 @@ function lmPortalPagePermission(page){
 }
 function lmPortalCanOpenPage(page,access){
  const key=lmPortalPagePermission(page);
+ if(access?.role===LM_DIRECTOR_ROLE)return !!key&&lmPortalDirectorAllows(access,key,'view');
  return !!key&&access?.role==='staff'&&access.status==='Active'&&(page==='dashboard'?Object.entries(access.permissions||{}).some(([k,p])=>!['security','visitors','security_reports'].includes(k)&&p?.view===true):access.permissions?.[key]?.view===true);
 }
 function showHRPage(page){
@@ -1035,7 +1078,7 @@ function renderHRWorkspace(){
     if(hrActivePage==='recruitment') lm29Recruitment();
     if(hrActivePage==='appraisal') lm8Appraisal();
     else if(['attendance','leave-balances','permissions','bradford'].includes(hrActivePage)) renderHRFeature(hrActivePage);
-    if(hrActivePage==='payroll'){ lmAnnualRaisePreview(); }
+    if(hrActivePage==='payroll'){ if(lmPortalIsDirector(lmPortalNavigationAccess))lmDirectorPayrollView();else lmAnnualRaisePreview(); }
     if(hrActivePage==='notifications'){
         const d=document.getElementById('hr-notifications-view');if(!d)return;
         d.innerHTML=`<h1 class="text-2xl font-extrabold mb-5">${hrText('الإشعارات والطلبات','Notifications & Requests')}</h1><div class="glass-card rounded-2xl p-6 mb-5"><h2 class="font-bold text-sky-300 mb-3">${hrText('تنبيهات طلبات ESS','ESS request alerts')}</h2><div id="ess-request-panel" class="text-slate-300 text-sm">${hrText('جاري فحص اتصال ESS...','Checking ESS connection...')}</div></div><div class="glass-card rounded-2xl p-6"><h2 class="font-bold text-sky-300 mb-3">${hrText('إنشاء إشعار إداري','Compose HR notification')}</h2><label class="block text-sm mb-1">${hrText('العنوان','Title')}</label><input id="hr-notify-title" maxlength="120" class="w-full p-3 rounded-xl bg-slate-900 border border-sky-500/30 mb-3" placeholder="${hrText('عنوان الإشعار','Notification title')}"><label class="block text-sm mb-1">${hrText('الرسالة','Message')}</label><textarea id="hr-notify-body" maxlength="1000" class="w-full p-3 rounded-xl bg-slate-900 border border-sky-500/30 mb-3" placeholder="${hrText('نص الرسالة','Message body')}"></textarea><label class="block text-sm mb-1">${hrText('إرسال إلى','Audience')}</label><select id="hr-notify-target" onchange="hrNotificationAudienceChanged()" class="w-full p-3 rounded-xl bg-slate-900 border border-sky-500/30 mb-3"><option value="all">${hrText('الشركة بالكامل','Entire company')}</option><option value="department">${hrText('إدارة كاملة','Department')}</option><option value="employees">${hrText('موظفون محددون','Selected employees')}</option></select><div id="hr-notify-target-fields" class="mb-3"></div><label class="flex items-center gap-3 mb-4 text-sm"><input id="hr-notify-ack" type="checkbox" class="w-5 h-5 accent-sky-500">${hrText('هذا الإشعار يتطلب إقرار الموظف بالاطلاع','Employee acknowledgement required')}</label><button type="button" onclick="hrPreviewNotification()" class="portal-action-btn px-5 py-3 rounded-xl">${hrText('معاينة المستلمين','Preview recipients')}</button> <button type="button" id="hr-notify-send" onclick="hrSendNotification()" class="portal-action-btn px-5 py-3 rounded-xl ml-2" style="background:#0878ad">${hrText('إرسال الإشعار','Send notification')}</button><div id="hr-notify-preview" class="mt-4 text-sm text-slate-300" aria-live="polite"></div><p class="text-xs text-amber-300 mt-3">${hrText('الإشعارات الداخلية تعمل من قاعدة Portal المشتركة؛ لا يلزم حساب ESS إداري منفصل.','Internal notifications use the shared Portal database; no separate ESS admin account is needed.')}</p></div>`;
@@ -2104,7 +2147,7 @@ function renderRichDashboard(){
   const managerName=manager?getEmployeeName(manager):'';
   const nameParts=String(managerName||'').trim().split(/\s+/).filter(Boolean);
   const shortName=nameParts.length>2?nameParts[0]+' '+nameParts[nameParts.length-1]:nameParts.join(' ');
-  const managerJob=manager?getEmployeeJob(manager):'';
+  const managerJob=lmPortalIsDirector(access)?T('المدير التجاري والفني','Commercial & Technical Director'):manager?getEmployeeJob(manager):'';
   const photo=String(manager?getField(manager,'photoUrl','photo','الصورة','رابط الصورة'):'');
   const safePhoto=/^(https:\/\/|data:image\/(png|jpeg|webp);base64,)/i.test(photo)?photo:'';
   const avatar='<div class="lm-manager-avatar"><svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>'+(safePhoto?'<img alt="" src="'+E(safePhoto)+'" onerror="this.remove()">':'')+'</div>';
@@ -2253,7 +2296,7 @@ function lmUpdateHeaderIdentity(){
  const emp=(allEmployees||[]).find(e=>String(getEmployeeCode(e))===String(currentUserData?.code||PORTAL_ADMIN_CODE));
  const name=document.getElementById('lm-header-name'),job=document.getElementById('lm-header-job'),photo=document.getElementById('lm-header-photo'),flag=document.getElementById('lm-role-flag');
  if(name){const record=emp||currentUserData||{};name.textContent=(currentLang==='en'?(lmEnglishField(record,'emp_name _en','employee_name_en','name_en','english name','full_name_en','full name en','الاسم بالإنجليزي')||lmEnglishField(currentUserData||{},'name_en','english_name')):(lmArabicField(record,'اسم الموظف','الاسم بالعربية','الاسم','employee_name_ar','name_ar')||lmArabicField(currentUserData||{},'name_ar')))|| (emp?getEmployeeName(emp):hrText('مسؤول النظام','System Admin'));name.dir=currentLang==='ar'?'rtl':'ltr';}
- if(job)job.textContent=emp?(currentLang==='en'?(lmEnglishField(emp,'job title ','job_title_en','jobTitleEn','jobTitle')||'—'):(lmArabicField(emp,'الوظيفة','المسمى الوظيفي')||getEmployeeJob(emp))):hrText('مدير النظام','System Administrator');
+ if(job)job.textContent=lmPortalIsDirector(lmPortalNavigationAccess)?hrText('المدير التجاري والفني','Commercial & Technical Director'):emp?(currentLang==='en'?(lmEnglishField(emp,'job title ','job_title_en','jobTitleEn','jobTitle')||'—'):(lmArabicField(emp,'الوظيفة','المسمى الوظيفي')||getEmployeeJob(emp))):hrText('مدير النظام','System Administrator');
  const url=emp?getField(emp,'photoUrl','photo','الصورة','رابط الصورة'):'';
  if(photo){if(typeof url==='string'&&(/^(https:\/\/|data:image\/(png|jpeg|webp);base64,)/i).test(url)){photo.src=url;photo.hidden=false;photo.parentElement?.classList.add('has-photo')}else{photo.hidden=true;photo.parentElement?.classList.remove('has-photo');}}
  // Flag represents server-verified Portal role only. No client-controlled privilege escalation.
@@ -3280,6 +3323,7 @@ async function lmPortalEmployeeSelected(){
  const host=document.getElementById('lm-portal-account-status');
  const boxes=[...document.querySelectorAll('#hr-accounts-view input[data-portal-module]')];
  boxes.forEach(el=>{el.disabled=true;el.checked=false;});
+ const convert=document.getElementById('lm-director-convert');if(convert)convert.hidden=true;
  if(!host)return;
  host.textContent='';
  if(!code||!portalIsAdmin())return;
@@ -3289,9 +3333,15 @@ async function lmPortalEmployeeSelected(){
  const matches=Object.entries(access.val()||{}).filter(([uid,v])=>String(v.code)===code);
  if(matches.length>1)throw Error('Duplicate account mapping');
  const account=matches[0]?.[1],pending=invite.val();
- const permissions=account?.permissions||pending?.permissions||{};
- boxes.forEach(el=>{el.disabled=false;el.checked=permissions[el.dataset.portalModule]?.[el.dataset.portalAction]===true;});
- host.textContent=account?hrText('حالة الحساب: ','Account status: ')+account.status:hrText('حالة التفعيل: ','Activation status: ')+(pending?.status||hrText('لم يصدر','Not issued'));
+ const independent=code===LM_DIRECTOR_CODE&&(account?.role===LM_DIRECTOR_ROLE||(!account&&pending?.role===LM_DIRECTOR_ROLE)||(!account&&pending?.status!=='Pending'));
+ const permissions=independent?lmPortalDirectorPermissions():account?.permissions||pending?.permissions||{};
+ boxes.forEach(el=>{el.disabled=independent;el.checked=permissions[el.dataset.portalModule]?.[el.dataset.portalAction]===true;});
+ host.textContent=(account?hrText('حالة الحساب: ','Account status: ')+account.status:hrText('حالة التفعيل: ','Activation status: ')+(pending?.status||hrText('لم يصدر','Not issued')))+(independent?' — '+hrText('المدير التجاري والفني (دور مستقل)','Commercial & Technical Director (independent role)'):'');
+ const convert=document.getElementById('lm-director-convert');
+ if(convert)convert.hidden=!(code===LM_DIRECTOR_CODE&&account?.role==='staff');
+ if(code===LM_DIRECTOR_CODE&&account?.role==='staff')host.textContent+=' — '+hrText('حساب تشغيل قائم؛ يمكن تحويله صراحةً دون تغيير كلمة المرور','Existing staff account; explicit conversion preserves password');
+ if(code===LM_DIRECTOR_CODE&&!account&&pending?.status==='Pending'&&pending.role==='staff')host.textContent+=' — '+hrText('دعوة قديمة: ألغها ثم أصدر دعوة للدور المستقل','Legacy invitation: cancel and issue the independent role');
+
  }catch(e){if(version===lmPortalAccountSelectionVersion)host.textContent=hrText('تعذر تحميل الحساب: ','Unable to load account: ')+e.message;}
 }
 async function lmPortalManageAccount(action,button){
@@ -3335,22 +3385,38 @@ async function lmPortalIssueInvite(button){
  if(!portalIsAdmin()||button.disabled)return;
  const code=String(document.getElementById('lm-portal-invite-code')?.value||'').trim();
  if(!/^\d+$/.test(code)||code===PORTAL_ADMIN_CODE)return lmDialog(hrText('اختر الموظف','Select employee'));
- const permissions=lmPortalSelectedPermissions();
+ const role=code===LM_DIRECTOR_CODE?LM_DIRECTOR_ROLE:'staff';
+ const permissions=role===LM_DIRECTOR_ROLE?lmPortalDirectorPermissions():lmPortalSelectedPermissions();
  if(!Object.values(permissions).some(p=>p.view))return lmDialog(hrText('حدد صلاحية عرض واحدة على الأقل','Select at least one view permission'));
  button.disabled=true;
  try{
- if(!await lmDialog(hrText('إصدار كود تفعيل لحساب تشغيل الموظف ','Issue staff activation for ')+code,true))return;
+ if(!await lmDialog((role===LM_DIRECTOR_ROLE?hrText('إصدار كود تفعيل للمدير التجاري والفني ','Issue activation for the Commercial & Technical Director '):hrText('إصدار كود تفعيل لحساب تشغيل الموظف ','Issue staff activation for '))+code,true))return;
  const [emp,access,old]=await Promise.all([db.ref('employees_v2/'+code).once('value'),db.ref('portal_access').once('value'),db.ref('portal_activation/'+code).once('value')]);
  if(!emp.exists()||Object.values(access.val()||{}).some(v=>String(v.code)===code))throw Error(hrText('الحساب غير مؤهل للإصدار','Account not eligible'));
  if(old.val()?.status==='Pending'&&Date.now()-Number(old.val().updatedAt)<86400000)throw Error(hrText('يوجد كود تفعيل صالح بالفعل','An active invitation already exists'));
  const secret=lmEssCompactToken(),tokenHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret))),b=>b.toString(16).padStart(2,'0')).join('');
  const actorUid=portalAuth.currentUser.uid,updatedAt=firebase.database.ServerValue.TIMESTAMP,auditId=db.ref('portal_access_audit').push().key;
- await db.ref().update({['portal_activation/'+code]:{status:'Pending',tokenHash,role:'staff',permissions,actorUid,updatedAt,auditId},['portal_access_audit/'+auditId]:{code,action:'ISSUE',actorUid,createdAt:updatedAt}});
+ await db.ref().update({['portal_activation/'+code]:{status:'Pending',tokenHash,role,permissions,actorUid,updatedAt,auditId},['portal_access_audit/'+auditId]:{code,action:'ISSUE',actorUid,createdAt:updatedAt}});
  await lmDialog(hrText('كود التفعيل (يظهر مرة واحدة): ','Activation code (shown once): ')+secret.toUpperCase());
+ await lmPortalEmployeeSelected();
  }catch(e){await lmDialog(hrText('تعذر الإصدار: ','Issue failed: ')+e.message);}
  finally{button.disabled=false;}
 }
 // Scope configuration is staged separately until scoped database readers are deployed.
+async function lmPortalConvertDirector(button){
+ if(!portalIsAdmin()||button.disabled||document.getElementById('lm-portal-invite-code')?.value!==LM_DIRECTOR_CODE)return;
+ button.disabled=true;
+ try{
+  if(!await lmDialog(hrText('تحويل حساب البورتال للكود 2 إلى الدور المستقل؟ ستبقى كلمة المرور وحساب ESS كما هما، وتُستبدل صلاحيات التشغيل بالصلاحيات المحددة للدور.','Convert Portal account 2 to the independent role? Password and ESS remain unchanged; staff permissions will be replaced.'),true))return;
+  const matches=Object.entries((await db.ref('portal_access').once('value')).val()||{}).filter(([uid,v])=>v.code===LM_DIRECTOR_CODE&&uid!==PORTAL_ADMIN_UID);
+  if(matches.length!==1||matches[0][1].role!=='staff')throw Error('NO_ELIGIBLE_STAFF_ACCOUNT');
+  const uid=matches[0][0],actorUid=portalAuth.currentUser.uid,stamp=firebase.database.ServerValue.TIMESTAMP;
+  await db.ref().update({['portal_access/'+uid+'/role']:LM_DIRECTOR_ROLE,['portal_access/'+uid+'/permissions']:lmPortalDirectorPermissions(),['portal_access_audit/'+db.ref('portal_access_audit').push().key]:{code:LM_DIRECTOR_CODE,action:'PERMISSIONS',actorUid,createdAt:stamp}});
+  await lmPortalEmployeeSelected();
+  await lmDialog(hrText('تم تحويل الدور. سجل الدخول مرة أخرى بالحساب نفسه.','Role converted. Sign in again using the same account.'));
+ }catch(e){await lmDialog(hrText('تعذر تحويل الدور: ','Conversion failed: ')+(e.code||e.message));}
+ finally{button.disabled=false;}
+}
 function lmPortalScopePanel(){
  return '<details class="glass-card rounded-2xl p-5 mt-4"><summary class="cursor-pointer text-lg font-bold text-sky-200">'+hrText('نطاق الصلاحيات — إعداد مبدئي','Access scope — staging')+'</summary><p class="text-sm text-amber-300 mt-3">'+hrText('إعداد محفوظ فقط؛ لا يغير الصلاحيات الفعلية حتى تفعيل المحرك','Saved configuration only; enforcement is not active yet')+'</p><div class="flex flex-wrap gap-3 mt-3"><span class="text-sm text-slate-300">'+hrText('اختر الموظف من القائمة أعلى مصفوفة الصلاحيات','Select the employee above the permission matrix')+'</span><select id="lm-scope-mode" onchange="lmPortalScopeChoices()" class="bg-slate-900 rounded-xl p-3" disabled><option value="own_department">'+hrText('إدارته الحالية','Own department')+'</option><option value="all">'+hrText('جميع الإدارات','All departments')+'</option><option value="departments">'+hrText('إدارات محددة','Selected departments')+'</option><option value="employees">'+hrText('موظفون محددون','Selected employees')+'</option></select><button id="lm-scope-save" class="portal-ghost-btn" disabled onclick="lmPortalScopeSave(this)">'+hrText('حفظ النطاق والإجراءات','Save scope and action draft')+'</button></div><div id="lm-scope-choices" class="mt-3"></div><p id="lm-scope-status" class="text-sm mt-3" aria-live="polite"></p></details>';
 }
@@ -3372,7 +3438,17 @@ async function lmPortalScopeLoad(){
  try{
  const snap=await db.ref('portal_scope_drafts/'+code).once('value');
  if(version!==lmScopeVersion||!mode.isConnected)return;
- const v=snap.val();if(['all','own_department','departments','employees'].includes(v?.mode))mode.value=v.mode;lmPortalScopeChoices(Array.isArray(v?.targets)?v.targets:[]);
+ const v=snap.val();
+ if(code===LM_DIRECTOR_CODE){
+  const access=(await db.ref('portal_access').once('value')).val()||{};
+  const account=Object.values(access).find(a=>a.code===code);
+  const pending=(await db.ref('portal_activation/'+code).once('value')).val();
+  if(version!==lmScopeVersion||!mode.isConnected)return;
+  if(account?.role===LM_DIRECTOR_ROLE||(!account&&(pending?.role===LM_DIRECTOR_ROLE||pending?.status!=='Pending'))){
+   mode.value='all';lmPortalScopeChoices();status.textContent=hrText('نطاق ثابت: جميع الإدارات للدور المستقل','Fixed scope: all departments for independent role');return;
+  }
+ }
+ if(['all','own_department','departments','employees'].includes(v?.mode))mode.value=v.mode;lmPortalScopeChoices(Array.isArray(v?.targets)?v.targets:[]);
  mode.disabled=save.disabled=false;
  if(v?.permissions)status.dataset.savedActions=String(Object.values(v.permissions).reduce((n,p)=>n+Object.values(p).filter(x=>x===true).length,0));else delete status.dataset.savedActions;
  status.textContent=v?hrText('إعداد محفوظ — غير مفعل','Saved — not enforced')+(status.dataset.savedActions?' | '+hrText('الإجراءات المحفوظة: ','Saved actions: ')+status.dataset.savedActions:''):hrText('لم يتم حفظ نطاق بعد','No scope saved yet');
@@ -3392,7 +3468,7 @@ async function lmPortalScopeSave(button){
 }
 function lmAccountsPage(){
  const el=document.getElementById('hr-accounts-view');if(!el||!portalIsAdmin())return;
- el.innerHTML=`<h1 class="text-2xl font-bold text-sky-200 mb-5">${hrText('إدارة الحسابات والصلاحيات','Accounts & Access Management')}</h1><details class="glass-card rounded-2xl p-5"><summary class="cursor-pointer text-lg font-bold text-sky-200">${hrText('حسابات البورتال والصلاحيات','Portal accounts & permissions')}</summary><div class="flex flex-wrap items-center gap-3 mt-4"><select id="lm-portal-invite-code" onchange="lmPortalEmployeeSelected()" class="bg-slate-900 rounded-xl p-3 border border-slate-600"><option value="">${hrText('اختر الموظف','Select employee')}</option>${lmPortalEmployeeOptions()}</select><button class="portal-action-btn px-4 py-3 rounded-xl" onclick="lmPortalIssueInvite(this)">${hrText('إصدار كود تفعيل','Issue activation code')}</button></div><p class="text-xs text-amber-300 mt-3">${hrText('مرحلة تأسيسية: يلزم استكمال قواعد التفعيل قبل الاستخدام','Foundation: activation rules must be completed before use')}</p><div class="flex flex-wrap gap-2 mt-3"><button class="portal-ghost-btn" onclick="lmPortalSetPermissionMatrix('all')">${hrText('تحديد الكل','Select all')}</button><button class="portal-ghost-btn" onclick="lmPortalSetPermissionMatrix('view')">${hrText('عرض فقط للجميع','All view only')}</button><button class="portal-ghost-btn" onclick="lmPortalSetPermissionMatrix('none')">${hrText('إلغاء التحديد','Clear selection')}</button></div>${lmPortalPermissionMatrix()}${lmPortalScopePanel()}<p id="lm-portal-account-status" class="text-sm text-sky-200 mt-3" aria-live="polite"></p><div class="flex flex-wrap gap-2 mt-3">${[['permissions','حفظ الصلاحيات','Save permissions'],['stop','إيقاف الحساب','Stop account'],['activate','إعادة التنشيط','Reactivate'],['cancel','إلغاء كود التفعيل','Cancel invitation']].map(a=>'<button class="portal-ghost-btn" onclick="lmPortalManageAccount(\''+a[0]+'\',this)">'+hrText(a[1],a[2])+'</button>').join('')}</div></details><details class="glass-card rounded-2xl p-5 mt-4" ontoggle="if(this.open)lmEssAccountsOpen()"><summary class="cursor-pointer text-lg font-bold text-sky-200">${hrText('إدارة حسابات ESS','ESS Account Management')}</summary><div class="mt-4"><button class="portal-ghost-btn mb-3" onclick="lmEssAccountsOpen()">${hrText('تحديث','Refresh')}</button><div id="lm-ess-account-panel"></div></div></details><div class="glass-card rounded-2xl p-5 mt-4"><h2 class="font-bold text-sky-200">${hrText('سجل الرقابة الإدارية','Administrative audit')}</h2><button class="portal-ghost-btn mt-3" onclick="showHRPage('reports');lmAuditOpen()">${hrText('فتح سجل الرقابة المركزي','Open central audit register')}</button></div>`;
+ el.innerHTML=`<h1 class="text-2xl font-bold text-sky-200 mb-5">${hrText('إدارة الحسابات والصلاحيات','Accounts & Access Management')}</h1><details class="glass-card rounded-2xl p-5"><summary class="cursor-pointer text-lg font-bold text-sky-200">${hrText('حسابات البورتال والصلاحيات','Portal accounts & permissions')}</summary><div class="flex flex-wrap items-center gap-3 mt-4"><select id="lm-portal-invite-code" onchange="lmPortalEmployeeSelected()" class="bg-slate-900 rounded-xl p-3 border border-slate-600"><option value="">${hrText('اختر الموظف','Select employee')}</option>${lmPortalEmployeeOptions()}</select><button class="portal-action-btn px-4 py-3 rounded-xl" onclick="lmPortalIssueInvite(this)">${hrText('إصدار كود تفعيل','Issue activation code')}</button></div><p class="text-xs text-amber-300 mt-3">${hrText('مرحلة تأسيسية: يلزم استكمال قواعد التفعيل قبل الاستخدام','Foundation: activation rules must be completed before use')}</p><div class="flex flex-wrap gap-2 mt-3"><button class="portal-ghost-btn" onclick="lmPortalSetPermissionMatrix('all')">${hrText('تحديد الكل','Select all')}</button><button class="portal-ghost-btn" onclick="lmPortalSetPermissionMatrix('view')">${hrText('عرض فقط للجميع','All view only')}</button><button class="portal-ghost-btn" onclick="lmPortalSetPermissionMatrix('none')">${hrText('إلغاء التحديد','Clear selection')}</button></div>${lmPortalPermissionMatrix()}${lmPortalScopePanel()}<p id="lm-portal-account-status" class="text-sm text-sky-200 mt-3" aria-live="polite"></p><button id="lm-director-convert" type="button" hidden class="portal-action-btn mt-2" onclick="lmPortalConvertDirector(this)">${hrText('تحويل إلى دور المدير التجاري والفني','Convert to Commercial & Technical Director')}</button><div class="flex flex-wrap gap-2 mt-3">${[['permissions','حفظ الصلاحيات','Save permissions'],['stop','إيقاف الحساب','Stop account'],['activate','إعادة التنشيط','Reactivate'],['cancel','إلغاء كود التفعيل','Cancel invitation']].map(a=>'<button class="portal-ghost-btn" onclick="lmPortalManageAccount(\''+a[0]+'\',this)">'+hrText(a[1],a[2])+'</button>').join('')}</div></details><details class="glass-card rounded-2xl p-5 mt-4" ontoggle="if(this.open)lmEssAccountsOpen()"><summary class="cursor-pointer text-lg font-bold text-sky-200">${hrText('إدارة حسابات ESS','ESS Account Management')}</summary><div class="mt-4"><button class="portal-ghost-btn mb-3" onclick="lmEssAccountsOpen()">${hrText('تحديث','Refresh')}</button><div id="lm-ess-account-panel"></div></div></details><div class="glass-card rounded-2xl p-5 mt-4"><h2 class="font-bold text-sky-200">${hrText('سجل الرقابة الإدارية','Administrative audit')}</h2><button class="portal-ghost-btn mt-3" onclick="showHRPage('reports');lmAuditOpen()">${hrText('فتح سجل الرقابة المركزي','Open central audit register')}</button></div>`;
 }
 function lm29ServiceCenter(){
  const el=document.getElementById('hr-service-center-view');if(!el)return;
@@ -6707,10 +6783,10 @@ async function lmManagerAppraisalPreview(){
  const score=()=>{const values=inputs.map(x=>x.value===''||!x.validity.valid?null:Number(x.value)),n=values.filter(v=>v!==null).length,total=lmAppraisalWeightedScore(values);host.querySelector('#lm-ma-score').innerHTML=lmSharedRateGauge(n?lmAppraisalWeightedScore(values.map(v=>v??0)):null,'lm-ma','PERFORMANCE','APPRAISAL').replace('max-width:116px;height:91px','max-width:190px;height:149px');form.querySelector('[data-progress]').textContent=n+'/5';values.forEach((v,i)=>form.querySelector('[data-value="'+i+'"]').textContent=(v===null?'—':(v*criteria[i][2]/100).toFixed(2))+' / '+criteria[i][2]);submit.disabled=busy||total===null||select.value===access.code;};
  inputs.forEach((x,i)=>x.oninput=()=>{if(x.value!==''&&x.validity.valid)sliders[i].value=x.value;score();});sliders.forEach((x,i)=>x.oninput=()=>{inputs[i].value=x.value;score();});
  const search=list.querySelector('[data-search]'),draw=()=>{const rows=list.querySelector('[data-rows]');rows.replaceChildren();const q=search.value.trim().toLowerCase(),matches=staff.filter(([c,e])=>!q||c.includes(q)||getEmployeeName(e).toLowerCase().includes(q));for(const [c,e] of matches){const tr=document.createElement('tr');for(const v of [c,getEmployeeName(e)]){const td=tr.insertCell();td.textContent=v;}const btn=document.createElement('button');btn.className='portal-action-btn';btn.textContent=t('تقييم','Review');btn.onclick=()=>{select.value=c;list.hidden=true;form.hidden=false;form.querySelector('[data-name]').textContent=getEmployeeName(e)+' — '+c;inputs.forEach(x=>x.value='');sliders.forEach(x=>x.value=0);form.querySelector('textarea').value='';result.textContent='';score();root.style.width='100%';host.style.width='100%';host.style.maxWidth='none';form.scrollIntoView({block:'start'});};tr.insertCell().append(btn);rows.append(tr);}list.querySelector('[data-count]').textContent=t('عدد النتائج: ','Results: ')+matches.length;};search.oninput=draw;draw();form.querySelector('[data-history]').onclick=()=>{if(busy||!select.value)return;form.hidden=true;lmAppraisalAnnualPreview(select.value,cycle.value.slice(0,4),form,staff.find(([c])=>c===select.value)?.[1]);};form.querySelector('[data-back]').onclick=()=>{if(busy)return;form.hidden=true;list.hidden=false;select.value='';};
- submit.onclick=async()=>{const code=select.value,month=cycle.value,values=[...form.querySelectorAll('[data-score]')].map(x=>x.value===''||!x.validity.valid?null:Number(x.value));if(!staff.some(([c])=>c===code)||!/^\d{4}-\d{2}$/.test(month)||code===access.code)return;const total=lmAppraisalWeightedScore(values);if(total===null)return;if(!await lmDialog(t('اعتماد الدرجات وإرسالها للمدير العام؟','Approve scores and submit to general manager?'),true))return;busy=true;score();try{await lmPortalRequirePermission('appraisal','approve');if(portalAuth.currentUser?.uid!==uid)throw Error('ACCESS_DENIED');const row={status:'MANAGER_APPROVED',actorUid:uid,createdAt:firebase.database.ServerValue.TIMESTAMP,total,s0:values[0],s1:values[1],s2:values[2],s3:values[3],s4:values[4],notes:form.querySelector('textarea').value.slice(0,2000)};await db.ref('appraisal_manager_submissions/'+code+'/'+month).set(row);result.textContent=t('تم اعتماد المدير وإرسال التقييم للمراجعة','Manager approved; submitted for review');}catch(e){result.textContent=e.code||e.message;}finally{busy=false;score();}};
+ submit.onclick=async()=>{const code=select.value,month=cycle.value,values=[...form.querySelectorAll('[data-score]')].map(x=>x.value===''||!x.validity.valid?null:Number(x.value));if(!staff.some(([c])=>c===code)||!/^\d{4}-\d{2}$/.test(month)||code===access.code)return;const total=lmAppraisalWeightedScore(values);if(total===null)return;if(!await lmDialog(t('اعتماد الدرجات وإرسالها للمدير التجاري والفني؟','Approve scores and submit to the Commercial & Technical Director?'),true))return;busy=true;score();try{await lmPortalRequirePermission('appraisal','approve');if(portalAuth.currentUser?.uid!==uid)throw Error('ACCESS_DENIED');const row={status:'MANAGER_APPROVED',actorUid:uid,createdAt:firebase.database.ServerValue.TIMESTAMP,total,s0:values[0],s1:values[1],s2:values[2],s3:values[3],s4:values[4],notes:form.querySelector('textarea').value.slice(0,2000)};await db.ref('appraisal_manager_submissions/'+code+'/'+month).set(row);result.textContent=t('تم اعتماد المدير وإرسال التقييم للمراجعة','Manager approved; submitted for review');}catch(e){result.textContent=e.code||e.message;}finally{busy=false;score();}};
  }catch(e){if(host.isConnected)host.textContent=t('تعذر التحميل: ','Load failed: ')+(e.code||e.message);}
 }
-(function(){const original=lm8Appraisal;lm8Appraisal=function(){return portalIsAdmin()?original():lmManagerAppraisalPreview();};})();
+(function(){const original=lm8Appraisal;lm8Appraisal=function(){return portalIsAdmin()?original():lmPortalIsDirector(lmPortalNavigationAccess)?lmDirectorAppraisalWorkspace():lmManagerAppraisalPreview();};})();
 
 async function lmManagerAttendancePage(){
  const root=document.getElementById('hr-attendance-view');if(!root)return;
@@ -6718,7 +6794,7 @@ async function lmManagerAttendancePage(){
  root.innerHTML=hrFeatureShell(t('الحضور والانصراف','Attendance'),'','<div class="hr-panel" data-manager-att>'+t('جاري التحميل','Loading')+'</div>');
  const host=root.querySelector('[data-manager-att]');
  try{
- const access=await lmPortalRequirePermission('attendance','view'),scope=(await db.ref('portal_scope_drafts/'+access.code).once('value')).val();
+ const access=await lmPortalRequirePermission('attendance','view'),scope=await lmPortalReadScope(access);
  let ref=db.ref(PORTAL_EMPLOYEE_COLLECTION);
  if(scope?.mode==='own_department'){const own=(await ref.child(access.code).once('value')).val(),field=['الإدارة ','الإدارة'].find(k=>typeof own?.[k]==='string'&&own[k].trim());if(!field)throw Error('SCOPE_DEPARTMENT_MISSING');ref=ref.orderByChild(field).equalTo(own[field]);}else if(scope?.mode!=='all')throw Error('SCOPE_NOT_ENABLED');
  const staff=Object.entries((await ref.once('value')).val()||{}).filter(([c,e])=>/^\d+$/.test(c)&&e&&typeof e==='object');
@@ -6894,3 +6970,48 @@ function lmCancelDisciplinary(v,refresh){
  const scan=root=>{if(root.nodeType!==1)return;const buttons=root.matches('button')?[root]:root.querySelectorAll('button');for(const b of buttons){const label=b.textContent.trim().replace(/\s+/g,' ');b.classList.toggle('lm-cancel-action',labels.has(label));}};
  const start=()=>{scan(document.body);new MutationObserver(records=>{for(const r of records){if(r.type==='characterData'){const b=r.target.parentElement?.closest('button');if(b)scan(b);}else{const b=r.target.nodeType===1?r.target.closest('button'):null;if(b)scan(b);for(const n of r.addedNodes)scan(n);}}}).observe(document.body,{childList:true,subtree:true,characterData:true});};if(document.body)start();else document.addEventListener('DOMContentLoaded',start,{once:true});
 })();
+
+/* Independent director workspace: stage 1 only. No writable payroll or appraisal controls. */
+function lmDirectorTable(host,headers,rows){
+ host.replaceChildren();
+ if(!rows.length){host.textContent=hrText('لا توجد سجلات للفترة','No records for this period');return;}
+ const wrap=document.createElement('div');wrap.className='overflow-x-auto';
+ const table=document.createElement('table');table.className='hr-feature-table w-full';
+ const header=table.createTHead().insertRow();for(const label of headers){const th=document.createElement('th');th.textContent=label;header.append(th);}
+ const body=table.createTBody();for(const row of rows){const tr=body.insertRow();for(const value of row)tr.insertCell().textContent=String(value??'—');}
+ wrap.append(table);host.append(wrap);
+}
+function lmDirectorPeriodPage(root,title,subtitle,onLoad){
+ root.innerHTML=hrFeatureShell(title,subtitle,'<div class="hr-panel"><label>'+hrText('شهر الدورة','Cycle month')+' <input class="hr-feature-input" type="month" data-period></label><input type="search" class="hr-feature-input mx-2" data-search placeholder="'+hrText('بحث بالكود أو الاسم','Search code or name')+'"><p data-status role="status"></p><div data-table></div></div>');
+ const period=root.querySelector('[data-period]'),search=root.querySelector('[data-search]'),status=root.querySelector('[data-status]'),table=root.querySelector('[data-table]');
+ period.value=essCairoDay(Date.now()).slice(0,7);let seq=0,rows=[],headers=[];
+ const draw=()=>lmDirectorTable(table,headers,rows.filter(row=>(String(row[0])+' '+String(row[1])).toLowerCase().includes(search.value.trim().toLowerCase())));
+ const load=async()=>{const stamp=++seq;table.replaceChildren();rows=[];status.textContent=hrText('جاري التحميل','Loading');const month=period.value;
+ try{if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('INVALID_MONTH');const result=await onLoad(month);if(stamp!==seq||!table.isConnected||!lmPortalIsDirector(lmPortalNavigationAccess))return;({rows,headers}=result);status.textContent='';draw();}catch(e){if(stamp===seq&&table.isConnected)status.textContent=hrText('تعذر التحميل: ','Load failed: ')+(e.code||e.message);}};
+ period.onchange=load;search.oninput=draw;load();
+}
+function lmDirectorEmployeeName(code){const e=allEmployees.find(x=>getEmployeeCode(x)===code);return e?getEmployeeName(e):code;}
+function lmDirectorPayrollView(){
+ const root=document.getElementById('hr-payroll-view');if(!root)return;
+ lmDirectorPeriodPage(root,hrText('المرتبات المنشورة','Published payroll'),hrText('عرض فقط — لا تعديل أو اعتماد أو صرف','Read only — no edit, approval or payment'),async month=>{
+  const access=await lmPortalRequirePermission('payroll','view');if(access.role!==LM_DIRECTOR_ROLE)throw Error('ACCESS_DENIED');
+  const data=(await db.ref('payroll_published').once('value')).val()||{};
+  await lmPortalRequirePermission('payroll','view');
+  return {headers:[hrText('الكود','Code'),hrText('الموظف','Employee'),hrText('الشامل','Gross'),hrText('الصافي','Net')],rows:Object.entries(data).filter(([code,cycles])=>/^\d+$/.test(code)&&cycles?.[month]).map(([code,cycles])=>[code,lmDirectorEmployeeName(code),cycles[month].gross,cycles[month].net])};
+ });
+}
+function lmDirectorAppraisalWorkspace(){
+ const root=document.getElementById('hr-appraisal-view');if(!root)return;
+ lmDirectorPeriodPage(root,hrText('تقييم الأداء — المدير التجاري والفني','Appraisal — Commercial & Technical Director'),hrText('مسار تقييم مديري الإدارات مباشرة ومسار مراجعة تقييمات الموظفين منفصلان. الحفظ والاعتماد النهائي في المرحلة التالية.','Direct manager appraisal and employee review are separate workflows. Saving and final approval follow in the next stage.'),async month=>{
+  const access=await lmPortalRequirePermission('appraisal','view');if(access.role!==LM_DIRECTOR_ROLE)throw Error('ACCESS_DENIED');
+  const [submitted,approved]=await Promise.all([db.ref('appraisal_manager_submissions').once('value'),db.ref('appraisal_monthly').once('value')]);
+  await lmPortalRequirePermission('appraisal','view');
+  const final=approved.val()||{};
+  return {headers:[hrText('الكود','Code'),hrText('الموظف','Employee'),hrText('تقييم مدير الإدارة','Manager score'),hrText('الاعتماد النهائي','Final approval'),hrText('ملاحظات المدير','Manager notes')],rows:Object.entries(submitted.val()||{}).filter(([code,cycles])=>/^\d+$/.test(code)&&cycles?.[month]?.status==='MANAGER_APPROVED').map(([code,cycles])=>[code,lmDirectorEmployeeName(code),cycles[month].total,final[code]?.[month]?.status==='APPROVED'?final[code][month].total:hrText('بانتظار المراجعة','Pending review'),cycles[month].notes])};
+ });
+ // Explicit entry point is reserved, not a fake save/approval.
+ const banner=document.createElement('section');banner.className='glass-card rounded-xl p-4 mb-3';
+ const heading=document.createElement('h2');heading.className='font-bold';heading.textContent=hrText('تقييم مديري الإدارات مباشرة','Direct department-manager appraisal');
+ const hint=document.createElement('p');hint.textContent=hrText('شهري وسنوي — سيتم تفعيل شاشة التقييم والحفظ في المرحلة التالية.','Monthly and annual — scoring and saving are enabled in the next stage.');
+ banner.append(heading,hint);root.prepend(banner);
+}
