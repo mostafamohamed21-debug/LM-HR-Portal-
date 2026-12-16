@@ -733,8 +733,8 @@ function viewEmployee(code) {
     if(fahdHasUnsavedChanges()&&!window.fahdNavigationApproved){fahdGuardNavigation(()=>viewEmployee(code));return;}
 
     if (typeof showHRPage === 'function' && hrActivePage !== 'employees') showHRPage('employees');
+    const emp=allEmployees.find(e=>String(getEmployeeCode(e))===String(code)); if(!emp){showToast(hrText('تعذر تحديد سجل الموظف','Employee record unavailable'),true);return;}
     activeEmployeeCode=code;
-    const emp=allEmployees.find(e=>String(getEmployeeCode(e))===String(code)); if(!emp) return;
     const listView = document.getElementById('employees-list-view');
     const profileView = document.getElementById('employee-profile-view');
     if (listView) { listView.classList.add('hidden'); listView.style.display='none'; }
@@ -1850,14 +1850,18 @@ const FAHD_FIELDS=[
  ['governorate','المحافظة / Governorate',['governorate','المحافظة']]
 ];
 let fahdEditing=null, fahdBusy=false, fahdIsEditing=false;
-const FAHD_TAB_NAMES={overview:['نظرة عامة','Overview'],personal:['البيانات الشخصية والوظيفية','Personal & Job'],financial:['المالية','Financial'],attendance:['الحضور','Attendance'],leaves:['الإجازات','Leaves'],performance:['الأداء','Performance']};
+const FAHD_TAB_NAMES={overview:['نظرة عامة','Overview'],personal:['البيانات الشخصية والوظيفية','Personal & Job'],financial:['المالية','Financial'],attendance:['الحضور','Attendance'],leaves:['الإجازات','Leaves'],performance:['الأداء','Performance'],disciplinary:['الجزاءات والمخالفات','Disciplinary record']};
+// Identify tabs by their stable action, not their position: extra tabs may be added by modules.
+function fahdTabKey(button){
+ if(button.id==='fahd-disciplinary-button')return 'disciplinary';
+ return (button.getAttribute('onclick')||'').match(/fahd(?:Create)?Tab\(['"]([a-z-]+)['"]/)?.[1]||null;
+}
 function fahdTranslateUI(){
- const tabIds=['overview','personal','financial','attendance','leaves','performance'];
- document.querySelectorAll('.fahd-tabs button').forEach((b,i)=>{const svg=b.querySelector('svg');b.replaceChildren();if(svg)b.append(svg);b.append(document.createTextNode(' '+fahdLang(...FAHD_TAB_NAMES[tabIds[i]])));});
+ document.querySelectorAll('.fahd-tabs button').forEach(b=>{const names=FAHD_TAB_NAMES[fahdTabKey(b)];if(!names)return;const svg=b.querySelector('svg');b.replaceChildren();if(svg)b.append(svg);b.append(document.createTextNode(' '+fahdLang(...names)));});
  const buttons={'fahd-edit':['تعديل البيانات','Edit details'],'fahd-cancel':['إلغاء','Cancel'],'fahd-save':['حفظ التعديلات','Save changes'],'fahd-add':['إضافة حقل جديد','Add custom field'],'fahd-photo-change':['تغيير الصورة','Change photo'],'fahd-delete':['أرشفة الموظف','Archive employee']};
  for(const [id,pair] of Object.entries(buttons)){const b=document.getElementById(id);if(b)b.textContent=fahdLang(...pair);}
  const back=document.getElementById('fahd-back');if(back)back.textContent=fahdLang('← العودة للقائمة','← Back to list');
- document.querySelectorAll('.fahd-create-tabs button').forEach((b,i)=>{const key=['personal','financial','attendance','leaves','performance'][i];b.textContent=fahdLang(...FAHD_TAB_NAMES[key]);});
+ document.querySelectorAll('.fahd-create-tabs button').forEach(b=>{const names=FAHD_TAB_NAMES[fahdTabKey(b)];if(names)b.textContent=fahdLang(...names);});
  const title=document.getElementById('fahd-create-title');if(title)title.textContent=fahdLang('إضافة موظف جديد','Add employee');
  const footer=document.querySelector('.fahd-create-footer');if(footer){const btns=footer.querySelectorAll('button');if(btns[0])btns[0].textContent=fahdLang('إلغاء','Cancel');if(btns[1])btns[1].textContent=fahdLang('حفظ الموظف','Save employee');}
 }
@@ -2038,9 +2042,13 @@ function fahdRefreshFieldVisibility(){
   const label=w.querySelector('label[data-label-ar]');if(label)label.textContent=fahdLang(label.dataset.labelAr,label.dataset.labelEn);
  });
 }
+function fahdCurrentBinding(binding=fahdEditing){
+ const root=document.getElementById('fahd1-native');
+ return !!binding&&binding===fahdEditing&&activeEmployeeCode!==null&&String(binding.code)===String(activeEmployeeCode)&&root?.dataset.renderedCode===String(binding.code);
+}
 async function fahdSave(skipConfirm=false){
- if(fahdBusy||!fahdEditing)return;const emp=allEmployees.find(e=>String(getEmployeeCode(e))===String(fahdEditing.code));const status=document.getElementById('fahd-status');
- if(!emp||!fahdEditing.path||emp._firebasePath!==fahdEditing.path||!fahdEditing.path.startsWith('employees_v2/')){status.textContent=fahdLang('تعذر تحديد السجل','Employee record unavailable');return false;}
+ if(fahdBusy||!fahdCurrentBinding())return false;const binding=fahdEditing,emp=allEmployees.find(e=>String(getEmployeeCode(e))===String(binding.code));const status=document.getElementById('fahd-status');
+ if(!emp||!binding.path||emp._firebasePath!==binding.path||!binding.path.startsWith('employees_v2/')){status.textContent=fahdLang('تعذر تحديد السجل','Employee record unavailable');return false;}
  const updates=lmCustomValueInputs();const five=lmReadFiveUI('#fahd-fields');if(JSON.stringify(five)!==JSON.stringify(emp.hr_five_percent||{enabled:false,workStatus:null}))updates.hr_five_percent=five;document.querySelectorAll('#fahd-fields [data-fahd-key]:not([data-calculated-age])').forEach(input=>{
   const key=input.dataset.fahdKey;if(input.value===fahdEditing.original[key])return;
   const value=input.type==='date'?fahdStoredDate(input.value):input.value.trim();updates[key]=value;
@@ -2049,13 +2057,14 @@ async function fahdSave(skipConfirm=false){
  const dob=updates['تاريخ الميلاد'];if(dob){const age=fahdAge(dob);if(age){updates['السن حتى تاريخه ']=age;updates['age to date']=age;}}
  if(!Object.keys(updates).length){status.textContent=fahdLang('لا توجد تغييرات للحفظ','No changes to save');return true;}
  if(!skipConfirm && !await fahdDialog(fahdLang('حفظ التعديلات','Save changes'),fahdLang('هل تريد حفظ التغييرات؟','Save these changes?')))return false;
+ if(!fahdCurrentBinding(binding))return false;
  fahdBusy=true;document.getElementById('fahd-save').disabled=true;
- try{await lmPortalRequirePermission('employees','edit');await db.ref(fahdEditing.path).update(updates);for(const [key,value] of Object.entries(updates)){if(key.startsWith('hr_custom_fields/')){const [,field,prop]=key.split('/');emp.hr_custom_fields??={};emp.hr_custom_fields[field]??={};emp.hr_custom_fields[field][prop]=value;}else emp[key]=value;}renderTable(allEmployees);fahdRender(emp);status.textContent=fahdLang('✓ تم الحفظ','✓ Changes saved');if(!skipConfirm)await fahdDialog(fahdLang('تم الحفظ','Saved'),fahdLang('تم حفظ التعديلات بنجاح','Changes saved successfully'),'notice');return true;}
+ try{await lmPortalRequirePermission('employees','edit');if(!fahdCurrentBinding(binding))return false;await db.ref(binding.path).update(updates);for(const [key,value] of Object.entries(updates)){if(key.startsWith('hr_custom_fields/')){const [,field,prop]=key.split('/');emp.hr_custom_fields??={};emp.hr_custom_fields[field]??={};emp.hr_custom_fields[field][prop]=value;}else emp[key]=value;}renderTable(allEmployees);if(fahdCurrentBinding(binding)){fahdRender(emp);status.textContent=fahdLang('✓ تم الحفظ','✓ Changes saved');}if(!skipConfirm)await fahdDialog(fahdLang('تم الحفظ','Saved'),fahdLang('تم حفظ التعديلات بنجاح','Changes saved successfully'),'notice');return true;}
  catch(err){status.textContent=fahdLang('فشل الحفظ: ','Save failed: ')+(err?.message||'Permission denied');return false;}
  finally{fahdBusy=false;document.getElementById('fahd-save').disabled=false;}
 }
 function fahdSetEditing(on){fahdIsEditing=on;document.querySelectorAll('#fahd-fields [data-salary-original]').forEach(el=>{el.value=on?el.dataset.salaryOriginal:lmSalaryDisplay(el.dataset.salaryOriginal);fahdEditing.original[el.dataset.fahdKey]=el.value;});document.querySelectorAll('#fahd-fields [data-fahd-key],#fahd-fields [data-lm-custom-key],#fahd-fields [data-five-input]').forEach(el=>el.disabled=el.dataset.calculatedAge==='true'||!on);fahdRefreshFieldVisibility();for(const [id,visible] of [['fahd-edit',!on],['fahd-save',on],['fahd-cancel',on]]){const el=document.getElementById(id);if(el)el.hidden=!visible;}}
-async function fahdStartEdit(){try{await lmPortalRequirePermission('employees','edit');fahdSetEditing(true);}catch(e){await lmDialog(hrText('ليس لديك صلاحية تعديل الموظفين','Employee edit permission required'));}}
+async function fahdStartEdit(){const binding=fahdEditing;if(!fahdCurrentBinding(binding))return;try{await lmPortalRequirePermission('employees','edit');if(fahdCurrentBinding(binding))fahdSetEditing(true);}catch(e){await lmDialog(hrText('ليس لديك صلاحية تعديل الموظفين','Employee edit permission required'));}}
 async function fahdCancelEdit(){
  if(fahdHasUnsavedChanges()){
   const choice=await fahdUnsavedDialog();
@@ -6828,9 +6837,13 @@ async function lmPublishManagerAttendance(){
 (function(){
  const original=fahdRender;
  fahdRender=function(emp){
+  const root=document.getElementById('fahd1-native');
+  if(!root||!emp||activeEmployeeCode===null||String(getEmployeeCode(emp))!==String(activeEmployeeCode))return false;
+  delete root.dataset.renderedCode;
+  try{
   original(emp);
-  const root=document.getElementById('fahd1-native'),tabs=root?.querySelector('.fahd-tabs'),base=root?.querySelector('.fahd-pane');
-  if(!tabs||!base||!emp)return;
+  const tabs=root.querySelector('.fahd-tabs'),base=root.querySelector('.fahd-pane');
+  if(!tabs||!base)throw Error('PROFILE_TABS_MISSING');
   let btn=document.getElementById('fahd-disciplinary-button'),pane=document.getElementById('fahd-tab-disciplinary');
   if(!btn){btn=document.createElement('button');btn.type='button';btn.id='fahd-disciplinary-button';tabs.append(btn);}
   if(!pane){pane=document.createElement('section');pane.id='fahd-tab-disciplinary';pane.className='fahd-pane';base.parentElement.append(pane);}
@@ -6859,6 +6872,17 @@ async function lmPublishManagerAttendance(){
     wrap.append(table);pane.append(wrap);
    }catch(e){if(String(activeEmployeeCode)===code)pane.textContent=hrText('تعذر قراءة السجل: ','Unable to read record: ')+(e.code||e.message);}
   };
+  root.dataset.renderedCode=code;
+  return true;
+  }catch(e){
+   // A partial profile must never mix one employee's header with another's data.
+   console.error('Employee profile render failed',e);
+   delete root.dataset.renderedCode;fahdEditing=null;fahdIsEditing=false;
+   for(const id of ['fahd-fields','fahd-summary','fahd-financial','fahd-tab-disciplinary','lm22-service-panel','fahd-name','fahd-identity','fahd-code'])document.getElementById(id)?.replaceChildren();
+   backToEmployeesList();
+   showToast(hrText('تعذر عرض الملف كاملاً؛ تم إغلاقه لمنع خلط البيانات. أعد فتح الموظف.','Profile was closed to prevent mixed data. Reopen the employee.'),true);
+   return false;
+  }
  };
 })();
 
