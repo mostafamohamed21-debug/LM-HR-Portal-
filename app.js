@@ -1850,14 +1850,15 @@ const FAHD_FIELDS=[
  ['governorate','المحافظة / Governorate',['governorate','المحافظة']]
 ];
 let fahdEditing=null, fahdBusy=false, fahdIsEditing=false;
-const FAHD_TAB_NAMES={overview:['نظرة عامة','Overview'],personal:['البيانات الشخصية والوظيفية','Personal & Job'],financial:['المالية','Financial'],attendance:['الحضور','Attendance'],leaves:['الإجازات','Leaves'],performance:['الأداء','Performance'],disciplinary:['الجزاءات والمخالفات','Disciplinary record']};
+const FAHD_TAB_NAMES={overview:['نظرة عامة','Overview'],personal:['البيانات الشخصية والوظيفية','Personal & Job'],financial:['المالية','Financial'],attendance:['الحضور','Attendance'],leaves:['الإجازات','Leaves'],performance:['الأداء','Performance'],disciplinary:['الجزاءات والمخالفات','Disciplinary record'],loans:['السلف المالية','Financial advances']};
 // Identify tabs by their stable action, not their position: extra tabs may be added by modules.
 function fahdTabKey(button){
+ if(button.dataset.profileTab)return button.dataset.profileTab;
  if(button.id==='fahd-disciplinary-button')return 'disciplinary';
  return (button.getAttribute('onclick')||'').match(/fahd(?:Create)?Tab\(['"]([a-z-]+)['"]/)?.[1]||null;
 }
 function fahdTranslateUI(){
- document.querySelectorAll('.fahd-tabs button').forEach(b=>{const names=FAHD_TAB_NAMES[fahdTabKey(b)];if(!names)return;const svg=b.querySelector('svg');b.replaceChildren();if(svg)b.append(svg);b.append(document.createTextNode(' '+fahdLang(...names)));});
+ document.querySelectorAll('.fahd-tabs button').forEach(b=>{const names=FAHD_TAB_NAMES[fahdTabKey(b)];if(!names)return;const svg=b.querySelector('svg');b.replaceChildren();if(svg)b.append(svg);b.append(document.createTextNode((svg?' ':'')+fahdLang(...names)));});
  const buttons={'fahd-edit':['تعديل البيانات','Edit details'],'fahd-cancel':['إلغاء','Cancel'],'fahd-save':['حفظ التعديلات','Save changes'],'fahd-add':['إضافة حقل جديد','Add custom field'],'fahd-photo-change':['تغيير الصورة','Change photo'],'fahd-delete':['أرشفة الموظف','Archive employee']};
  for(const [id,pair] of Object.entries(buttons)){const b=document.getElementById(id);if(b)b.textContent=fahdLang(...pair);}
  const back=document.getElementById('fahd-back');if(back)back.textContent=fahdLang('← العودة للقائمة','← Back to list');
@@ -1865,7 +1866,7 @@ function fahdTranslateUI(){
  const title=document.getElementById('fahd-create-title');if(title)title.textContent=fahdLang('إضافة موظف جديد','Add employee');
  const footer=document.querySelector('.fahd-create-footer');if(footer){const btns=footer.querySelectorAll('button');if(btns[0])btns[0].textContent=fahdLang('إلغاء','Cancel');if(btns[1])btns[1].textContent=fahdLang('حفظ الموظف','Save employee');}
 }
-function fahdTab(tab,button){document.querySelectorAll('.fahd-pane').forEach(x=>x.hidden=x.id!=='fahd-tab-'+tab);document.querySelectorAll('.fahd-tabs button').forEach(x=>x.classList.toggle('selected',x===button));}
+function fahdTab(tab,button){if(LM_PROFILE_SECTIONS[tab]&&!lmProfileCanView(tab))return;document.querySelectorAll('.fahd-pane').forEach(x=>x.hidden=x.id!=='fahd-tab-'+tab);document.querySelectorAll('.fahd-tabs button').forEach(x=>x.classList.toggle('selected',x===button));}
 
 // Complete employee profile: show every available spreadsheet/database field.
 // Names are kept verbatim to preserve the live Firebase schema.
@@ -1944,6 +1945,7 @@ function fahdRenderCompleteFields(emp,fields){
  for(const schemaKey of [...FAHD_ALL_PROFILE_KEYS,...Object.keys(emp)]){
   if(['code','الكود','photoUrl','photo','password','authUid','hr_custom_fields','_firebasePath'].includes(schemaKey)||schemaKey.startsWith('_')||Object.hasOwn(lmCustomFieldDefinitions,schemaKey))continue;
   const key=fahdActualKey(emp,schemaKey);
+  if(lmIsSalaryKey(key)&&!portalIsAdmin()&&!lmPortalHasPermission(lmPortalNavigationAccess,'payroll','view'))continue;
   if(shown.has(key)||typeof emp[key]==='object'&&emp[key]!==null)continue;
   shown.add(key);
   const lang=fahdProfileLanguage(key);
@@ -6852,6 +6854,142 @@ async function lmPublishManagerAttendance(){
  }catch(e){root.textContent=hrText('تعذر التحميل: ','Load failed: ')+(e.code||e.message);}
 };})();
 
+/* Employee 360: account-scoped, read-only operational results. One employee per request. */
+const LM_PROFILE_SECTIONS={financial:'payroll',attendance:'attendance',leaves:'leave',performance:'appraisal',disciplinary:'disciplinary',loans:'service-center'};
+function lmProfileCanView(section){return portalIsAdmin()||(lmPortalHasPermission(lmPortalNavigationAccess,'employees','view')&&lmPortalHasPermission(lmPortalNavigationAccess,LM_PROFILE_SECTIONS[section],'view'));}
+function lmProfileDate(v){if(typeof v==='number'&&Number.isFinite(v)&&v>0){try{return essCairoDay(v);}catch(e){return '';}}return typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))?v:'';}
+function lmProfileMonth(v){return typeof v==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v);}
+function lmProfileMoney(v){const n=lm3Num(v);return n===null?'—':lm3Money(n);}
+function lmProfileStatus(v){const t=hrText,m={Pending:t('قيد الانتظار','Pending'),Approved:t('معتمد','Approved'),Rejected:t('مرفوض','Rejected'),Executed:t('منفذ','Executed'),Cancelled:t('ملغى','Cancelled'),MANAGER_APPROVED:t('اعتماد مدير الإدارة','Manager approved'),APPROVED:t('معتمد نهائياً','Final approved')};return m[v]||v||'—';}
+function lmProfileAttendanceStatus(v){const t=hrText;const m={SINGLE_PUNCH:t('بصمة واحدة','Single punch'),REST:t('راحة','Rest'),LEAVE:t('إجازة','Leave'),HOLIDAY:t('إجازة رسمية','Holiday'),CANCELLED:t('إلغاء وردية','Cancelled shift'),NO_PUNCH:t('لا توجد بصمات','No punches'),REVIEW:t('ناقص للمراجعة','Needs review'),PENDING_REVIEW:t('بانتظار المراجعة','Pending review'),WEEKLY_REST_OVERTIME:t('عمل يوم راحة','Rest-day work'),HOLIDAY_OVERTIME:t('عمل إجازة رسمية','Holiday work'),REST_RECALL_OVERTIME:t('استدعاء يوم راحة','Rest-day recall'),NO_ACTIVE_SHIFT_PLAN:t('لا توجد وردية محددة','No shift plan'),SHIFT_D_POLICY_REQUIRED:t('تحتاج مراجعة الوردية','Shift review')};return m[v]||(/^CALCULATED_[ABCD]$/.test(v||'')?t('مكتمل','Complete'):v||'—');}
+function lmProfilePunchTime(stamp,day){const m=String(stamp||'').match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);return m?m[2]+':'+m[3]+(m[1]!==day?' ('+m[1]+')':''):'—';}
+function lmProfileRecords(data,code){return Object.entries(data||{}).filter(([id,v])=>v&&typeof v==='object'&&!Array.isArray(v)&&(v.code==null||String(v.code)===String(code)));}
+async function lmProfileRead(section,code,read,detailsAllowed=false){
+ if(!/^\d+$/.test(code))throw Error('INVALID_EMPLOYEE_CODE');
+ const paths={attendance:'manager_attendance_results',leaves:'leave_requests',disciplinary:'disciplinary_incidents',loans:'loan_requests'};
+ if(paths[section])return {records:await read(paths[section]+'/'+code)};
+ if(section==='performance'){const [manager,final]=await Promise.all([read('appraisal_manager_submissions/'+code),read('appraisal_monthly/'+code)]);return {manager,final};}
+ if(section==='financial'){
+  const published=await read('payroll_published/'+code),details={};let detailsUnavailable=false;
+  if(detailsAllowed){
+   // Only published cycles; use the frozen final revision, never a working draft or a whole-company read.
+   const months=Object.keys(published||{}).filter(lmProfileMonth);
+   for(let i=0;i<months.length;i+=5)await Promise.all(months.slice(i,i+5).map(async month=>{
+    try{const final=await read('payroll_cycle_final/'+month);
+    if(!final||!(/^[A-Za-z0-9_-]{8,64}$/.test(final.batch||'')))return;
+    const row=await read('payroll_cycle_drafts/'+month+'/'+final.batch+'/rows/'+code)||await read('payroll_cycle_sources/'+month+'/rows/'+code);
+    if(row&&row.input?.gross===published[month]?.gross&&row.calc?.net===published[month]?.net)details[month]=row;
+    }catch(e){if(e.message==='STALE_PROFILE')throw e;detailsUnavailable=true;}
+   }));
+  }
+  return {published,details,detailsUnavailable};
+ }
+ throw Error('UNKNOWN_PROFILE_SECTION');
+}
+function lmProfileModel(section,emp,data){
+ const t=hrText,code=String(getEmployeeCode(emp)),r={cards:[],headers:[],rows:[],note:'',annual:[],breakdowns:{}};const add=(date,cells,end=date)=>r.rows.push({date:date||'',end:end||date||'',cells});
+ if(section==='financial'){
+  const gross=lm3Salary(emp)??lm3Num(lmBField(emp,['grossSalary'])),ins=lm3Num(lmBField(emp,['أجر الاشتراك التأميني','insuranceContributionWage','insuranceWage','insuredWage']));
+  r.cards=[[t('الأجر الشامل المسجل','Recorded gross wage'),lmProfileMoney(gross)],[t('أجر الاشتراك المسجل','Recorded insured wage'),lmProfileMoney(ins)]];
+  if(emp.financial&&typeof emp.financial==='object'&&!Array.isArray(emp.financial))for(const [key,value] of Object.entries(emp.financial)){if(value==null||typeof value==='object'||!lmExportSafeField(key))continue;r.cards.push([t('الملف: ','Profile: ')+key,lmIsSalaryKey(key)?lmSalaryDisplay(value):String(value)]);}
+  r.headers=[t('الدورة','Cycle'),t('الشامل المنشور','Published gross'),t('الصافي المنشور','Published net'),t('الإضافي','Overtime'),t('الحافز','Bonus'),t('الاستقطاعات','Deductions'),t('قسط السلفة','Loan deduction'),t('الجزاءات','Penalties')];
+  for(const [month,v] of lmProfileRecords(data.published,code).filter(([m])=>lmProfileMonth(m))){const d=data.details?.[month];add(month+'-01',[month,lmProfileMoney(v.gross),lmProfileMoney(v.net),lmProfileMoney(d?.input?.overtime),lmProfileMoney(d?.input?.bonus),lmProfileMoney(d?.calc?.deductions),lmProfileMoney(d?.input?.loan),lmProfileMoney(d?.input?.penalty)],month+'-'+String(new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).getUTCDate()).padStart(2,'0'));}
+  for(const [month,d] of Object.entries(data.details||{})){
+   if(!data.published?.[month]||!lmProfileMonth(month))continue;
+   const inputs=[['gross','الأجر الشامل','Gross wage'],['insurance','أجر الاشتراك','Insured wage'],['phone','بدل الاتصال','Phone'],['transport','بدل الانتقال','Transport'],['glasses','النظارة','Glasses'],['bonus','الحافز','Bonus'],['meal','الوجبة','Meal'],['overtime','الإضافي','Overtime'],['other','استحقاقات أخرى','Other earnings'],['penalty','الجزاء','Penalty'],['loan','قسط السلفة','Loan'],['medical','الطبي','Medical'],['absence','الغياب','Absence'],['lateness','التأخير','Lateness']];
+   const calc=[['earning','إجمالي الاستحقاقات','Total earnings'],['deductions','إجمالي الاستقطاعات','Total deductions'],['insuranceEmployee','تأمينات الموظف','Employee insurance'],['employerInsurance','تأمينات صاحب العمل','Employer insurance'],['tax','الضريبة','Tax'],['martyrs','الشهداء','Martyrs'],['net','الصافي','Net']];
+   r.breakdowns[month]=[...inputs.map(([k,a,b])=>[t(a,b),lmProfileMoney(d.input?.[k])]),...calc.map(([k,a,b])=>[t(a,b),lmProfileMoney(d.calc?.[k])])];
+  }
+  r.note=t('السجل من المرتبات المنشورة فقط. التفاصيل غير المسجلة في الدورة المعتمدة تظهر —، ولا تُعرض مسودات الحساب.','Published payroll only. Missing finalized details are shown as —; no working drafts.');
+  if(data.detailsUnavailable)r.note+=' '+t('تعذر قراءة بعض التفاصيل المعتمدة.','Some finalized details could not be read.');
+ }else if(section==='attendance'){
+  r.headers=[t('التاريخ','Date'),t('الوردية','Shift'),t('الحضور','Check-in'),t('الانصراف','Check-out'),t('الساعات','Hours'),t('إضافي نهاري','Day OT'),t('إضافي ليلي','Night OT'),t('إضافي راحة','Rest OT'),t('الحالة','Status')];
+  for(const [date,v] of lmProfileRecords(data.records,code).filter(([date])=>lmProfileDate(date)))add(date,[date,v.shift,lmProfilePunchTime(v.entry,date),lmProfilePunchTime(v.exit,date),v.hours,v.dayOt,v.nightOt,v.restOt,lmProfileAttendanceStatus(v.status)]);
+  r.note=t('نتائج محرك الحضور المنشورة كما هي؛ لا تُعاد حساب البصمات داخل الملف.','Published attendance engine results; punches are not recalculated in the profile.');
+ }else if(section==='leaves'){
+  const records=Object.fromEntries(lmProfileRecords(data.records,code)),b=lmDirectorBalance(emp,records);
+  r.cards=[[t('الرصيد المسجل','Recorded balance'),b.opening],[t('المستهلك المعتمد','Approved used'),b.used],[t('المتبقي','Remaining'),b.remaining]];
+  r.headers=[t('النوع','Type'),t('من','From'),t('إلى','To'),t('الأيام','Days'),t('الحالة','Status'),t('الملاحظات','Notes')];
+  for(const v of Object.values(records)){const start=lmProfileDate(v.startDate),end=lmProfileDate(v.endDate);add(start,[lmBilingualLeaveType(v.type),start||'—',end||'—',start&&end&&end>=start?lmLeaveDays(v):'—',lmProfileStatus(v.status),v.notes],end);}
+  r.note=t('الأرصدة حسب المحرك الحالي وكافة الطلبات المعتمدة؛ الإجازات بدون أجر لا تخصم من الرصيد. الفلتر يخص سجل الطلبات فقط.','Current balance engine and all approved requests; unpaid leave is excluded from usage. Filter applies to request history only.');
+ }else if(section==='disciplinary'){
+  const rows=lmProfileRecords(data.records,code).map(([,v])=>v);
+  r.cards=[[t('إجمالي الوقائع','Total incidents'),rows.length],[t('بانتظار المراجعة','Pending'),rows.filter(v=>v.status==='Pending').length],[t('معتمدة أو منفذة','Approved or executed'),rows.filter(v=>['Approved','Executed'].includes(v.status)).length]];
+  r.headers=[t('التاريخ','Date'),t('البند','Clause'),t('المخالفة','Offence'),t('التفاصيل','Details'),t('الحالة','Status'),t('التكرار المعتمد','Approved repetition'),t('الجزاء المعتمد','Approved sanction')];
+  for(const v of rows){const clause=lmDisciplinaryCatalogue.find(x=>String(x.id)===String(v.clause)&&Number(x.group)===Number(v.group));add(lmProfileDate(v.date),[v.date,v.clause,currentLang==='ar'?clause?.ar:clause?.en,v.notes,lmProfileStatus(v.status),v.repetition,v.sanction]);}
+ }else if(section==='loans'){
+  r.headers=[t('تاريخ الطلب','Requested on'),t('المبلغ المطلوب','Requested amount'),t('المدة (شهر)','Months'),t('القسط المسجل','Recorded installment'),t('بداية السداد','Repayment start'),t('نهاية السداد','Repayment end'),t('المتبقي المسجل','Recorded outstanding'),t('الحالة','Status'),t('السبب','Reason')];
+  const rows=lmProfileRecords(data.records,code).map(([,v])=>v);
+  r.cards=[[t('عدد الطلبات','Requests'),rows.length],[t('طلبات معتمدة','Approved requests'),rows.filter(v=>v.status==='Approved').length],[t('طلبات معلقة','Pending requests'),rows.filter(v=>v.status==='Pending').length]];
+  for(const v of rows){const date=lmProfileDate(v.timestamp)||lmProfileDate(v.createdAt)||lmProfileDate(v.date),start=lmProfileDate(v.startDate),end=lmProfileDate(v.endDate);add(date,[date||'—',lmProfileMoney(v.amount),v.months??v.installments,v.installment==null?'—':lmProfileMoney(v.installment),start||'—',end||'—',lmProfileMoney(v.remainingAmount),lmProfileStatus(v.status),v.reason??v.notes]);}
+  r.note=t('المصدر طلبات ESS. اعتماد الطلب لا يعني صرفه أو سداد أقساطه. تواريخ السداد والمتبقي تظهر فقط عند وجودها مسجلة.','Source: ESS requests. Approval does not prove disbursement or repayment. Repayment dates and outstanding amount appear only when recorded.');
+ }else if(section==='performance'){
+  const manager=Object.fromEntries(lmProfileRecords(data.manager,code)),final=Object.fromEntries(lmProfileRecords(data.final,code)),years={};
+  r.headers=[t('الشهر','Month'),t('تقييم مدير الإدارة','Manager score'),t('التقييم الشهري المعتمد','Approved monthly score'),t('حالة التقييم','Status'),t('ملاحظات المدير','Manager notes')];
+  for(const month of [...new Set([...Object.keys(manager),...Object.keys(final)])].filter(lmProfileMonth)){
+   const m=manager[month],f=final[month],managerScore=m?.status==='MANAGER_APPROVED'&&Number.isFinite(m.total)?m.total:null,finalScore=f?.status==='APPROVED'&&Number.isFinite(f.total)?f.total:null;
+   if(managerScore===null&&finalScore===null)continue;
+   const y=years[month.slice(0,4)]||={manager:0,final:[]};if(managerScore!==null)y.manager++;if(finalScore!==null)y.final.push(finalScore);
+   add(month+'-01',[month,managerScore,finalScore,finalScore!==null?t('معتمد شهرياً','Monthly approved'):t('بانتظار الاعتماد النهائي','Awaiting final approval'),m?.notes],month+'-'+String(new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).getUTCDate()).padStart(2,'0'));
+  }
+  r.annual=Object.entries(years).sort(([a],[b])=>b.localeCompare(a)).map(([year,v])=>[year,v.manager,v.final.length,v.final.length?(v.final.reduce((a,b)=>a+b,0)/v.final.length).toFixed(2):'—']);
+  r.note=t('الملخص السنوي يعرض متوسط الأشهر المعتمدة إن وجدت، وليس تقييماً سنوياً نهائياً. لم يتم حفظ اعتماد سنوي في المصدر الحالي.','Annual summary averages approved months only; it is not a final annual appraisal. No annual approval is stored by the current source.');
+ }
+ r.rows.sort((a,b)=>b.date.localeCompare(a.date));return r;
+}
+function lmProfileFilteredRows(rows,from,to){return rows.filter(r=>(!from&&!to)||r.date&&(!from||r.end>=from)&&(!to||r.date<=to));}
+function lmProfilePaint(host,section,model){
+ const t=hrText;host.replaceChildren();host.classList.add('fahd-record-content');if(host.id==='fahd-financial'){host.classList.remove('fahd-summary','fahd-empty');}
+ if(model.cards.length){const cards=lm24El('div','fahd-summary mb-4');for(const [label,value] of model.cards){const tile=lm24El('div','fahd-tile');tile.append(lm24El('span','',label),lm24El('strong','',String(value??'—')));cards.append(tile);}host.append(cards);}
+ if(model.note)host.append(lm24El('p','text-sm text-slate-400 mb-3',model.note));
+ const filters=lm24El('div','flex flex-wrap gap-3 items-end mb-3'),from=lm24El('input','hr-feature-input'),to=lm24El('input','hr-feature-input'),table=lm24El('div','overflow-x-auto'),status=lm24El('p','text-sm');
+ for(const [label,input] of [[t('من تاريخ','From date'),from],[t('إلى تاريخ','To date'),to]]){input.type='date';const l=lm24El('label','flex flex-col gap-1');l.append(lm24El('span','text-xs text-slate-400',label),input);filters.append(l);}
+ if(section==='attendance'){const today=essCairoDay(Date.now());from.value=today.slice(0,8)+'01';to.value=today;}
+ const reset=lm24El('button','portal-ghost-btn px-3 py-2',t('عرض الكل','Show all'));reset.type='button';filters.append(reset);host.append(filters,status,table);
+ const draw=()=>{table.replaceChildren();if(from.value&&to.value&&from.value>to.value){status.textContent=t('تاريخ البداية يجب ألا يتجاوز النهاية','Start date cannot exceed end date');return;}status.textContent='';lmDirectorTable(table,model.headers,lmProfileFilteredRows(model.rows,from.value,to.value).map(x=>x.cells));};
+ from.onchange=to.onchange=draw;reset.onclick=()=>{from.value=to.value='';draw();};draw();
+ if(section==='financial'&&Object.keys(model.breakdowns).length){
+  const label=lm24El('label','flex flex-wrap items-center gap-3 mt-5 mb-3'),select=lm24El('select','hr-feature-input'),detail=lm24El('div','fahd-summary');label.append(lm24El('span','font-bold text-sky-300',t('تفاصيل الدورة المعتمدة','Finalized cycle details')),select);
+  for(const month of Object.keys(model.breakdowns).sort().reverse()){const option=lm24El('option','',month);option.value=month;select.append(option);}
+  const render=()=>{detail.replaceChildren();for(const [label,value] of model.breakdowns[select.value]||[]){const tile=lm24El('div','fahd-tile');tile.append(lm24El('span','',label),lm24El('strong','',value));detail.append(tile);}};
+  select.onchange=render;host.append(label,detail);render();
+ }
+ if(section==='performance'&&model.annual.length){host.append(lm24El('h3','font-bold text-sky-300 mt-5 mb-2',t('ملخص الأشهر حسب السنة','Monthly summary by year')));const annual=lm24El('div','overflow-x-auto');lmDirectorTable(annual,[t('السنة','Year'),t('تقييمات المدير','Manager scores'),t('الأشهر المعتمدة','Approved months'),t('متوسط المعتمد (استرشادي)','Approved average (informational)')],model.annual);host.append(annual);}
+}
+async function lmProfileLoad(section,emp,binding,host,isCurrent){
+ const code=String(getEmployeeCode(emp)),module=LM_PROFILE_SECTIONS[section];if(!isCurrent()||!lmProfileCanView(section))return false;
+ host.textContent=hrText('جاري تحميل السجل...','Loading record...');
+ try{
+  await lmPortalRequirePermission('employees','view');await lmPortalRequirePermission(module,'view');if(!isCurrent())return false;
+  const read=async path=>{if(!isCurrent())throw Error('STALE_PROFILE');return (await db.ref(path).once('value')).val();};
+  const detailsAllowed=section==='financial'&&(portalIsAdmin()||lmPortalHasPermission(lmPortalNavigationAccess,'payroll-cycle','view'));
+  const data=await lmProfileRead(section,code,read,detailsAllowed);if(!isCurrent())return false;
+  await lmPortalRequirePermission('employees','view');await lmPortalRequirePermission(module,'view');if(!isCurrent()||!lmProfileCanView(section))return false;
+  lmProfilePaint(host,section,lmProfileModel(section,emp,data));return true;
+ }catch(e){if(isCurrent())host.textContent=hrText('تعذر قراءة السجل: ','Unable to read record: ')+(e.code||e.message);return false;}
+}
+function lmProfileMountSections(emp,root,tabs,base){
+ const binding=fahdEditing,uid=portalAuth.currentUser?.uid;
+ for(const [key,module] of Object.entries(LM_PROFILE_SECTIONS)){
+  let btn=Array.from(tabs.children).find(b=>fahdTabKey(b)===key),pane=document.getElementById('fahd-tab-'+key);
+  if(!btn){btn=document.createElement('button');btn.type='button';btn.id='fahd-'+(key==='disciplinary'?'disciplinary':key)+'-button';btn.dataset.profileTab=key;btn.textContent=hrText(...FAHD_TAB_NAMES[key]);tabs.append(btn);}
+  if(!pane){pane=document.createElement('section');pane.id='fahd-tab-'+key;pane.className='fahd-pane';base.parentElement.append(pane);}
+  btn.dataset.profileTab=key;btn.hidden=!lmProfileCanView(key);btn.style.display=btn.hidden?'none':'';pane.hidden=true;
+  const host=key==='financial'?document.getElementById('fahd-financial'):pane;
+  if(!host)throw Error('PROFILE_SECTION_MISSING');
+  if(key!=='financial'||btn.hidden)host.replaceChildren();
+  // The original profile renderer has already populated the current financial summary from this employee.
+  // On first opening the section, replace it with the publication-backed result.
+  let seq=0;
+  btn.onclick=async()=>{
+   if(!lmProfileCanView(key)||!fahdCurrentBinding(binding))return;
+   if(fahdHasUnsavedChanges()&&!window.fahdNavigationApproved){fahdGuardNavigation(()=>btn.click());return;}
+   fahdTab(key,btn);
+   const token=++seq,isCurrent=()=>token===seq&&host.isConnected!==false&&portalAuth.currentUser?.uid===uid&&fahdCurrentBinding(binding);
+   await lmProfileLoad(key,emp,binding,host,isCurrent);
+  };
+ }
+}
 /* Employee 360: read the canonical disciplinary incident register, never duplicate records. */
 (function(){
  const original=fahdRender;
@@ -6860,44 +6998,16 @@ async function lmPublishManagerAttendance(){
   if(!root||!emp||activeEmployeeCode===null||String(getEmployeeCode(emp))!==String(activeEmployeeCode))return false;
   delete root.dataset.renderedCode;
   try{
-  original(emp);
-  const tabs=root.querySelector('.fahd-tabs'),base=root.querySelector('.fahd-pane');
-  if(!tabs||!base)throw Error('PROFILE_TABS_MISSING');
-  let btn=document.getElementById('fahd-disciplinary-button'),pane=document.getElementById('fahd-tab-disciplinary');
-  if(!btn){btn=document.createElement('button');btn.type='button';btn.id='fahd-disciplinary-button';tabs.append(btn);}
-  if(!pane){pane=document.createElement('section');pane.id='fahd-tab-disciplinary';pane.className='fahd-pane';base.parentElement.append(pane);}
-  pane.hidden=true;pane.replaceChildren();btn.textContent=hrText('الجزاءات والمخالفات','Disciplinary record');
-  btn.hidden=!portalIsAdmin()&&lmPortalNavigationAccess?.permissions?.disciplinary?.view!==true;
-  const code=String(getEmployeeCode(emp));
-  btn.onclick=async()=>{
-   if(fahdHasUnsavedChanges()&&!window.fahdNavigationApproved){fahdGuardNavigation(()=>btn.click());return;}
-   fahdTab('disciplinary',btn);pane.textContent=hrText('جاري تحميل السجل...','Loading record...');
-   try{
-    const uid=portalAuth.currentUser?.uid;await lmPortalRequirePermission('disciplinary','view');
-    const snap=await db.ref('disciplinary_incidents/'+code).once('value');
-    if(String(activeEmployeeCode)!==code||portalAuth.currentUser?.uid!==uid||!pane.isConnected)return;
-    await lmPortalRequirePermission('disciplinary','view');
-    if(String(activeEmployeeCode)!==code||portalAuth.currentUser?.uid!==uid)return;
-    const rows=Object.values(snap.val()||{}).filter(v=>v&&typeof v==='object').sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-    pane.replaceChildren();
-    const summary=document.createElement('div');summary.className='fahd-summary mb-4';
-    for(const [label,count] of [[hrText('إجمالي الوقائع','Total incidents'),rows.length],[hrText('بانتظار المراجعة','Pending'),rows.filter(v=>v.status==='Pending').length],[hrText('معتمدة أو منفذة','Approved or executed'),rows.filter(v=>['Approved','Executed'].includes(v.status)).length]]){const tile=document.createElement('div');tile.className='fahd-tile';const l=document.createElement('span'),n=document.createElement('strong');l.textContent=label;n.textContent=count;tile.append(l,n);summary.append(tile);}
-    pane.append(summary);
-    if(!rows.length){const p=document.createElement('p');p.textContent=hrText('لا توجد مخالفات مسجلة','No recorded incidents');pane.append(p);return;}
-    const wrap=document.createElement('div');wrap.className='overflow-x-auto';const table=document.createElement('table');table.className='hr-feature-table w-full';const head=table.createTHead().insertRow();
-    for(const label of [hrText('التاريخ','Date'),hrText('البند','Clause'),hrText('المخالفة','Offence'),hrText('التفاصيل','Details'),hrText('الحالة','Status'),hrText('التكرار المعتمد','Approved repetition'),hrText('الجزاء المعتمد','Approved sanction')]){const th=document.createElement('th');th.textContent=label;head.append(th);}
-    const body=table.createTBody();
-    for(const v of rows){const clause=lmDisciplinaryCatalogue.find(x=>String(x.id)===String(v.clause)&&Number(x.group)===Number(v.group));const status={Pending:hrText('بانتظار المراجعة','Pending'),Approved:hrText('معتمد','Approved'),Executed:hrText('منفذ','Executed'),Rejected:hrText('مرفوض','Rejected')}[v.status]||String(v.status||'—');const tr=body.insertRow();for(const val of [v.date,v.clause,clause?.ar,v.notes,status,v.repetition,v.sanction])tr.insertCell().textContent=String(val??'—');}
-    wrap.append(table);pane.append(wrap);
-   }catch(e){if(String(activeEmployeeCode)===code)pane.textContent=hrText('تعذر قراءة السجل: ','Unable to read record: ')+(e.code||e.message);}
-  };
-  root.dataset.renderedCode=code;
-  return true;
+   original(emp);
+   const tabs=root.querySelector('.fahd-tabs'),base=root.querySelector('.fahd-pane');
+   if(!tabs||!base)throw Error('PROFILE_TABS_MISSING');
+   lmProfileMountSections(emp,root,tabs,base);
+   root.dataset.renderedCode=String(getEmployeeCode(emp));
+   return true;
   }catch(e){
-   // A partial profile must never mix one employee's header with another's data.
    console.error('Employee profile render failed',e);
    delete root.dataset.renderedCode;fahdEditing=null;fahdIsEditing=false;
-   for(const id of ['fahd-fields','fahd-summary','fahd-financial','fahd-tab-disciplinary','lm22-service-panel','fahd-name','fahd-identity','fahd-code'])document.getElementById(id)?.replaceChildren();
+   for(const id of ['fahd-fields','fahd-summary','fahd-financial','fahd-tab-attendance','fahd-tab-leaves','fahd-tab-performance','fahd-tab-disciplinary','fahd-tab-loans','lm22-service-panel','fahd-name','fahd-identity','fahd-code'])document.getElementById(id)?.replaceChildren();
    backToEmployeesList();
    showToast(hrText('تعذر عرض الملف كاملاً؛ تم إغلاقه لمنع خلط البيانات. أعد فتح الموظف.','Profile was closed to prevent mixed data. Reopen the employee.'),true);
    return false;

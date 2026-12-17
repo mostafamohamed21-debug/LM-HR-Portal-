@@ -24,7 +24,7 @@ const document={getElementById:id=>map[id]||find(root,id),querySelectorAll:s=>s=
 const employees=[{code:'101','اسم الموظف ':'موظف اختبار أول','الإدارة ':'اختبار أ','الوظيفة':'سائق','الأجر الشامل':12345,financial:{grossSalary:12345},_firebasePath:'employees_v2/101'},{code:'197','اسم الموظف ':'موظف اختبار ثان','الإدارة ':'اختبار ب','الوظيفة':'سائق','الأجر الشامل':67890,financial:{grossSalary:67890},_firebasePath:'employees_v2/197'}];
 const writes=[],toasts=[];let changeOnPermission=false,renderFailure=false,confirmHook=null;
 const c=vm.createContext({document,console:{error(){},log:console.log},currentLang:'ar',fahdLang:(a,b)=>c.currentLang==='ar'?a:b,hrText:(a,b)=>c.currentLang==='ar'?a:b,getEmployeeCode:e=>e.code,getEmployeeName:e=>e['اسم الموظف '],getEmployeeDept:e=>e['الإدارة '],getEmployeeJob:e=>e['الوظيفة'],getField:(e,...keys)=>keys.map(k=>e[k]).find(Boolean),getHireDate:()=>'',fahdEmployeeBirth:()=>'',fahdAge:()=>'',lmCustomFieldDefinitions:{},lmFiveUI:()=>'',lmInsuranceExtraUI:()=>'',portalIsAdmin:()=>true,lmRenderGlobalCustomFields:()=>{if(renderFailure)throw Error('fixture render failure');},fahdRefreshFieldVisibility(){},fahdEnableDropdowns(){},fahdSetEditing(on){c.fahdIsEditing=on;},lm22RenderLifecycle(){},fahdEditing:null,fahdIsEditing:false,fahdBusy:false,activeEmployeeCode:null,allEmployees:employees,portalAuth:{currentUser:{uid:'test'}},lmPortalRequirePermission:async()=>{if(changeOnPermission)vm.runInContext("activeEmployeeCode='101';fahdRender(allEmployees[0]);",c);},lmCustomValueInputs:()=>({}),lmReadFiveUI:()=>({enabled:false,workStatus:null}),fahdStoredDate:v=>v,renderTable(){},fahdDialog:async()=>{if(confirmHook)confirmHook();return true;},db:{ref:path=>({update:async v=>writes.push({path,v})})},backToEmployeesList:()=>{c.activeEmployeeCode=null;},showToast:m=>toasts.push(m)});
-vm.runInContext(slice('const FAHD_TAB_NAMES=','// Complete employee profile:')+slice('const FAHD_ALL_PROFILE_KEYS =','function fahdHasUnsavedChanges()')+slice('function fahdRenderCompleteFields(','// Approved prior insurance service')+slice('function fahdRender(emp){','function fahdRefreshFieldVisibility()')+slice(legacy?'async function fahdSave(':'function fahdCurrentBinding(','function fahdSetEditing(')+slice('/* Employee 360: read the canonical disciplinary incident register','function lmDisciplinaryCycleForDate('),c);
+vm.runInContext(slice('const FAHD_TAB_NAMES=','// Complete employee profile:')+slice('const FAHD_ALL_PROFILE_KEYS =','function fahdHasUnsavedChanges()')+slice('function fahdRenderCompleteFields(','// Approved prior insurance service')+slice('function fahdRender(emp){','function fahdRefreshFieldVisibility()')+slice(legacy?'async function fahdSave(':'function fahdCurrentBinding(','function fahdSetEditing(')+slice('/* Employee 360: account-scoped, read-only operational results.','function lmDisciplinaryCycleForDate('),c);
 const open=i=>{c.activeEmployeeCode=employees[i].code;return vm.runInContext('fahdRender(allEmployees['+i+'])',c);};
 const field=key=>fields().find(e=>e.dataset.fahdKey===key)?.value;
 (async()=>{
@@ -52,5 +52,16 @@ const field=key=>fields().find(e=>e.dataset.fahdKey===key)?.value;
  console.log('PASS: record switch during confirmation blocks write');
  open(1);fields().find(e=>e.dataset.fahdKey==='اسم الموظف ').value='Test edit';assert.equal(await vm.runInContext('fahdSave(true)',c),true);assert.equal(writes.length,1);assert.equal(writes[0].path,'employees_v2/197');assert.equal(writes[0].v['اسم الموظف '],'Test edit');assert.equal(employees[0]['اسم الموظف '],'موظف اختبار أول');
  console.log('PASS: valid save only writes the selected employee');
+ // Actual profile mounting must hide ungranted sections, and never show salary cards in Personal.
+ c.portalIsAdmin=()=>false;c.lmPortalNavigationAccess={role:'staff',status:'Active',permissions:{employees:{view:true},attendance:{view:true}}};
+ c.lmPortalHasPermission=(access,module)=>access.permissions[module]?.view===true;
+ assert.equal(open(0),true);
+ assert.equal(tabs.children.find(b=>b.dataset.profileTab==='financial').hidden,true);
+ assert.equal(tabs.children.find(b=>b.dataset.profileTab==='financial').style.display,'none');
+ assert.equal(tabs.children.find(b=>b.dataset.profileTab==='attendance').hidden,false);
+ assert.equal(tabs.children.find(b=>b.dataset.profileTab==='loans').hidden,true);
+ assert.equal(field('الأجر الشامل'),undefined);
+ assert.equal(map['fahd-financial'].textContent,'');
+ console.log('PASS: actual embedded tabs hide without module grant and personal salary card remains hidden');
  console.log('EMPLOYEE PROFILE REGRESSION PASSED');
 })().catch(e=>{console.error(e);process.exitCode=1;});
