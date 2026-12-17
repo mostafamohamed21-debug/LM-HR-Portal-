@@ -3621,18 +3621,32 @@ async function lmContractSaveMissing(ref,values,code,uid,valid){
  const permission=await lmPortalRequirePermission('employees','edit');
  if(!valid()||permission.role!=='admin'||permission.uid!==uid)throw Error('ACCESS_DENIED');
  const key=ref.child('hr_service_history').push().key;if(!key)throw Error('تعذر تجهيز سجل الرقابة');
- let outcome=null,failure=null;
- const tx=await ref.transaction(current=>{
-  if(!current||!valid()||String(getEmployeeCode(current))!==code||!lm24HasSavedRenewal(current)){failure=Error('EMPLOYEE_RECORD_MISMATCH_OR_RENEWAL_NOT_SAVED');return;}
-  try{
-   const result=lmContractApplyMissing(current,values);
-   if(!result.fields.length){failure=Error('لا توجد بيانات جديدة للحفظ');return;}
-   outcome=result;
-   return {...result.next,hr_service_history:{...(result.next.hr_service_history||{}),[key]:{action:'CONTRACT_DETAILS_COMPLETED',code,actorUid:uid,createdAt:firebase.database.ServerValue.TIMESTAMP,fields:result.fields,reason:'F08-AD-P-001'}}};
-  }catch(e){failure=e;return;}
- },undefined,false);
- if(!tx.committed||!outcome)throw failure||Error('لم يتم حفظ البيانات');
- return {raw:tx.snapshot.val(),fields:outcome.fields,patch:outcome.patch};
+ // Keep the exact employee node subscribed until the transaction finishes.
+ // A detached .once('value') can leave the SDK transaction's initial cache null.
+ let keepCurrent=null;
+ try{
+  await new Promise((resolve,reject)=>{
+   keepCurrent=snapshot=>resolve(snapshot);
+   ref.on('value',keepCurrent,reject);
+  });
+  if(!valid())throw Error('ACCESS_OR_PROFILE_CHANGED');
+  let outcome=null,failure=null;
+  const tx=await ref.transaction(current=>{
+   outcome=null;failure=null;
+   if(!valid()){failure=Error('ACCESS_OR_PROFILE_CHANGED');return;}
+   if(!current||String(getEmployeeCode(current))!==code||!lm24HasSavedRenewal(current)){failure=Error('EMPLOYEE_RECORD_MISMATCH_OR_RENEWAL_NOT_SAVED');return;}
+   try{
+    const result=lmContractApplyMissing(current,values);
+    if(!result.fields.length){failure=Error('لا توجد بيانات جديدة للحفظ');return;}
+    outcome=result;
+    return {...result.next,hr_service_history:{...(result.next.hr_service_history||{}),[key]:{action:'CONTRACT_DETAILS_COMPLETED',code,actorUid:uid,createdAt:firebase.database.ServerValue.TIMESTAMP,fields:result.fields,reason:'F08-AD-P-001'}}};
+   }catch(e){failure=e;return;}
+  },undefined,false);
+  if(!tx.committed||!outcome)throw failure||Error('لم يتم حفظ البيانات');
+  return {raw:tx.snapshot.val(),fields:outcome.fields,patch:outcome.patch};
+ }finally{
+  if(keepCurrent)ref.off('value',keepCurrent);
+ }
 }
 function lmContractAdditionForm(w,emp,onSave,onSkip,valid){
  const d=w.document,specs=lmContractMissingSpecs(emp),esc=escapeHtml;
