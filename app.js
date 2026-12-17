@@ -139,7 +139,7 @@ async function lmPortalEnterOriginalWorkspace(code,user){
   document.querySelectorAll('.hr-nav').forEach(el=>{const visible=lmPortalCanOpenPage(el.dataset.page,access);el.hidden=!visible;if(!visible)el.style.setProperty('display','none','important');else el.style.removeProperty('display');});
  };
  function invalidate(access){
-  applyNav(access);allEmployees=[];lmPortalDashboardRows=null;activeEmployeeCode=null;
+  lmRenewalStop();applyNav(access);allEmployees=[];lmPortalDashboardRows=null;activeEmployeeCode=null;
   for(const p of pages){const el=document.getElementById('hr-'+p+'-view');if(el)el.replaceChildren();}
   for(const id of ['employees-list-view','employee-profile-view']){const el=document.getElementById(id);if(el){el.classList.add('hidden');el.style.display='none';}}
   for(const d of document.querySelectorAll('dialog[open]'))try{d.close();}catch(e){}
@@ -159,7 +159,7 @@ async function lmPortalEnterOriginalWorkspace(code,user){
  const savedPage=sessionStorage.getItem('lacto_active_code')===code?sessionStorage.getItem('lm_active_page'):null;
  const first=pages.includes(savedPage)&&lmPortalCanOpenPage(savedPage,initial)?savedPage:pages.find(p=>lmPortalCanOpenPage(p,initial));
  sessionStorage.setItem('lacto_active_code',code);showHRPage(first);
- document.body.classList.add('portal-signed-in');hideLogin();document.documentElement.classList.remove('lm-auth-pending');
+ document.body.classList.add('portal-signed-in');hideLogin();document.documentElement.classList.remove('lm-auth-pending');lmRenewalStart();
  let invalidated=false;
  function refreshAccess(access,reason){
   if(invalidated||portalAuth.currentUser?.uid!==user.uid)return;
@@ -570,10 +570,10 @@ async function completeLogin(code, pass, remember, user, initialPage='dashboard'
     document.body.classList.add('portal-signed-in');
     document.body.classList.remove('lm-page-restoring');
     hideLogin();
-    document.documentElement.classList.remove('lm-auth-pending');
+    document.documentElement.classList.remove('lm-auth-pending');lmRenewalStart();
 }
 async function handleLogout() {
-    lmAttReadCache=null;
+    lmRenewalStop();lmAttReadCache=null;
     localStorage.removeItem('lacto_saved_pass');
     localStorage.removeItem('lacto_saved_code');
     sessionStorage.removeItem('lacto_active_code');
@@ -1373,6 +1373,7 @@ function renderHRWorkspace(){
         hrNotificationAudienceChanged();
         setTimeout(()=>{essRenderRequestPanel();essPilotSweep().catch(e=>console.warn('Pilot sweep',e));},0);
     }
+    if(typeof lmRenewalMountVisible==='function')lmRenewalMountVisible();
 }
 document.addEventListener('DOMContentLoaded',()=>{
  const nav=performance.getEntriesByType('navigation')[0];
@@ -2465,6 +2466,7 @@ function renderRichDashboard(){
   .lm-manager-requests h3{font-size:18px;font-weight:700;margin:0 0 16px;color:#cbd5e1}.lm-manager-links{display:grid;gap:10px}.lm-manager-link{display:flex;align-items:center;gap:12px;width:100%;padding:15px 18px;border:1px solid #29435e;border-radius:12px;background:#142338;color:#e2e8f0;text-align:start}.lm-manager-link:hover{background:#16476a}.lm-manager-link b{margin-inline-start:auto;color:#fbbf24}.lm-manager-link i{font-style:normal;color:#94a3b8}.lm-manager-note{color:#94a3b8;font-size:12px;margin-top:14px}
   @media(max-width:560px){.lm-manager-home{padding:12px;gap:14px}.lm-manager-kpi{padding:14px;min-height:115px}.lm-manager-hero,.lm-manager-requests{padding:16px}}
   </style><div class="lm-manager-home"><section class="lm-manager-hero"><div class="lm-manager-identity">${avatar}<div><div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap"><h2 style="margin:0">${E(shortName?T('مرحبًا، ','Welcome, ')+shortName:T('مرحبًا، مدير الإدارة','Welcome, manager'))}</h2><span style="border:1px solid #365571;border-radius:999px;padding:5px 12px;color:#a9bed5;font-size:12px;direction:ltr">EMP ID · ${E(managerCode)}</span></div><p style="margin-top:10px">${E(managerJob&&managerJob!=='--'?managerJob:depts.join('، ')||T('النطاق غير متاح','Scope unavailable'))}</p></div></div></section><div class="lm-manager-grid">${stat('عدد الموظفين','Employees',lmPortalScopeSnapshot&&(lmPortalHasPermission(access,'employees')||lmPortalDashboardRows!==null)?total:'—','users')}${stat('عدد الإدارات','Departments',lmPortalScopeSnapshot&&(lmPortalHasPermission(access,'employees')||lmPortalDashboardRows!==null)?depts.length:'—','building')}${stat('الحضور اليوم','Attendance today','—','clock')}${stat('نسبة الحضور','Attendance rate','—','users')}</div><section class="lm-manager-requests"><h3>${E(T('طلبات تحتاج إجراء','Requests requiring action'))}</h3><div class="lm-manager-links">${links.map(([p,ar,en])=>'<button type="button" class="lm-manager-link" onclick="showHRPage(\''+p+'\')"><span>'+E(T(ar,en))+'</span><b>—</b><i>‹</i></button>').join('')}</div><p class="lm-manager-note">${E(T('مؤشرات الحضور والطلبات بانتظار الربط','Attendance and request metrics await integration'))}</p></section></div>`;
+  if(typeof lmRenewalMountVisible==='function')lmRenewalMountVisible();
   return;
  }
  const field=(o,...names)=>{for(const n of names){const v=Object.entries(o||{}).find(([k])=>k.trim().toLowerCase()===n.trim().toLowerCase());if(v&&String(v[1]??'').trim())return v[1]}return ''};
@@ -2524,6 +2526,7 @@ function renderRichDashboard(){
  lmRefreshNotificationUI();
  lmDashboardOtSchedule();
  lmDashboardAttendanceSchedule();
+ if(typeof lmRenewalMountVisible==='function')lmRenewalMountVisible();
 }
 
 // Read-only ESS pending request badge; no new Firebase writes or authentication bypass.
@@ -2532,7 +2535,7 @@ function lmPendingStatus(path,req){const s=String(req?.verificationStatus??req?.
 function lmRefreshNotificationUI(){
  const connected=typeof essPilotReady==='function'&&essPilotReady();
  const badge=document.getElementById('lm-header-badge'),count=document.getElementById('lm-notification-count'),label=document.getElementById('lm-notification-label'),list=document.getElementById('lm-notification-list');
- if(!connected){if(badge)badge.hidden=true;if(count)count.textContent='—';if(label)label.textContent=hrText('اتصل بإدارة ESS لعرض الطلبات','Connect ESS admin to view requests');if(list)list.textContent='';return;}
+ if(!connected){if(badge)badge.hidden=true;if(count)count.textContent='—';if(label)label.textContent=hrText('اتصل بإدارة ESS لعرض الطلبات','Connect ESS admin to view requests');if(list)list.textContent='';if(typeof lmRenewalBell==='function')lmRenewalBell();return;}
  const pending=[];
  for(const [path,ar,en] of essPaths){
   if(path==='attendance_requests')continue; // Attendance ledger belongs exclusively to attendance module.
@@ -2576,6 +2579,7 @@ function lmRefreshNotificationUI(){
    return `<button type="button" class="lm-notify-item" onclick="showHRPage('${r.path==='attendance_requests'?'attendance':'notifications'}')" title="${essEscape(r.type)} — ${essEscape(displayName)}"><span class="lm-notify-person">${avatar}</span><span class="lm-notify-info"><b class="lm-notify-who" dir="auto">${essEscape(displayName)}</b><small class="lm-notify-type">${essEscape(r.type)}</small></span><span class="lm-notify-pending" title="${hrText('بانتظار المراجعة','Pending review')}">●</span></button>`;
   }).join('')+(total>4?`<div class="lm-notify-more">+${total-4} ${hrText('طلبات أخرى','more requests')}</div>`:'');
  }
+ if(typeof lmRenewalBell==='function')lmRenewalBell();
 }
 function lmStartESSBadge(){
  lmEssBadgeRefs.forEach(([ref,cb])=>ref.off('value',cb));lmEssBadgeRefs=[];lmEssBadgeValues={};lmEssBadgeErrors.clear();
@@ -3756,7 +3760,7 @@ function lmLeaveUsed(code,cutoff){return Object.values(lmPilotLeaves[String(code
 function lmLeaveEndSnapshot(emp,endDate,reason){const opening=lm3Num(lmBField(emp,['رصيد الاجازات','رصيد الإجازات','annual leave balance']));const code=String(getEmployeeCode(emp));const hire=LM13.date(lm3Hire(emp));let earned2027=0,annual=null;
  if(endDate>='2027-01-01'&&hire){const a=LM13.annual(emp,hire,Number(endDate.slice(0,4)));if(a.verified&&a.days!==null){annual=a.days;const y=Number(endDate.slice(0,4));if(y===2027)earned2027=Math.round(a.days*Number(endDate.slice(5,7))/12*10000)/10000;}}
  const used=lmLeaveUsed(code,endDate),balance=opening===null?null:Math.round((opening+earned2027-used)*10000)/10000;const salary=lm3Salary(emp);return {simulationOnly:true,reason,endDate,opening2025_2026:opening,earned2027,annualRate:annual,approvedLeaveDays:used,remainingDays:balance,benchmark15DayDeductionApplied:false,estimatedDailyWage:salary===null?null:salary/30,estimatedAmount:salary===null||balance===null?null:Math.round(salary/30*balance*100)/100,calculation:'OPENING_2025_2026_PLUS_PRORATED_2027_MINUS_APPROVED',notes:'Test-only snapshot; no payout; preserve entire employee record and history.'};}
-async function lm23Save(emp,next,action){
+async function lm23Save(emp,next,action,expectedRenewalEnd){
  if(!portalIsAdmin()||!portalAuth.currentUser)throw Error(lm22Text('ليس لديك صلاحية تعديل الحالة الوظيفية.','No permission to change employment status.'));
  const code=String(getEmployeeCode(emp)),base=emp._firebasePath;
  if(!base||base!==`${PORTAL_EMPLOYEE_COLLECTION}/${code}`)throw Error('EMPLOYEE_PATH_MISSING');
@@ -3767,10 +3771,22 @@ async function lm23Save(emp,next,action){
  const nextRecord={...next,updatedAt:stamp,updatedBy:actor};
  // Both lifecycle state and its audit event live under the same employee record.
  // One atomic multi-path update; if security rules deny it, no local status is changed.
- const changes={hr_service_lifecycle:nextRecord,['hr_service_history/'+key]:{action,previous:old,next,actorUid:actor,createdAt:stamp,...(settlement?{leaveSettlementSnapshot:settlement}:{})}};if(settlement)changes['hr_leave_end_service_snapshot']=settlement;await db.ref(base).update(changes);if(settlement)emp.hr_leave_end_service_snapshot=settlement;
+ const changes={hr_service_lifecycle:nextRecord,['hr_service_history/'+key]:{action,previous:old,next,actorUid:actor,createdAt:stamp,...(settlement?{leaveSettlementSnapshot:settlement}:{})}};if(settlement)changes['hr_leave_end_service_snapshot']=settlement;
+ if(action==='RENEW_SERVICE'&&typeof expectedRenewalEnd==='string'){
+  const ref=db.ref(base);let listener=null;
+  try{
+   await new Promise((resolve,reject)=>{listener=snapshot=>resolve(snapshot);ref.on('value',listener,reject);});
+   const tx=await ref.transaction(current=>{
+    if(!current||String(getEmployeeCode(current))!==code||!portalIsAdmin()||portalAuth.currentUser?.uid!==actor||String(activeEmployeeCode)!==code||!fahdCurrentBinding()||lm23IsArchived(current)||lmRenewalDate(lm22Lifecycle(current).renewalEnd)!==expectedRenewalEnd)return;
+    return {...current,hr_service_lifecycle:nextRecord,hr_service_history:{...(current.hr_service_history||{}),[key]:{action,previous:lm22Lifecycle(current),next,actorUid:actor,createdAt:stamp,...(expectedRenewalEnd?{managerReviewTerm:expectedRenewalEnd}:{})}}};
+   },undefined,false);if(!tx.committed)throw Error(hrText('تغيرت حالة العقد أو الملف، أعد فتح الموظف','Contract or profile changed; reopen employee'));
+  }finally{if(listener)ref.off('value',listener);}
+ }else await db.ref(base).update(changes);
+ if(settlement)emp.hr_leave_end_service_snapshot=settlement;
  emp.hr_service_lifecycle={...next,updatedBy:actor};
  lm22RenderLifecycle(emp);filterEmployees();updateDashboardStats();if(typeof renderRichDashboard==='function')renderRichDashboard();
  if(typeof lm3Apply==='function'&&document.getElementById('lm3-table-body'))lm3Apply();
+ if(action!=='RENEW_SERVICE'&&typeof lmRenewalRefresh==='function')lmRenewalRefresh(true);
 }
 async function lm24Restore(emp){
  if(!(await lmDialog(lm22Text('تأكيد استعادة الموظف إلى العاملين؟ سيتم الاحتفاظ بتاريخ انتهاء الخدمة السابق.','Restore employee to active staff? Previous service-end history will remain.'),true)))return;
@@ -3794,15 +3810,15 @@ function lm22EditLifecycle(code){
  });
 }
 function lm24Renew(emp){
- const x=lm22Lifecycle(emp);
+ const x=lm22Lifecycle(emp),priorEnd=lmRenewalDate(x.renewalEnd),nextStart=priorEnd?lmRenewalNextDay(priorEnd):x.renewalStart||lm23Now();
  lm24Modal(lm22Text('تجديد العقد / استمرار العمل','Contract renewal / continued service'),(card,close)=>{
- const start=lm24Date(card,lm22Text('بداية التجديد','Renewal start date'),x.renewalStart||lm23Now());
- const end=lm24Date(card,lm22Text('نهاية التجديد','Renewal end date'),x.renewalEnd||'');
+ const start=lm24Date(card,lm22Text('بداية التجديد','Renewal start date'),nextStart);
+ const end=lm24Date(card,lm22Text('نهاية التجديد','Renewal end date'),priorEnd?lmRenewalShiftMonths(priorEnd,12):x.renewalEnd||'');
  card.append(lm24El('p','lm24-note',lm22Text('التجديد قبل الستين لا يعيد بدء دورة الثلاث سنوات. بعد الستين تستمر التسوية السنوية.','Renewal before age 60 preserves the three-year cycle; after 60, annual settlement continues.')));
  lm24Actions(card,close,async save=>{
  if(!start.value||!end.value||end.value<start.value){await lmDialog(lm22Text('أدخل تاريخي بداية ونهاية تجديد صحيحين.','Enter valid renewal start and end dates.'));return;}
  if(!(await lmDialog(lm22Text('تأكيد تسجيل التجديد مع الاحتفاظ بسجل الخدمة؟','Confirm renewal while preserving service history?'),true)))return;
- save.disabled=true;try{await lm23Save(emp,{...x,status:'active',renewal:'yes',renewalStart:start.value,renewalEnd:end.value,retirementDecision:lm23SixtyDate(emp)&&lm23SixtyDate(emp)<=lm23Now()?'renew':x.retirementDecision||'',decisionDate:lm23Now()},'RENEW_SERVICE');}
+ save.disabled=true;try{const approvedTerm=await lmRenewalRequireManagerDecision(emp,start.value);await lm23Save(emp,{...x,status:'active',renewal:'yes',renewalStart:start.value,renewalEnd:end.value,retirementDecision:lm23SixtyDate(emp)&&lm23SixtyDate(emp)<=lm23Now()?'renew':x.retirementDecision||'',decisionDate:lm23Now()},'RENEW_SERVICE',approvedTerm);if(typeof lmRenewalRefresh==='function')lmRenewalRefresh(true);}
  catch(e){save.disabled=false;await lmDialog(lm22Text('تعذر الحفظ: ','Save failed: ')+(e.message||e));return;}
  close();if(String(activeEmployeeCode)===String(getEmployeeCode(emp))&&fahdCurrentBinding()&&lm24HasSavedRenewal(emp)){
   if(await lmDialog(lm22Text('تم حفظ التجديد بنجاح. هل ترغب في طباعة العقد الجديد؟','Renewal saved successfully. Print the new contract?'),true))await lm24PrintNewContract(emp);
@@ -3831,9 +3847,9 @@ function lmPhase2Standalone(page){
  const item=items[page];if(!item)return;
  el.innerHTML=`<div class="mb-5"><h1 class="text-2xl font-bold text-sky-200">${hrText(item[0],item[1])}</h1></div><div class="glass-card rounded-2xl p-6 border border-sky-500/20"><p class="text-slate-200">${hrText(item[2],item[3])}</p><p class="text-sm text-amber-200 mt-4">${hrText('الواجهة جاهزة للتوسع — لا توجد عمليات على Firebase من هذه الصفحة.','UI ready for future work — this page performs no Firebase operations.')}</p></div>`;
 }
-const LM_PORTAL_PERMISSION_MODULES=Object.freeze([['payroll-cycle','دورة إعداد واعتماد المرتبات','Payroll cycle approval'],['forms-library','مكتبة النماذج','Forms library'],['milk-bonus','حافز اللبن','Milk incentive'],["dashboard","لوحة التحكم","Dashboard"],["notifications","الإشعارات","Notifications"],["appraisal","تقييم الأداء","Appraisal"],["bradford","برادفورد","Bradford"],["service-center","مركز خدمات الموظفين","Service center"],["recruitment","التوظيف","Recruitment"],["complaints","الشكاوى","Complaints"],["chat","التواصل","Chat"],["disciplinary","الجزاءات","Disciplinary"],['employees','الملفات الوظيفية','Employees'],['attendance','الحضور والانصراف','Attendance'],['payroll','المرتبات','Payroll'],['leave','الإجازات','Leave'],['permissions','الأذون','Permissions'],['missions','المأموريات','Missions'],['security','بوابة الأمن','Security gate'],['visitors','الزائرين','Visitors'],['security_reports','تقارير الأمن','Security reports'],['clinic','العيادة','Clinic'],['reports','التقارير','Reports'],['decisions','القرارات','Decisions']]);
+const LM_PORTAL_PERMISSION_MODULES=Object.freeze([['contract-renewals','تجديد العقود','Contract renewals'],['payroll-cycle','دورة إعداد واعتماد المرتبات','Payroll cycle approval'],['forms-library','مكتبة النماذج','Forms library'],['milk-bonus','حافز اللبن','Milk incentive'],["dashboard","لوحة التحكم","Dashboard"],["notifications","الإشعارات","Notifications"],["appraisal","تقييم الأداء","Appraisal"],["bradford","برادفورد","Bradford"],["service-center","مركز خدمات الموظفين","Service center"],["recruitment","التوظيف","Recruitment"],["complaints","الشكاوى","Complaints"],["chat","التواصل","Chat"],["disciplinary","الجزاءات","Disciplinary"],['employees','الملفات الوظيفية','Employees'],['attendance','الحضور والانصراف','Attendance'],['payroll','المرتبات','Payroll'],['leave','الإجازات','Leave'],['permissions','الأذون','Permissions'],['missions','المأموريات','Missions'],['security','بوابة الأمن','Security gate'],['visitors','الزائرين','Visitors'],['security_reports','تقارير الأمن','Security reports'],['clinic','العيادة','Clinic'],['reports','التقارير','Reports'],['decisions','القرارات','Decisions']]);
 const LM_PORTAL_PERMISSION_ACTIONS=Object.freeze([['view','عرض','View'],['create','إضافة','Create'],['edit','تعديل','Edit'],['delete','حذف','Delete'],['approve','اعتماد','Approve'],['submit','إرسال للمراجعة','Submit'],['finance_approve','اعتماد الحسابات','Finance approval'],['final_approve','الاعتماد النهائي','Final approval']]);
-function lmPortalEligibleAction(module,action){return !['submit','finance_approve','final_approve'].includes(action)||['payroll-cycle','milk-bonus'].includes(module);}
+function lmPortalEligibleAction(module,action){if(module==='contract-renewals')return ['view','approve'].includes(action);return !['submit','finance_approve','final_approve'].includes(action)||['payroll-cycle','milk-bonus'].includes(module);}
 function lmPortalPermissionMatrix(){
  return '<div class="overflow-x-auto mt-4"><table class="w-full text-sm"><thead><tr><th>'+hrText('الوظيفة','Module')+'</th>'+LM_PORTAL_PERMISSION_ACTIONS.map(a=>'<th class="p-2">'+hrText(a[1],a[2])+'</th>').join('')+'</tr></thead><tbody>'+LM_PORTAL_PERMISSION_MODULES.map(m=>'<tr class="border-b border-slate-700"><td class="p-2">'+hrText(m[1],m[2])+'</td>'+LM_PORTAL_PERMISSION_ACTIONS.map(a=>'<td class="text-center p-2"><input type="checkbox" data-portal-module="'+m[0]+'" data-portal-action="'+a[0]+'" aria-label="'+hrText(m[1],m[2])+' '+hrText(a[1],a[2])+'" disabled></td>').join('')+'</tr>').join('')+'</tbody></table></div><p class="text-xs text-amber-300 mt-2">'+hrText('اختر الموظف وحدد صلاحياته — التنفيذ الفعلي مرتبط بقواعد كل وظيفة','Select an employee and configure permissions — enforcement depends on module rules')+'</p>';
 }
@@ -8969,4 +8985,217 @@ function lmPayRenderDisciplinaryPreview(){
  };
  toolbar.append(lmPayEffectsSearch(view,draw),lmPayEffectsToggle(t('تحتاج مراجعة فقط','Needs review only'),view.reviewOnly,v=>{view.reviewOnly=v;view.page=1;draw();}));
  host.replaceChildren(lmPayWorkspaceEl('p','lm-pw-notice',t('الجزاءات المعتمدة من سجل الجزاءات فقط تدخل الحساب. تتم مراجعة واعتماد المؤثرات من الزر الرئيسي دون اعتماد منفصل.','Only approved disciplinary records enter calculation. Review and approve all inputs using the main approval action.')),toolbar,info,table,pager);draw();
+}
+
+
+// Contract renewal notifications: a single term-keyed decision is shared by the
+// scoped manager and HR. Manager submissions never write the employee lifecycle.
+function lmRenewalDate(s){
+ if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return '';
+ const d=new Date(s+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s?s:'';
+}
+function lmRenewalShiftMonths(date,months){
+ if(!lmRenewalDate(date))return '';
+ const [y,m,d]=date.split('-').map(Number),target=new Date(Date.UTC(y,m-1+months,1));
+ const last=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();
+ target.setUTCDate(Math.min(d,last));return target.toISOString().slice(0,10);
+}
+function lmRenewalNextDay(date){const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10);}
+function lmRenewalPeriod(end,today=lm23Now()){
+ if(!lmRenewalDate(end))return null;
+ const opens=lmRenewalShiftMonths(end,-4),cutoff=lmRenewalShiftMonths(end,-3);
+ return {end,opens,cutoff,due:today>=opens,late:today>cutoff,expired:today>end};
+}
+function lmRenewalAllowed(access,action='view'){return lmPortalHasPermission(access,'contract-renewals',action);}
+function lmRenewalCanDecide(access,code,roster){
+ return lmRenewalAllowed(access,'approve')&&String(access.code)!==String(code)&&(access.role===LM_DIRECTOR_ROLE?roster===true:roster!==true);
+}
+function lmRenewalState(row,admin){
+ if(!row.period)return 'missing';
+ if(!row.review)return 'pending';
+ if(row.review.decision==='RENEW')return 'renew';
+ if(row.review.decision==='NON_RENEW')return admin&&row.notice?'notice':'nonrenew';
+ return 'unknown';
+}
+function lmRenewalActionCount(rows,admin){return rows.filter(r=>r.period?.due&&(admin||!r.review)).length;}
+let lmRenewalSession=null;
+function lmRenewalCurrent(session){return !!session&&lmRenewalSession===session&&portalAuth.currentUser?.uid===session.uid&&(session.admin?portalIsAdmin():lmRenewalAllowed(lmPortalNavigationAccess))&&portalInitialized;}
+function lmRenewalStop(){
+ const prior=lmRenewalSession;lmRenewalSession=null;if(prior?.timer)clearInterval(prior.timer);
+ const modal=document.getElementById('lm-renewal-dialog');if(modal?.open)modal.close();else modal?.remove();
+ document.querySelectorAll('[data-lm-renewal-panel]').forEach(e=>e.remove());
+ const bell=document.querySelector('.lm-header-bell');if(bell)bell.onclick=()=>showHRPage('notifications');
+}
+function lmRenewalStart(){
+ lmRenewalStop();if(!portalAuth.currentUser||(!portalIsAdmin()&&!lmRenewalAllowed(lmPortalNavigationAccess)))return;
+ const session={uid:portalAuth.currentUser.uid,admin:portalIsAdmin(),rows:[],missing:[],error:'',loading:true,promise:null};
+ lmRenewalSession=session;
+ const bell=document.querySelector('.lm-header-bell');if(bell)bell.onclick=()=>session.admin?showHRPage('notifications'):lmRenewalOpen();
+ lmRenewalMountVisible();lmRenewalRefresh();
+ session.timer=setInterval(()=>{if(lmRenewalCurrent(session)&&!document.hidden)lmRenewalRefresh();},60000);
+}
+async function lmRenewalReadRows(session,force=false){
+ const read=async path=>(await db.ref(path).once('value')).val();
+ const today=lm23Now(),access=lmPortalNavigationAccess;
+ if(session.admin){
+  // Reuse the employee list already loaded by HR; poll only decisions/notices.
+  // An explicit refresh re-reads the current employee snapshot once (not every minute).
+  const local=typeof allEmployees==='undefined'?null:allEmployees;
+  if(force||!session.employeeSnapshot||session.employeeSource!==local){
+   const source=force||!local?await read('employees_v2'):Object.fromEntries(local.map(e=>[String(getEmployeeCode(e)),e]));
+   session.employeeSnapshot=Object.fromEntries(Object.entries(source||{}).filter(([code,e])=>/^\d+$/.test(code)&&e).map(([code,e])=>[code,{code,...Object.fromEntries(['اسم الموظف ','اسم الموظف','name_ar','emp_name _en','employee_name_en','name_en','الإدارة ','الإدارة','department ','department'].filter(k=>typeof e[k]==='string').map(k=>[k,e[k]])),hr_service_lifecycle:{status:lm22Lifecycle(e).status,renewalEnd:lm22Lifecycle(e).renewalEnd}}]));
+   session.employeeSource=local;
+  }
+  const employees=session.employeeSnapshot;
+  const [reviews,notices]=await Promise.all([read('contract_renewal_reviews'),read('contract_renewal_notices')]);
+  const rows=[],missing=[];
+  for(const [code,e] of Object.entries(employees||{})){
+   if(!/^\d+$/.test(code)||!e||lm23IsArchived(e))continue;
+   const period=lmRenewalPeriod(lm22Lifecycle(e).renewalEnd,today),row={code,employee:e,period,review:period?reviews?.[code]?.[period.end]||null:null,notice:period?notices?.[code]?.[period.end]||null:null};
+   if(!period)missing.push(row);else if(period.due)rows.push(row);
+  }
+  return {rows,missing};
+ }
+ const grant=await lmPortalRequirePermission('contract-renewals','view');
+ if(grant.uid!==session.uid||!lmRenewalCurrent(session))throw Error('ACCESS_DENIED');
+ const directory=await lmPortalScopedRecords({uid:session.uid,code:grant.code,role:grant.role},false),rows=[];
+ // Read only lifecycle date/status, scoped roster flag and exact term decision;
+ // never read complete personnel records for a renewal-only account.
+ const entries=Object.entries(directory).filter(([code,e])=>/^\d+$/.test(code)&&String(code)!==grant.code&&e?.portalActive!==false);
+ for(let i=0;i<entries.length;i+=12){
+  if(!lmRenewalCurrent(session))throw Error('ACCESS_DENIED');
+  const batch=await Promise.all(entries.slice(i,i+12).map(async([code,e])=>{
+   const roster=await read('director_manager_roster/'+code)===true;
+   if(grant.role===LM_DIRECTOR_ROLE&&!roster)return null;
+   const [end,status]=await Promise.all([read('employees_v2/'+code+'/hr_service_lifecycle/renewalEnd'),read('employees_v2/'+code+'/hr_service_lifecycle/status')]);
+   const period=lmRenewalPeriod(end,today);if(status==='ended'||!period?.due)return null;
+   const review=await read('contract_renewal_reviews/'+code+'/'+period.end);
+   return {code,employee:e,period,review,roster};
+  }));rows.push(...batch.filter(Boolean));
+ }
+ return {rows,missing:[]};
+}
+function lmRenewalRefresh(force=false){
+ const s=lmRenewalSession;if(!lmRenewalCurrent(s))return Promise.resolve();if(s.promise)return force?s.promise.then(()=>lmRenewalRefresh(true)):s.promise;
+ s.loading=true;s.error='';lmRenewalPaint();
+ s.promise=(async()=>{try{
+  const data=await lmRenewalReadRows(s,force);if(!lmRenewalCurrent(s))return;
+  s.rows=data.rows.sort((a,b)=>a.period.end.localeCompare(b.period.end)||Number(a.code)-Number(b.code));s.missing=data.missing;
+ }catch(e){if(lmRenewalCurrent(s)){s.rows=[];s.missing=[];s.error=e.message||String(e);}}
+ finally{if(lmRenewalCurrent(s)){s.loading=false;lmRenewalPaint();}s.promise=null;}})();
+ return s.promise;
+}
+function lmRenewalBell(){
+ const s=lmRenewalSession;if(!lmRenewalCurrent(s))return;
+ const badge=document.getElementById('lm-header-badge');if(!badge)return;
+ let ess=0;if(s.admin&&typeof essPilotReady==='function'&&essPilotReady()){
+  for(const [path] of essPaths)for(const requests of Object.values(lmEssBadgeValues[path]||{}))if(requests&&typeof requests==='object')for(const req of Object.values(requests))if(req&&typeof req==='object'&&lmPendingStatus(path,req))ess++;
+ }
+ const count=lmRenewalActionCount(s.rows,s.admin)+ess;
+ badge.style.removeProperty('display');badge.hidden=!count&&!s.error;
+ badge.textContent=s.error&&!count?'!':count>99?'99+':String(count);
+}
+function lmRenewalMountVisible(){
+ const s=lmRenewalSession;if(!lmRenewalCurrent(s))return;
+ let host;if(hrActivePage==='dashboard'){const root=document.getElementById('hr-dashboard-view');host=root?.querySelector('.lm-manager-requests,.lm-notifications')||root;}else if(hrActivePage==='notifications')host=document.getElementById('hr-notifications-view');else if(hrActivePage==='employees'&&activeEmployeeCode===null)host=document.getElementById('employees-list-view');
+ if(!host)return;
+ let panel=host.querySelector(':scope > [data-lm-renewal-panel]');
+ if(!panel){panel=document.createElement('section');panel.dataset.lmRenewalPanel='';panel.className='glass-card rounded-2xl p-4 mb-4';panel.style.cssText='border:1px solid #2b526a;display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between';if(hrActivePage==='dashboard')host.append(panel);else host.prepend(panel);}
+ lmRenewalPanel(panel,s);
+}
+function lmRenewalPanel(panel,s){
+ panel.replaceChildren();const text=document.createElement('div'),h=document.createElement('strong'),status=document.createElement('p');
+ h.textContent=hrText('تجديد العقود','Contract renewals');h.className='text-sky-300';status.className='text-sm mt-1';
+ status.textContent=s.error?hrText('تعذر تحميل التنبيهات — افتح للمراجعة','Unable to load alerts — open to review'):s.loading?hrText('جاري تحديث التنبيهات...','Refreshing alerts...'):hrText('عقود تحتاج متابعة: ','Contracts requiring follow-up: ')+lmRenewalActionCount(s.rows,s.admin)+(s.admin?' · '+hrText('بدون تاريخ انتهاء: ','Without end date: ')+s.missing.length:'');
+ text.append(h,status);const button=document.createElement('button');button.type='button';button.className='portal-ghost-btn';button.textContent=hrText('فتح تنبيهات التجديد','Open renewal alerts');button.onclick=lmRenewalOpen;panel.append(text,button);
+}
+function lmRenewalPaint(){
+ const s=lmRenewalSession;if(!lmRenewalCurrent(s))return;
+ lmRenewalBell();lmRenewalMountVisible();
+ const dialog=document.getElementById('lm-renewal-dialog');if(dialog?.open&&!dialog.dataset.busy)lmRenewalDraw(dialog,s);
+}
+function lmRenewalOpen(){
+ const s=lmRenewalSession;if(!lmRenewalCurrent(s))return;
+ let d=document.getElementById('lm-renewal-dialog');if(d?.open)return;
+ d=document.createElement('dialog');d.id='lm-renewal-dialog';d.className='hr-panel lm-dir-panel';d.dir=currentLang==='ar'?'rtl':'ltr';d.style.cssText='position:fixed!important;inset:0!important;margin:auto!important;width:min(1120px,96vw)!important;max-height:88vh;overflow:auto;background:#102033;color:#e2e8f0;padding:24px;border:1px solid #36718a;border-radius:16px';
+ d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal();lmRenewalDraw(d,s);lmRenewalRefresh(s.admin);
+}
+function lmRenewalButton(label,handler){const b=document.createElement('button');b.type='button';b.className='portal-ghost-btn';b.textContent=label;b.onclick=handler;return b;}
+function lmRenewalDraw(d,s){
+ if(!lmRenewalCurrent(s)||!d.isConnected)return;
+ const oldSearch=d.querySelector('[data-renewal-search]')?.value||'',oldFilter=d.querySelector('[data-renewal-filter]')?.value||'due';
+ d.replaceChildren();const title=document.createElement('div');title.className='flex justify-between items-center gap-3 mb-4';const h=document.createElement('h2');h.className='text-xl font-bold text-sky-300';h.textContent=hrText('إشعارات تجديد العقود','Contract renewal notifications');title.append(h,lmRenewalButton(hrText('إغلاق','Close'),()=>d.close()));d.append(title);
+ const controls=document.createElement('div');controls.className='flex flex-wrap items-center gap-3 mb-4';
+ const search=document.createElement('input');search.type='search';search.className='hr-feature-input';search.placeholder=hrText('بحث بالكود أو الاسم','Search by code or name');search.dataset.renewalSearch='';search.value=oldSearch;
+ const filter=document.createElement('select');filter.className='hr-feature-input';filter.dataset.renewalFilter='';const choices=[['due','العقود المستحقة','Due contracts'],['pending','بانتظار إقرار المدير','Awaiting manager'],['reviewed','تم الإقرار','Reviewed']];if(s.admin)choices.push(['missing','تحتاج استكمال تاريخ الانتهاء','Missing end date']);for(const [v,ar,en] of choices){const o=document.createElement('option');o.value=v;o.textContent=hrText(ar,en);filter.append(o);}filter.value=oldFilter;controls.append(search,filter,lmRenewalButton(hrText('تحديث','Refresh'),()=>lmRenewalRefresh(s.admin)));d.append(controls);
+ const message=document.createElement('p');message.className='text-sm mb-3';message.textContent=s.error?hrText('تعذر القراءة. تأكد من نشر القواعد ومنح الصلاحيات والنطاق: ','Read failed. Verify rules, permission and scope: ')+s.error:s.loading?hrText('جاري التحميل...','Loading...'):hrText('تظهر العقود قبل أربعة أشهر؛ تاريخ الإخطار الموضح قبل ثلاثة أشهر من الانتهاء.','Contracts appear four months ahead; the notice date is three months before expiry.');d.append(message);
+ const table=document.createElement('div');table.style.overflowX='auto';d.append(table);
+ const draw=()=>{if(s.error||s.loading){table.replaceChildren();return;}
+  const mode=filter.value,q=search.value.trim().toLowerCase(),list=(mode==='missing'?s.missing:s.rows).filter(r=>(mode!=='pending'||!r.review)&&(mode!=='reviewed'||!!r.review)&&(!q||(r.code+' '+getEmployeeName(r.employee)).toLowerCase().includes(q)));
+  lmDirectorTable(table,[hrText('الكود','Code'),hrText('الموظف','Employee'),hrText('الإدارة','Department'),hrText('انتهاء العقد','Contract end'),hrText('موعد الإخطار','Notice date'),hrText('الحالة','Status'),hrText('الإجراء','Action')],list.map(row=>{
+   const state=lmRenewalState(row,s.admin),status={missing:hrText('تاريخ غير مسجل','Missing date'),pending:row.period?.late?hrText('متأخر — بانتظار المدير','Overdue — awaiting manager'):hrText('بانتظار المدير','Awaiting manager'),renew:hrText('إقرار بالتجديد','Renewal confirmed'),nonrenew:hrText('إقرار بعدم التجديد','Non-renewal confirmed'),notice:hrText('الإخطار مسجل — متابعة HR','Notice recorded — HR follow-up'),unknown:hrText('تحتاج مراجعة','Needs review')}[state];
+   const actions=document.createElement('div');actions.className='flex flex-wrap gap-2';
+   if(row.review)actions.append(lmRenewalButton(hrText('عرض الإقرار','View decision'),()=>lmDialog((row.review.decision==='RENEW'?hrText('تجديد','Renew'):hrText('عدم تجديد','Do not renew'))+' · '+hrText('كود المقر: ','Approver code: ')+row.review.actorCode+'\n'+hrText('الملاحظات: ','Notes: ')+(row.review.reason||'—'))));
+   if(!s.admin&&state==='pending'&&lmRenewalCanDecide(lmPortalNavigationAccess,row.code,row.roster))actions.append(lmRenewalButton(hrText('إقرار','Decide'),()=>lmRenewalDecisionForm(d,s,row)));
+   if(s.admin&&(state==='renew'||state==='missing'||state==='notice'))actions.append(lmRenewalButton(state==='renew'?hrText('فتح الملف لتنفيذ التجديد','Open file to renew'):hrText('فتح ملف الموظف','Open employee'),()=>{d.close();viewEmployee(row.code);}));
+   if(s.admin&&state==='nonrenew')actions.append(lmRenewalButton(hrText('تسجيل الإخطار','Record notice'),()=>lmRenewalNoticeForm(d,s,row)));
+   if(s.admin&&state==='notice')actions.append(lmRenewalButton(hrText('بيانات الإخطار','Notice details'),()=>lmDialog(row.notice.deliveredDate+' — '+row.notice.method+'\n'+row.notice.reference)));
+   return [row.code,getEmployeeName(row.employee),getEmployeeDept(row.employee),row.period?.end||'—',row.period?.cutoff||'—',status,actions];
+  }));
+ };search.oninput=filter.onchange=draw;draw();
+}
+async function lmRenewalDecisionForm(d,s,row){
+ if(!lmRenewalCurrent(s)||s.admin||!lmRenewalCanDecide(lmPortalNavigationAccess,row.code,row.roster))return;
+ d.dataset.busy='1';d.replaceChildren();const h=document.createElement('h2');h.className='text-xl text-sky-300 font-bold mb-3';h.textContent=hrText('إقرار تجديد العقد','Contract renewal decision')+' — '+row.code+' · '+getEmployeeName(row.employee);d.append(h);
+ const dates=document.createElement('p');dates.textContent=hrText('انتهاء العقد: ','Contract end: ')+row.period.end+' · '+hrText('موعد الإخطار: ','Notice date: ')+row.period.cutoff;d.append(dates);
+ const evidence=document.createElement('p');evidence.className='text-sm my-3 text-slate-300';evidence.textContent=hrText('مؤشرات مسجلة بحسب الصلاحيات الممنوحة','Recorded evidence according to granted permissions');d.append(evidence);
+ const choices=document.createElement('select');choices.className='hr-feature-input block my-3';for(const [value,label] of [['',hrText('اختر الإقرار','Select decision')],['RENEW',hrText('أقر بالتجديد','Renew')],['NON_RENEW',hrText('أقر بعدم التجديد','Do not renew')]]){const o=document.createElement('option');o.value=value;o.textContent=label;choices.append(o);}const reason=document.createElement('textarea');reason.className='hr-feature-input block w-full mb-3';reason.maxLength=500;reason.placeholder=hrText('الملاحظات — السبب إجباري عند عدم التجديد','Notes — reason required for non-renewal');
+ const status=document.createElement('p');status.role='status';const back=lmRenewalButton(hrText('رجوع','Back'),()=>{delete d.dataset.busy;lmRenewalDraw(d,s);});
+ const save=lmRenewalButton(hrText('إرسال الإقرار للموارد البشرية','Send decision to HR'),async()=>{
+  const decision=choices.value,note=reason.value.trim();if(!decision||(decision==='NON_RENEW'&&!note)){status.textContent=hrText('حدد الإقرار واكتب سبب عدم التجديد','Select decision and supply non-renewal reason');return;}
+  if(!confirm(hrText('تأكيد إرسال الإقرار؟ لن يتم تعديل العقد أو إنهاء الخدمة.','Confirm decision? Contract and employment status will not be changed.')))return;
+  save.disabled=true;back.disabled=true;try{
+   const access=await lmPortalRequirePermission('contract-renewals','approve');if(!lmRenewalCurrent(s)||access.uid!==s.uid||String(access.code)===row.code)throw Error('ACCESS_DENIED');
+   await db.ref('contract_renewal_reviews/'+row.code+'/'+row.period.end).set({decision,reason:note,actorUid:access.uid,actorCode:access.code,at:firebase.database.ServerValue.TIMESTAMP});
+   delete d.dataset.busy;await s.promise;await lmRenewalRefresh();
+  }catch(e){if(d.isConnected)status.textContent=hrText('تعذر حفظ الإقرار: ','Decision failed: ')+e.message;}finally{save.disabled=false;back.disabled=false;}
+ });d.append(choices,reason,status,save,back);
+ // Published data only; do not expand permissions or invent missing indicators.
+ try{
+  const access=lmPortalNavigationAccess,parts=[];
+  if(lmPortalHasPermission(access,'appraisal','view')){const snap=(await db.ref('appraisal_monthly/'+row.code).once('value')).val()||{},latest=Object.entries(snap).filter(([m,v])=>/^\d{4}-\d{2}$/.test(m)&&Number.isFinite(v?.total)).sort((a,b)=>b[0].localeCompare(a[0]))[0];if(latest)parts.push(hrText('آخر نتيجة مسجلة: ','Last recorded score: ')+latest[1].total+'% ('+latest[0]+')');}
+  if(lmPortalHasPermission(access,'attendance','view')){const snap=(await db.ref('manager_attendance_results/'+row.code).once('value')).val()||{},month=lm23Now().slice(0,7),days=Object.entries(snap).filter(([date])=>date.startsWith(month));if(days.length)parts.push(hrText('حضور منشور هذا الشهر: ','Published present days this month: ')+days.filter(([,v])=>!!v?.entry).length);}
+  if(lmPortalHasPermission(access,'disciplinary','view')){const snap=(await db.ref('disciplinary_incidents/'+row.code).once('value')).val()||{},month=lm23Now().slice(0,7),incidents=Object.values(snap).filter(v=>String(v?.date||'').startsWith(month)&&String(v?.status).toLowerCase()==='approved');parts.push(hrText('جزاءات معتمدة هذا الشهر: ','Approved sanctions this month: ')+incidents.length);}
+  if(lmRenewalCurrent(s)&&evidence.isConnected)evidence.textContent=parts.join(' · ')||hrText('لا توجد مؤشرات منشورة متاحة لهذه الصلاحيات','No published indicators available for these permissions');
+ }catch(e){if(evidence.isConnected)evidence.textContent=hrText('تعذر تحميل بعض المؤشرات — يمكن مراجعتها من تبويباتها','Some evidence unavailable — review from its own tabs');}
+}
+function lmRenewalNoticeForm(d,s,row){
+ if(!lmRenewalCurrent(s)||!s.admin||row.review?.decision!=='NON_RENEW'||row.notice)return;
+ d.dataset.busy='1';d.replaceChildren();const h=document.createElement('h2');h.className='font-bold text-xl text-sky-300 mb-3';h.textContent=hrText('توثيق الإخطار الفعلي','Record actual notice')+' — '+row.code+' '+getEmployeeName(row.employee);d.append(h);
+ const hint=document.createElement('p');hint.textContent=hrText('تسجيل إثبات التسليم فقط؛ لا ينهي خدمة الموظف أو يوقف راتبه.','Records delivery evidence only; does not end employment or stop pay.');d.append(hint);
+ const make=(label,type,max)=>{const l=document.createElement('label');l.className='block my-3';l.textContent=label;const i=document.createElement('input');i.type=type;i.className='hr-feature-input block';if(max)i.maxLength=max;l.append(i);d.append(l);return i;};
+ const date=make(hrText('تاريخ التسليم الفعلي','Actual delivered date'),'date');date.value=lm23Now();date.max=date.value;
+ const method=make(hrText('طريقة التسليم','Delivery method'),'text',120),reference=make(hrText('مرجع إثبات التسليم','Evidence reference'),'text',500);
+ const status=document.createElement('p');status.role='status';d.append(status);
+ const back=lmRenewalButton(hrText('رجوع','Back'),()=>{delete d.dataset.busy;lmRenewalDraw(d,s);});
+ const save=lmRenewalButton(hrText('حفظ إثبات الإخطار','Save notice evidence'),async()=>{
+  if(!lmRenewalCurrent(s)||!portalIsAdmin()||!lmRenewalDate(date.value)||date.value>lm23Now()||!method.value.trim()||!reference.value.trim()){status.textContent=hrText('استكمل تاريخ التسليم وطريقته ومرجع الإثبات','Complete delivery date, method and reference');return;}
+  if(!confirm(date.value>row.period.cutoff?hrText('تاريخ التسليم بعد موعد الإخطار. هل تؤكد تسجيل التاريخ الفعلي للمراجعة؟','Delivered after notice date. Record actual date for review?'):hrText('تأكيد تسجيل الإخطار الفعلي؟','Confirm actual notice?')))return;
+  save.disabled=true;back.disabled=true;try{await db.ref('contract_renewal_notices/'+row.code+'/'+row.period.end).set({deliveredDate:date.value,method:method.value.trim(),reference:reference.value.trim(),actorUid:s.uid,at:firebase.database.ServerValue.TIMESTAMP});delete d.dataset.busy;await s.promise;await lmRenewalRefresh();}catch(e){status.textContent=e.message;}finally{save.disabled=false;back.disabled=false;}
+ });d.append(save,back);
+}
+async function lmRenewalRequireManagerDecision(emp,start){
+ if(!portalIsAdmin())throw Error('ACCESS_DENIED');
+ const code=String(getEmployeeCode(emp)),uid=portalAuth.currentUser?.uid,path=PORTAL_EMPLOYEE_COLLECTION+'/'+code;
+ if(!/^\d+$/.test(code)||emp._firebasePath!==path)throw Error('EMPLOYEE_PATH_MISSING');
+ const raw=(await db.ref(path).once('value')).val();
+ if(!raw||String(getEmployeeCode(raw))!==code||lm23IsArchived(raw)||portalAuth.currentUser?.uid!==uid||String(activeEmployeeCode)!==code||!fahdCurrentBinding())throw Error('ACCESS_OR_PROFILE_CHANGED');
+ const end=lmRenewalDate(lm22Lifecycle(raw).renewalEnd),cached=lmRenewalDate(lm22Lifecycle(emp).renewalEnd);
+ if(end!==cached)throw Error(hrText('تغيرت مدة العقد، أعد فتح ملف الموظف','Contract term changed; reopen employee record'));
+ if(!end)return ''; // Initial record of a legacy contract without a saved end date.
+ const review=(await db.ref('contract_renewal_reviews/'+code+'/'+end).once('value')).val();
+ if(!portalIsAdmin()||portalAuth.currentUser?.uid!==uid||String(activeEmployeeCode)!==code||!fahdCurrentBinding())throw Error('ACCESS_OR_PROFILE_CHANGED');
+ if(review?.decision!=='RENEW')throw Error(hrText('يلزم إقرار مدير الإدارة بالتجديد قبل إصدار العقد الجديد.','Manager renewal confirmation is required before issuing the new contract.'));
+ if(!lmRenewalDate(start)||start<=end)throw Error(hrText('يجب أن تبدأ مدة التجديد بعد انتهاء العقد الحالي.','Renewal must start after the current contract ends.'));
+ return end;
 }
