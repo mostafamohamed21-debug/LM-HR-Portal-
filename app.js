@@ -3476,12 +3476,96 @@ function lm24HasSavedRenewal(emp){
  const x=lm22Lifecycle(emp);
  return x.status==='active'&&x.renewal==='yes'&&/^\d{4}-\d{2}-\d{2}$/.test(x.renewalStart||'')&&/^\d{4}-\d{2}-\d{2}$/.test(x.renewalEnd||'')&&x.renewalEnd>=x.renewalStart;
 }
+// F08-AD-P-001, Issue/Rev. 1/5 — HR-supplied revised contract template.
+// Read-only view of the saved renewal and employee record. No payroll/rule writes.
+function lmContractRead(emp,aliases,defs=typeof lmCustomFieldDefinitions==='object'?lmCustomFieldDefinitions:{}) {
+ const clean=v=>typeof v==='string'||typeof v==='number'?String(v).trim():'';
+ for(const k of aliases){const v=clean(getField(emp,k));if(v)return v;}
+ const wanted=new Set(aliases.map(lmPrintKeyId));
+ for(const [key,def] of Object.entries(defs||{})){
+  if(!def||typeof def!=='object')continue;
+  const value=emp.hr_custom_fields?.[key];
+  if(wanted.has(lmPrintKeyId(def.labelAr||''))){const v=clean(value?.valueAr);if(v)return v;}
+  if(wanted.has(lmPrintKeyId(def.labelEn||''))){const v=clean(value?.valueEn);if(v)return v;}
+ }
+ return '';
+}
+function lmContractWages(gross,insured){
+ const parse=v=>{const s=String(v??'').trim().replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/٫/g,'.').replace(/[,٬]/g,'');return /^\d+(?:\.\d+)?$/.test(s)?Number(s):NaN;};
+ const g=parse(gross),i=parse(insured);
+ if(!Number.isFinite(g)||!Number.isFinite(i)||g<=0||i<0||i>g||g>=1e12)throw Error('الأجر الشامل أو أجر الاشتراك التأميني غير صالح في الملف الوظيفي');
+ const total=Math.trunc(g),insurance=Math.trunc(i),difference=total-insurance,base=Math.floor(difference/3),remainder=difference%3;
+ if(total<=0)throw Error('الأجر الشامل المطبوع يجب أن يكون أكبر من صفر');
+ return {total,insurance,housing:base+(remainder>0?1:0),transport:base+(remainder>1?1:0),clothing:base};
+}
+function lmContractWords(n){
+ const units=['','واحد','اثنان','ثلاثة','أربعة','خمسة','ستة','سبعة','ثمانية','تسعة'],tens=['','','عشرون','ثلاثون','أربعون','خمسون','ستون','سبعون','ثمانون','تسعون'],hundreds=['','مائة','مائتان','ثلاثمائة','أربعمائة','خمسمائة','ستمائة','سبعمائة','ثمانمائة','تسعمائة'];
+ const under1000=x=>{const h=Math.floor(x/100),r=x%100;let low='';
+ if(r<10)low=units[r];else if(r===10)low='عشرة';else if(r===11)low='أحد عشر';else if(r===12)low='اثنا عشر';else if(r<20)low=units[r-10]+' عشر';else low=[units[r%10],tens[Math.floor(r/10)]].filter(Boolean).join(' و');
+ return [hundreds[h],low].filter(Boolean).join(' و');};
+ if(!Number.isSafeInteger(n)||n<0||n>=1e12)throw Error('INVALID_CONTRACT_AMOUNT');
+ if(n===0)return 'صفر جنيه مصري لا غير';
+ const groups=[[1e9,'مليار','ملياران','مليارات'],[1e6,'مليون','مليونان','ملايين'],[1e3,'ألف','ألفان','آلاف']],parts=[];
+ for(const [scale,one,two,many] of groups){const x=Math.floor(n/scale);n%=scale;if(x)parts.push(x===1?one:x===2?two:under1000(x)+' '+(x>=3&&x<=10?many:one));}
+ if(n)parts.push(under1000(n));
+ return parts.join(' و')+' جنيه مصري لا غير';
+}
+function lmContractDate(value){
+ const raw=String(value??'').trim(),input=/^\d{5}$/.test(raw)?Number(raw):value;
+ const iso=lm8Date(input);if(!iso||!/^\d{4}-\d{2}-\d{2}$/.test(iso))return '';
+ const d=new Date(iso+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===iso?iso:'';
+}
+function lmContractModel(emp){
+ const x=lm22Lifecycle(emp),pairs=lmPrintPairs(),shared=id=>{const p=pairs.find(q=>q[0]===id);return lmContractRead(emp,[...p[3],...p[4]]);},ar=id=>lmContractRead(emp,pairs.find(q=>q[0]===id)[3]),get=(...a)=>lmContractRead(emp,a);
+ const wages=lmContractWages(shared('gross'),shared('insured'));
+ const m={...wages,amountWords:lmContractWords(wages.total),name:ar('name'),job:ar('job'),nationalId:shared('national-id'),gender:ar('gender'),marital:ar('marital'),qualification:ar('qualification'),qualificationDate:lmContractDate(shared('qualification-date')),birth:lmContractDate(shared('dob')),birthplace:ar('birthplace'),address:ar('address'),
+ religion:get('الديانة','الدين','religion'),nationality:get('الجنسية','nationality'),licenseNo:get('رقم رخصة القيادة','رقم الرخصة','driving license number','driving licence number','licenseNumber'),licenseType:get('نوع رخصة القيادة','نوع الرخصة','درجة الرخصة','driving license type','licenseType'),licenseExpiry:lmContractDate(get('تاريخ انتهاء رخصة القيادة','تاريخ انتهاء الرخصة','تاريخ صلاحية الرخصة','license expiry','licenseExpiry')),licenseAuthority:get('جهة إصدار رخصة القيادة','جهة اصدار الرخصة','جهة الترخيص','license issuing authority','licenseAuthority'),
+ idAuthority:get('جهة إصدار البطاقة','جهة اصدار البطاقة','السجل المدني','السجل المدنى','جهة إصدار الرقم القومي','id issuing authority','nationalIdIssuePlace'),idGovernorate:get('محافظة إصدار البطاقة','محافظة السجل المدني','محافظة السجل المدنى','id issuing governorate','nationalIdIssueGovernorate'),idDate:lmContractDate(get('تاريخ إصدار البطاقة','تاريخ اصدار البطاقة','تاريخ إصدار الرقم القومي','national id issue date','nationalIdIssueDate')),
+ signing:lmContractDate(x.decisionDate),start:lmContractDate(x.renewalStart),end:lmContractDate(x.renewalEnd)};
+ if(!m.name||!m.job||!m.nationalId||!m.signing||!m.start||!m.end||m.end<m.start)throw Error('استكمل الاسم والوظيفة والرقم القومي وتواريخ التجديد المحفوظة قبل طباعة العقد');
+ const fields={gender:'النوع',marital:'الحالة الاجتماعية',qualification:'المؤهل',qualificationDate:'تاريخ المؤهل',birth:'تاريخ الميلاد',birthplace:'محل الميلاد',address:'محل الإقامة',religion:'الديانة',nationality:'الجنسية',idAuthority:'جهة إصدار البطاقة',idGovernorate:'محافظة إصدار البطاقة',idDate:'تاريخ إصدار البطاقة'};
+ if(m.licenseNo||m.licenseType||m.licenseExpiry||m.licenseAuthority)Object.assign(fields,{licenseNo:'رقم الرخصة',licenseType:'نوع الرخصة',licenseExpiry:'تاريخ صلاحية الرخصة',licenseAuthority:'جهة إصدار الرخصة'});
+ m.missing=Object.entries(fields).filter(([k])=>!m[k]).map(([,label])=>label);return m;
+}
+const LM_CONTRACT_COMPANY="أولا : شـــــركة لاكتو مصر لإنتـــــــاج ألبــــان وأغذية الأطفــال ( ش . م . م .) ويمثلها الســــيد الدكتور / إبراهيم أحمد عزت رئيس مجلس الإدارة والعضو المنتدب أو من يفوضه . ( طرف أول )";
+const LM_CONTRACT_CLAUSES=Object.freeze([
+ "ثالثا : مدة هذا العقد تبدأ من {{START}} وتنتهي في {{END}} ويجدد العقد تلقائيا ما لم يخطر الطرف الأول الطرف الثاني بانتهاء العقد قبل مضى السنة بثلاثة اشهر على الأقل كتابة وتعتبر الثلاث أشهر الأولى من هذا العقد فترة اختبار يحق للشركة خلالها فسخ العقد وإنهاؤه دون إخطار ودون استحقاق الطرف الثاني أي تعويض أو مكافأة , ويتسلم الطرف الثاني العمل لدى الطرف الأول يوم {{START}} فإذا لم يتسلم العمل خلال خمسة عشر يوما من هذا التاريخ أعتبر العقد مفسوخا من تلقاء نفسه دون سابق إنذار أو إخطار .",
+ "رابعا : يلتزم الطرف الثاني بتقديم مسوغات التعيين والمستندات الرسمية المؤيدة لحالته الموضحة بصدر هذا العقد وذلك قبل التاريخ المحدد لاستلام العمل كما يلتزم بتقديم أي مسوغات أخرى تطلبها الشركة وإلا كان من حق الطرف الأول فسخ العقد أو وقف الطرف الثاني عن العمل لحين تنفيذ ما طلبته الشركة .",
+ "خامسا : يلتزم الطرف الثاني بأداء أعمال وظيفته والأعمال التي تكلفه بها الشركة بنفسه وبما لا يتعارض مع طبيعة عمله وذلك في أي موقع من مواقع العمل وعليه مراعاة أداء العمل بالدقة والأمانة ومراعاة مواعيد العمل ونظم الشركة المالية والإدارية والتجارية وإتباع كافة لوائح العمل ونظمه الداخلية والجزائية وقوانين العمل والتأمين الاجتماعي وكافة القوانين والقرارات وعلى الطرف الثاني إخطار الشركة كتابة بأي تغيير أو تعديل يطرأ على حالته أو على البيانات المبينة بصدر هذا العقد وذلك خلال أسبوع على الأكثر من تاريخ وقوع التعديل أو التغيير كما يتعهد الطرف الثاني فور انتهاء عمله بالشركة لأي سبب أو سفره للخارج أو استدعاؤه للقوات المسلحة أن يسلم إدارة الشركة كافة ما لديه من أموال أو أوراق أو مستندات أو أي متعلقات أخرى للشركة .",
+ "سادسا : يحظر على الطرف الثاني أن يؤدى أية أعمال للغير أو إبداء المشورة بأجر أو بدون أجر ولو في غير أوقات العمل الرسمية أو العطلات أو الإجازات أيا كان نوعها كما يحظر عليه مباشرة أي نشاط تجارى أو غيره مما يتعارض مع مصالح الشركة وفى حالة المخالفة يفسخ العقد فورا دون تنبيه أو إنذار.",
+ "سابعا : في حالة إبداء الطرف الثاني رغبة منفردة في ترك العمل عليه أن يتقدم بطلبه كتابة إلى الطرف الأول قبل موعد ترك العمل بشهرين على الأقل على أن يلتزم بمواعيد العمل خلال هذه المدة .",
+ "ثامنا : يقر الطرف الثاني في حالة تركه للعمل قبل نهاية المدة المقررة بالطريقة المبينة بالبند عاليه أي قبل المدة المحددة وبدون موافقة الطرف الأول فإنه يكون مسئولا عن كافة الأضرار المادية والأدبية الحالية والمستقبلية التي تلحق بالشركة من جراء تركه العمل قبل نهاية المدة المتفق عليها أو المدة المجددة .",
+ "تاسعا : في حالة ترك الطرف الثاني العمل بالشركة التي يمثلها الطرف الأول يكون ملتزما ومحظورا عليه استغلال خبراته التي تلقاها خلال فترة عمله بالشركة وذلك في المنافسة أو مع الغير وبصورة مباشرة أو غير مباشرة في أي عمل فردى أو مع مؤسسة أو مع شركة أيا كان شكلها القانوني بما يتعارض مع مصالح الشركة التي يمثلها الطرف الأول أو يتعارض مع مصالح أي هيئة لها تعاملات مع الشركة وإلا يحق الرجوع عليه بالتعويضات اللازمة ويكون ذلك متمثلا في إفشاء أو خروج أو تسرب أي أسرار أو معلومات متعلقة بالعمل وكيفيتة في حالة إخلال الطرف الثاني بهذا الحظر يسرى عليه حق مطالبته بالتعويضات اللازمة والتي يقدرها الطرف الأول بما يتناسب مع حجم الأضرار التي عادت عليه مع احتفاظ الطرف الأول بكافة حقوقه القانونية في الرجوع على الطرف الثاني مدنيا وجنائيا.",
+ "عاشرا : لا يحق للطرف الثاني ترك العمل قبل مضى ثلاث سنوات على آخر دورة تدريبية حصل عليها أثناء عمله لدى الطرف الأول سواء داخل أو خارج البلاد وإلا كان مسئولا عن كافة الأضرار المادية والأدبية الحالية والمستقبلية التي تلحق بالشركة من جراء تركه العمل قبل نهاية المدة المحددة وكان على الطرف الثاني رد جميع الرسوم ومصاريف السفر وأي مبالغ مالية مثل ثمن المواد المستهلكة في التدريب وبدل السفر والإقامة والانتقال وخلافه والتي تقدرها الشركة.",
+ "أحدى عشر : حرر هذا العقد من ثلاث نسخ وقد تسلم الطرف الثاني نسخة وتعتبر قوانين العمل والتامين الاجتماعي مكملة لهذا العقد فيما لم يرد بشأنه نص خاص في هذا العقد أو في لوائح الشركة ونظمها وتعتبر المحكمة الواقع في دائرتها محل العمل هي المختصة في جميع الأحوال ."
+]);
+function lmContractMarkup(m,logo){
+ const esc=escapeHtml,field=v=>'<span class="fill">'+esc(v||'........................')+'</span>',date=v=>v?v.split('-').reverse().join('/'):'',fmt=v=>String(v),day=new Intl.DateTimeFormat('ar-EG',{weekday:'long',timeZone:'UTC'}).format(new Date(m.signing+'T00:00:00Z'));
+ const header=(n)=>'<header><img src="'+esc(logo)+'" alt="Lacto Misr"><div>HR &amp; Admin Department<br>F08-AD-P-001<br>Issue/Rev.: 1/5</div></header>';
+ const sign='<div class="sign"><div>الطرف الأول<br><br>( ...................................... )</div><div>الطرف الثاني<br><br>( ...................................... )</div></div>';
+ const p=(s)=>'<p>'+s+'</p>',item=(label,v)=>label+' : '+field(v),salaryRows=[['أجر اشتراك تأميني',m.insurance],['بدل سكن',m.housing],['بدل انتقال',m.transport],['بدل ملبس',m.clothing]].map(([label,v])=>'<tr><th>'+label+'</th><td>'+esc(fmt(v))+' جنيه</td></tr>').join('');
+ const body=p('إنه فى يوم '+field(day)+' الموافق : '+field(date(m.signing))+' تم الاتفاق بين كلا من :')+p(esc(LM_CONTRACT_COMPANY))+p('ثانياً : '+item('السيد /',m.name)+' — '+item('الديانة',m.religion)+' — '+item('النوع',m.gender)+' — '+item('الجنسية',m.nationality))+p(item('تاريخ الميلاد',date(m.birth))+' &nbsp; '+item('محل الميلاد',m.birthplace))+p(item('المؤهل الدراسي',m.qualification)+' &nbsp; '+item('التاريخ',date(m.qualificationDate))+' &nbsp; '+item('عام',m.qualificationDate.slice(0,4)))+p(item('رقم رخصة القيادة',m.licenseNo)+' &nbsp; '+item('نوعها',m.licenseType))+p(item('تاريخ الصلاحية',date(m.licenseExpiry))+' &nbsp; '+item('جهة صدورها',m.licenseAuthority))+p(item('محل الإقامة',m.address))+p(item('بطاقة رقم قومي',m.nationalId)+' &nbsp; '+item('من سجل مدني',m.idAuthority)+' &nbsp; '+item('محافظة',m.idGovernorate)+' &nbsp; '+item('بتاريخ',date(m.idDate)))+p(item('الحالة الاجتماعية',m.marital)+' <span class="party">( طرف ثان )</span>')+p('1 - ألحقت الشركة الطرف الثاني لديها في وظيفة :- '+field(m.job))+p('بمرتب شهري شامل ( '+field(fmt(m.total))+' جنيهاً ) ( فقط '+field(m.amountWords)+' ) كما يلي :')+'<table class="salary">'+salaryRows+'</table>';
+ const clauses=LM_CONTRACT_CLAUSES.map(s=>p(esc(s.replaceAll('{{START}}',date(m.start)).replaceAll('{{END}}',date(m.end))))).join('');
+ return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>عقد عمل — F08-AD-P-001</title><style>@page{size:A4 portrait;margin:13mm 15mm}*{box-sizing:border-box}body{margin:0;background:#eaf0f5;color:#111;font-family:Arial,Tahoma,sans-serif}nav{text-align:center;padding:13px}button{border:0;border-radius:8px;padding:10px 24px;background:#176f9e;color:white;font:bold 14pt Arial;cursor:pointer}.warning{max-width:180mm;margin:0 auto 12px;padding:12px;background:#fff6d8;color:#704700;border:1px solid #e5be62;border-radius:8px;font:11pt Arial}.page{max-width:210mm;min-height:297mm;padding:13mm 15mm;margin:0 auto 15px;background:white;display:flex;flex-direction:column;font-size:12pt;line-height:1.6}header{display:flex;direction:ltr;align-items:center;justify-content:space-between;gap:12px;font:10pt Arial;text-align:right;border-bottom:1px solid #738792;padding-bottom:5px;margin-bottom:8px}header img{width:70px;height:55px;object-fit:contain}h1,h2{text-align:center;margin:5px 0}h1{font-size:19pt}h2{font-size:14pt}p{margin:6px 0;overflow-wrap:anywhere;text-align:justify}.fill{font-weight:700;white-space:normal}.party{float:left}.salary{border-collapse:collapse;width:70%;margin:8px 0;line-height:1.45}.salary th,.salary td{padding:4px 12px;border-bottom:1px solid #aaa;text-align:right}.salary td{width:35%;text-align:center;white-space:nowrap}.sign{display:flex;justify-content:space-around;gap:10px;text-align:center;margin-top:auto;padding-top:14px;font-weight:bold;break-inside:avoid}.clauses{font-size:10.5pt;line-height:1.47}.clauses p{margin:0 0 5px;break-inside:avoid}@media print{nav,.warning{display:none}body{background:white}.page{max-width:none;min-height:270mm;margin:0;padding:0;break-after:page;page-break-after:always}.page:last-child{break-after:auto;page-break-after:auto}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><nav><button type="button" id="lm-contract-print">طباعة / حفظ PDF</button></nav>'+(m.missing.length?'<div class="warning">حقول غير مسجلة في ملف الموظف، ستظهر فارغة: '+esc(m.missing.join('، '))+'</div>':'')+'<section class="page">'+header(1)+'<h2>بسم الله الرحمن الرحيم</h2><h1>عقد عمل</h1>'+body+sign+'</section><section class="page">'+header(2)+'<div class="clauses">'+clauses+'</div>'+sign+'</section></body></html>';
+}
 async function lm24PrintNewContract(emp){
- // The existing lifecycle actions are admin-only. Do not expand permissions for printing.
- if(!portalIsAdmin()||String(activeEmployeeCode)!==String(getEmployeeCode(emp))||!fahdCurrentBinding()||!lm24HasSavedRenewal(emp))return false;
- // Template and employee-field mapping will be provided by HR. Never print an unofficial contract.
- await lmDialog(lm22Text('نموذج عقد العمل المعتمد لم يُرفق بعد. تم حفظ التجديد، وستتاح الطباعة بعد ربط النموذج.','The approved contract template is not linked yet. The renewal is saved; printing will be available after the template is linked.'));
- return false;
+ const code=String(getEmployeeCode(emp)),binding=fahdEditing,uid=portalAuth.currentUser?.uid;
+ const valid=()=>portalIsAdmin()&&!!uid&&portalAuth.currentUser?.uid===uid&&String(activeEmployeeCode)===code&&fahdCurrentBinding(binding);
+ if(!valid()||!/^\d+$/.test(code)||!lm24HasSavedRenewal(emp))return false;
+ const w=lmPrintOpen();if(!w)return false;
+ try{
+  const access=await lmPrintAccess(),path=PORTAL_EMPLOYEE_COLLECTION+'/'+code;
+  if(access.role!=='admin'||!valid())throw Error('ACCESS_DENIED');
+  const raw=(await db.ref(path).once('value')).val();
+  if(!raw||String(getEmployeeCode(raw))!==code||!lm24HasSavedRenewal(raw))throw Error('EMPLOYEE_RECORD_MISMATCH_OR_RENEWAL_NOT_SAVED');
+  const m=lmContractModel(raw),after=await lmPrintAccess();
+  if(!valid()||after.role!=='admin'||!lmPrintSameAccess(access,after)||w.closed)throw Error('ACCESS_OR_PROFILE_CHANGED');
+  const logo=new URL('logo.png',document.baseURI).href;
+  w.document.open();w.document.write(lmContractMarkup(m,logo));w.document.close();
+  const btn=w.document.getElementById('lm-contract-print');
+  btn.onclick=async()=>{try{if(!valid())throw Error('ACCESS_OR_PROFILE_CHANGED');const now=await lmPrintAccess();if(!valid()||now.role!=='admin'||!lmPrintSameAccess(after,now))throw Error('ACCESS_DENIED');await Promise.all(Array.from(w.document.images).map(img=>typeof img.decode==='function'?img.decode().catch(()=>{}):Promise.resolve()));if(!valid())throw Error('ACCESS_OR_PROFILE_CHANGED');w.focus();w.print();}catch(e){lmPrintError(w,e);}};
+  return true;
+ }catch(e){lmPrintError(w,e);return false;}
 }
 function lm22RenderLifecycle(emp){
  const root=document.getElementById('fahd1-native'),overview=document.getElementById('fahd-tab-overview');if(!root||!overview||String(activeEmployeeCode)!==String(getEmployeeCode(emp)))return;
