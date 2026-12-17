@@ -5456,6 +5456,7 @@ async function lmPayLinkAttendance(){
   // Missing days cannot be interpreted as absence or rest without validated schedules.
   lmPayAttendanceLink.disciplinary=lmPayDisciplinaryInventory(disciplinary,period,settlements);
   lmPayAttendanceLink.disciplinaryLocked=settlements[period.id]||null;
+  lmPayAttendanceLink.disciplinarySource=disciplinary;lmPayAttendanceLink.disciplinarySettlements=settlements;
   lmPayAttendanceLink.month=lmPayrollState.month;
   lmPayAttendanceLink.byCode=byCode;
   lmPayAttendanceLink.issues=issues;
@@ -5469,7 +5470,7 @@ async function lmPayLinkAttendance(){
   lmOtRadarNotify();
   lmDashboardOtUpdate();
   const review=Object.values(byCode).reduce((n,x)=>n+x.review.length,0);
-  if(status)status.textContent=hrText('معاينة ربط FIFO للورديات A/B/C؛ الأمن والحالات غير المكتملة للمراجعة، دون خصومات تلقائية.','FIFO draft for A/B/C; security and unresolved days held for review. No automatic deductions.')+' '+daily.length+' days / '+review+' review. '+hrText('جزاءات الدورة (معاينة فقط): ','Cycle sanctions (draft only): ')+(lmPayAttendanceLink.disciplinary||[]).length+' / '+hrText('تحتاج مراجعة مالية: ','Financial review required: ')+(lmPayAttendanceLink.disciplinary||[]).filter(x=>x.days===null).length;
+  if(status)status.textContent=hrText('سجلات الحضور اليومية: ','Daily attendance records: ')+daily.length+' · '+hrText('ملاحظات الحضور للمراجعة: ','Attendance review notes: ')+review;
  }catch(e){lmPayAttendanceLink.month=null;lmPayAttendanceLink.byCode={};lmPayRenderRows(true);lmPayRenderAttendancePreview();if(status)status.textContent=hrText('فشل تحميل المصدر؛ لم تُطبق أي مؤثرات: ','Source read failed; no effects applied: ')+(e.message||e);}
 }
 function lmPayPermissionDayPreview(hours,requests){
@@ -5495,6 +5496,7 @@ function lmPayOpenEmployeeReview(code){
 function lmPayRenderAttendancePreview(){
  const target=document.getElementById('lm-pay-att-preview'),link=lmPayAttendanceLink;if(!target)return;
  const t=hrText,ready=link.month===lmPayrollState.month&&!!link.period;
+ lmPayRenderRoster();lmPayRenderDisciplinaryPreview();
  if(!ready){target.textContent=t('جاري قراءة مؤثرات الدورة...','Loading cycle inputs...');lmPayRenderPermissionsPreview();return;}
  const view=lmPayEffectsState().attendance,entries=Object.entries(link.byCode).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}));
  const employees=new Map(allEmployees.map(e=>[String(getEmployeeCode(e)),e]));
@@ -5874,33 +5876,6 @@ async function lmPayImport(file){
  box.textContent='Imported '+staged.length+' rows into local preview. No Firebase writes / تم تحميل '+staged.length+' صف للمعاينة دون حفظ في قاعدة البيانات.';lmPayRenderRows();
  }catch(e){box.textContent='Import error / خطأ الاستيراد: '+e.message;}
 }
-async function lmPayApproveDisciplinaryPilot(){
- const t=hrText,month=lmPayrollState.month;
- try{
- const access=await lmPortalRequirePermission('payroll','approve');
- const period=lmPayAttendanceLink.period;
- if(lmPayAttendanceLink.month!==month||!period)throw Error(t('انتظر اكتمال ربط الحضور','Wait for attendance link'));
- const items=lmPayAttendanceLink.disciplinary||[];
- if(items.some(x=>x.days===null))throw Error(t('توجد جزاءات تحتاج مراجعة مالية','Unresolved sanctions require review'));
- const employees=lmPayCycleEmployees(period),rows={};
- for(const e of employees){
- const code=String(getEmployeeCode(e)),parts=items.filter(x=>x.code===code);
- if(!parts.length)continue;
- const input=lmPayEmployee(e),gross=Number(input.gross),days=parts.reduce((n,x)=>n+x.days,0);
- if(!(gross>0)||days>5||days<0)throw Error(t('بيانات تسوية غير صالحة: ','Invalid settlement: ')+code);
- rows[code]={gross,days,amount:lmPayRound(days*gross/30),items:parts.map(x=>({id:x.id,date:x.date,sanction:x.sanction,days:x.days,carriedIn:x.carriedIn||0,carriedOut:x.carriedOut||0}))};
- }
- if(!Object.keys(rows).length)throw Error(t('لا توجد تسويات للاعتماد','No settlements to approve'));
- if(!await lmDialog(t('اعتماد تسوية تجريبية فقط للدورة ','Approve pilot settlement only for ')+month,true))return;
- if(lmPayrollState.month!==month||lmPayAttendanceLink.period!==period)throw Error(t('تغيرت الدورة؛ أعد المراجعة','Cycle changed; review again'));
- const ledger=(await db.ref('payroll_disciplinary_pilot').once('value')).val()||{};
- if(Object.values(ledger).some(x=>x?.status==='PILOT_APPROVED'&&x.start>period.start))throw Error(t('توجد دورة لاحقة معتمدة','A later cycle is already approved'));
- const ref=db.ref('payroll_disciplinary_pilot/'+month);
- const result=await ref.transaction(current=>current===null?{status:'PILOT_APPROVED',month,start:period.start,endExclusive:period.endExclusive,approvedBy:access.uid,approvedAt:firebase.database.ServerValue.TIMESTAMP,rows}:undefined);
- if(!result.committed)throw Error(t('سبق اعتماد تسوية هذه الدورة','Cycle settlement already approved'));
- showToast(t('تم حفظ التسوية التجريبية دون صرف','Pilot settlement saved without payment'));
- }catch(e){showToast(e.message,true);}
-}
 function lmPayReadiness(){
  const all=lmPayCycleEmployees().map(e=>({code:String(getEmployeeCode(e)),name:getEmployeeName(e),input:lmPayEmployee(e)}));
  const issues=[];
@@ -5913,13 +5888,6 @@ function lmPayReadiness(){
  }
  return {count:all.length,issues};
 }
-function lmPayShowReadiness(){
- const box=document.getElementById('lm-pay-readiness');if(!box)return;
- const check=lmPayReadiness();
- const status=check.issues.length?hrText('غير جاهز للاعتماد','Not ready for approval'):hrText('المدخلات الأساسية مكتملة؛ ما زالت مراجعة الحضور والورديات والمالية مطلوبة','Basic inputs complete; attendance, shifts and Finance reviews still required');
- box.innerHTML='<p class="font-bold mb-2">'+check.count+' '+hrText('موظف','employees')+' — '+check.issues.length+' '+hrText('ملاحظة','issues')+' — '+status+'</p>'+
- check.issues.slice(0,100).map(x=>'<p class="text-xs">'+escapeHtml(x.code)+' — '+escapeHtml(x.name)+' — '+escapeHtml(x.reason)+'</p>').join('');
-}
 function lmPayExport(){
  const headers=['Code','Name','Gross','Insurance Wage','Phone','Transport','Glasses','Bonus','Meal','Overtime','Other','Penalty','Loan','Medical','Absence','Lateness','Insured','Secondary employer','Earnings','Insurance deduction','Tax base monthly','Tax base annual','Income tax','Martyrs fund','Total deductions','Net','Status'];
  const lines=[headers,...lmPayrollState.results.map(r=>[r.code,getEmployeeName(r.e),...['gross','insurance','phone','transport','glasses','bonus','meal','overtime','other','penalty','loan','medical','absence','lateness'].map(k=>r.input[k]),r.input.insured,r.input.secondary,r.calc.earning,r.calc.insuranceEmployee,r.calc.taxableMonth,r.calc.annualTaxable,r.calc.tax,r.calc.martyrs,r.calc.deductions,r.calc.net,'SIMULATION_NOT_APPROVED'])];
@@ -5928,7 +5896,7 @@ function lmPayExport(){
 }
 function lmAnnualRaisePreview(){
  const root=document.getElementById('hr-payroll-view');if(!root)return;
- root.innerHTML=`<div id="lm-pay-layout" style="display:flex;flex-direction:column;align-items:stretch;width:100%;max-width:100%;min-width:0;box-sizing:border-box;margin-inline:auto"><h1 class="text-2xl font-bold mb-3">${hrText('المرتبات — ورشة الحساب والمراجعة','Payroll — Calculation workbench')}</h1><div id="lm-pay-filter-bar" class="glass-card rounded-xl p-3 mb-3 flex flex-wrap gap-3 items-end"><label>${hrText('بحث بالكود أو الاسم','Code/name')}<input id="lm-pay-search" class="hr-feature-input block" oninput="lmPaySearch()"></label><div>${hrText('شهر الدورة','Cycle month')}<div id="lm-pay-month-picker">${lmPayMonthPickerMarkup()}</div></div><label class="portal-ghost-btn" style="cursor:pointer">${hrText('استيراد CSV','Import CSV')}<input type="file" accept=".csv,text/csv" style="display:none" onchange="lmPayImport(this.files[0]);this.value=''"></label><button class="portal-action-btn" onclick="lmPayApproveDisciplinaryPilot()">${hrText('اعتماد تسوية الجزاءات التجريبية','Approve pilot sanction settlement')}</button><button class="portal-ghost-btn" onclick="lmPayShowReadiness()">${hrText('فحص جاهزية المرتبات','Payroll readiness check')}</button><button class="portal-action-btn" onclick="lmPayExport()">${hrText('تصدير كشف الحساب CSV','Export payroll CSV')}</button><button class="portal-ghost-btn" onclick="lmPayRaisePage()">${hrText('معاينة العلاوة السنوية','Annual raise preview')}</button></div><p id="lm-pay-import-status" class="text-sky-300 text-sm mb-2"></p><details class="glass-card rounded-xl p-3 mb-3"><summary class="font-bold text-sky-300" style="cursor:pointer">${hrText('إعدادات الدورة والمطابقة','Cycle settings and reconciliation')}</summary><div id="lm-pay-pilot-tools" class="mt-3"></div></details><details class="glass-card rounded-xl p-3 mb-3"><summary class="font-bold text-sky-300" style="cursor:pointer">${hrText('تفاصيل ربط الحضور','Attendance link details')} <span id="lm-pay-att-link-status" class="text-xs"></span></summary><div id="lm-pay-att-preview" class="mt-3 text-sm"></div></details><details class="glass-card rounded-xl p-3 mb-3"><summary class="font-bold text-sky-300" style="cursor:pointer">${hrText('تقرير الإضافي والتنبيهات 60%','Overtime report and 60% alerts')}</summary><section class="mt-3" id="lm-ot-radar"></section></details><div id="lm-pay-readiness" class="text-amber-300 mb-2" aria-live="polite"></div><div id="lm-pay-summary" class="text-sky-300 mb-2"></div><div class="overflow-x-auto glass-card rounded-xl" id="lm-payroll-table"></div><div id="lm-pay-pages" class="flex flex-wrap justify-center items-center gap-2 mt-3 mb-4"></div><div id="lm-pay-raise" class="mt-4 hidden"></div></div>`;
+ root.innerHTML=`<div id="lm-pay-layout" style="display:flex;flex-direction:column;align-items:stretch;width:100%;max-width:100%;min-width:0;box-sizing:border-box;margin-inline:auto"><h1 class="text-2xl font-bold mb-3">${hrText('المرتبات — ورشة الحساب والمراجعة','Payroll — Calculation workbench')}</h1><div id="lm-pay-filter-bar" class="glass-card rounded-xl p-3 mb-3 flex flex-wrap gap-3 items-end"><label>${hrText('بحث بالكود أو الاسم','Code/name')}<input id="lm-pay-search" class="hr-feature-input block" oninput="lmPaySearch()"></label><div>${hrText('شهر الدورة','Cycle month')}<div id="lm-pay-month-picker">${lmPayMonthPickerMarkup()}</div></div><label class="portal-ghost-btn" style="cursor:pointer">${hrText('استيراد CSV','Import CSV')}<input type="file" accept=".csv,text/csv" style="display:none" onchange="lmPayImport(this.files[0]);this.value=''"></label><button class="portal-action-btn" onclick="lmPayExport()">${hrText('تصدير كشف الحساب CSV','Export payroll CSV')}</button><button class="portal-ghost-btn" onclick="lmPayRaisePage()">${hrText('معاينة العلاوة السنوية','Annual raise preview')}</button></div><p id="lm-pay-import-status" class="text-sky-300 text-sm mb-2"></p><details class="glass-card rounded-xl p-3 mb-3"><summary class="font-bold text-sky-300" style="cursor:pointer">${hrText('إعدادات الدورة والمطابقة','Cycle settings and reconciliation')}</summary><div id="lm-pay-pilot-tools" class="mt-3"></div></details><details class="glass-card rounded-xl p-3 mb-3"><summary class="font-bold text-sky-300" style="cursor:pointer">${hrText('تفاصيل ربط الحضور','Attendance link details')} <span id="lm-pay-att-link-status" class="text-xs"></span></summary><div id="lm-pay-att-preview" class="mt-3 text-sm"></div></details><details class="glass-card rounded-xl p-3 mb-3"><summary class="font-bold text-sky-300" style="cursor:pointer">${hrText('تقرير الإضافي والتنبيهات 60%','Overtime report and 60% alerts')}</summary><section class="mt-3" id="lm-ot-radar"></section></details><div id="lm-pay-summary" class="text-sky-300 mb-2"></div><div class="overflow-x-auto glass-card rounded-xl" id="lm-payroll-table"></div><div id="lm-pay-pages" class="flex flex-wrap justify-center items-center gap-2 mt-3 mb-4"></div><div id="lm-pay-raise" class="mt-4 hidden"></div></div>`;
  // Layout only: shared width and internal horizontal scrolling.
  const layout=root.querySelector('#lm-pay-layout');
  for(const panel of layout.children){
@@ -7488,20 +7456,8 @@ function lmDirectorPayrollKPIs(data,summaries,month){
  [hrText('تغير المرتبات عن الدورة السابقة','Payroll change vs previous cycle'),gross!=null&&prior!=null?lmDirectorPercent(gross-prior,prior):'—',prev+' — '+source],
  [hrText('نسبة الإضافي','Overtime share'),s?lmDirectorPercent(s.overtime,s.gross):'—',s?(s.cycleComplete===false?hrText('الإضافي ÷ الشامل — دورة مفتوحة، مؤقت','Overtime ÷ gross — open cycle, provisional'):hrText('الإضافي ÷ الشامل — ملخص ورشة الحساب','Overtime ÷ gross — workbench summary')):hrText('لم تنشر الموارد البشرية ملخص الإضافي','HR overtime summary not published')]];
 }
-async function lmDirectorPublishPayrollSummary(button){
- if(!portalIsAdmin()||button.disabled)return;button.disabled=true;
- try{
-  const month=lmPayrollState.month,period=LactoPayrollCycle.schedule(month,lmSafeCycleSettings());
-  if(lmPayAttendanceLink.month!==month||!lmPayAttendanceLink.period)throw Error(hrText('يلزم تحميل وربط نتائج الحضور للدورة أولاً','Load and link the attendance cycle first'));
-  const rows=lmPayCycleEmployees(period).map(lmPayEmployee);
-  if(!rows.length||rows.some(r=>!Number.isFinite(r.gross)||!Number.isFinite(r.overtime)||r.gross<0||r.overtime<0))throw Error(hrText('بيانات الشامل أو الإضافي غير مكتملة','Incomplete gross or overtime data'));
-  const gross=lmPayRound(rows.reduce((n,r)=>n+r.gross,0)),overtime=lmPayRound(rows.reduce((n,r)=>n+r.overtime,0));
-  if(!await lmDialog(hrText('نشر ملخص ورشة الحساب للدورة (عرض فقط، دون اعتماد صرف): ','Publish read-only workbench summary (no payment approval): ')+month+' — '+lm3Money(gross)+' / '+lm3Money(overtime),true))return;
-  await db.ref('director_payroll_summaries/'+month).set({gross,overtime,employeeCount:rows.length,cycleComplete:lmPayAttendanceLink.cycleComplete===true,actorUid:portalAuth.currentUser.uid,publishedAt:firebase.database.ServerValue.TIMESTAMP});
-  await lmDialog(hrText('تم نشر ملخص الدورة للمدير التجاري والفني','Cycle summary published to director'));
- }catch(e){await lmDialog(hrText('تعذر النشر: ','Publication failed: ')+(e.code||e.message));}finally{button.disabled=false;}
-}
-(function(){const original=lmAnnualRaisePreview;lmAnnualRaisePreview=function(){original();if(!portalIsAdmin())return;const bar=document.getElementById('lm-pay-filter-bar');if(!bar)return;const b=document.createElement('button');b.type='button';b.className='portal-action-btn';b.textContent=hrText('نشر ملخص الدورة للمدير التجاري والفني','Publish cycle summary to director');b.onclick=()=>lmDirectorPublishPayrollSummary(b);bar.append(b);};})();
+// Legacy summary publication was removed from the payroll workflow.
+async function lmDirectorPublishPayrollSummary(){return false;}
 function lmDirectorAttendanceStats(data,date){
  const rows=Object.values(data).map(x=>x?.[date]).filter(Boolean);
  const excluded=new Set(['REST','LEAVE','HOLIDAY','CANCELLED','WEEKLY_REST_OVERTIME','HOLIDAY_OVERTIME','REST_RECALL_OVERTIME','NO_ACTIVE_SHIFT_PLAN']);
@@ -7883,13 +7839,22 @@ async function lmPayrollCyclePublishSource(month,{createOnly=false,canContinue=(
  const l=lmPayAttendanceLink,readiness=lmPayReadiness();
  if(month!==lmPayrollState.month||l.month!==month||!l.cycleComplete||!l.period||l.period.id!==month||!lmPayCycleIsClosed(l.period)||l.issues.length||readiness.issues.length||!readiness.count)throw Error(hrText('الدورة غير مكتملة أو توجد أخطاء بمصدر الحضور أو بيانات الأجر؛ راجع ورشة الحساب','Cycle incomplete or source data has issues; review the calculation workbench'));
  const notes=Object.values(l.byCode||{}).reduce((n,r)=>n+(r.review?.length||0),0);
- if(!await lmPayrollCycleConfirm(hrText('هل راجعت جميع حالات الحضور والورديات والجزاءات والتسويات؟ عدد ملاحظات المراجعة: ','Have you reviewed attendance, shifts, sanctions and settlements? Review notes: ')+notes+' — '+hrText('سيتم تثبيت مصدر الإعداد لمسؤول الأجور دون صرف أو نشر مرتبات.','Freeze the preparation source for payroll without payment or publication.')))return false;
+ const roster=lmPayCycleRoster(l.period),sanctions=lmPayPrepareSanctionSettlement(l,roster.employees,uid);
+ if(!await lmPayrollCycleConfirm(hrText('هل راجعت جميع حالات الحضور والورديات والجزاءات والتسويات؟ عدد ملاحظات المراجعة: ','Have you reviewed attendance, shifts, sanctions and settlements? Review notes: ')+notes+' · '+hrText('العاملون خارج عداد المستمرين: ','Cycle employees outside active headcount: ')+roster.extra.length+' — '+hrText('سيتم تثبيت مصدر الإعداد لمسؤول الأجور دون صرف أو نشر مرتبات.','Freeze the preparation source for payroll without payment or publication.')))return false;
  if(!portalIsAdmin()||portalAuth.currentUser?.uid!==uid||!canContinue()||month!==lmPayrollState.month||l.month!==month||!l.cycleComplete||l.period?.id!==month||l.issues.length||lmPayReadiness().issues.length)throw Error('SOURCE_CHANGED');
  const config=Object.fromEntries(['taxPhone','taxTransport','taxGlasses','insuranceMin','insuranceMax'].map(k=>[k,lmPayrollState[k]])),rows={};
- for(const e of lmPayCycleEmployees(l.period)){const code=String(getEmployeeCode(e));if(!/^\d+$/.test(code)||rows[code])throw Error('INVALID_EMPLOYEE_CODE');rows[code]={...lmPayrollCycleRow(lmPayEmployee(e),config),name:String(getEmployeeName(e)||code)};}
+ for(const e of roster.employees){const code=String(getEmployeeCode(e));if(!/^\d+$/.test(code)||rows[code])throw Error('INVALID_EMPLOYEE_CODE');rows[code]={...lmPayrollCycleRow(lmPayEmployee(e),config),name:String(getEmployeeName(e)||code)};}
  const p=l.period,source={start:p.start,endExclusive:p.endExclusive,config,rows,publishedAt:firebase.database.ServerValue.TIMESTAMP,actorUid:uid},ref=db.ref('payroll_cycle_sources/'+month);
  if(!canContinue()||portalAuth.currentUser?.uid!==uid)throw Error('SOURCE_CHANGED');
- if(createOnly){const result=await ref.transaction(current=>current===null&&canContinue()&&portalAuth.currentUser?.uid===uid?source:undefined,undefined,false);if(!result.committed)throw Error(hrText('تم اعتماد المصدر بالفعل أو تغيرت الدورة','Source already approved or cycle changed'));}
+ if(sanctions){
+  if(Object.entries(sanctions.rows).some(([code,row])=>rows[code]?.input?.penalty!==row.amount))throw Error('SOURCE_CHANGED');
+  // A single atomic multi-location write. Existing ledger rules allow creation once only;
+  // competing new clients cannot create this ledger or partially freeze the cycle.
+  const [existing,ledger]=(await Promise.all([ref.once('value'),db.ref('payroll_disciplinary_pilot').once('value')])).map(x=>x.val());
+  if(existing!=null||ledger?.[month]||Object.values(ledger||{}).some(x=>x?.status==='PILOT_APPROVED'&&x.start>p.start))throw Error(hrText('سبق اعتماد المصدر أو تسوية الدورة، أو توجد دورة لاحقة معتمدة','Source or settlement already approved, or a later cycle is locked'));
+  if(!canContinue()||portalAuth.currentUser?.uid!==uid||!portalIsAdmin())throw Error('SOURCE_CHANGED');
+  await db.ref().update({['payroll_cycle_sources/'+month]:source,['payroll_disciplinary_pilot/'+month]:sanctions});
+ }else if(createOnly){const result=await ref.transaction(current=>current===null&&canContinue()&&portalAuth.currentUser?.uid===uid?source:undefined,undefined,false);if(!result.committed)throw Error(hrText('تم اعتماد المصدر بالفعل أو تغيرت الدورة','Source already approved or cycle changed'));}
  else await ref.set(source);return true;
 }
 function lmPayrollCycleMount(){
@@ -8191,11 +8156,11 @@ function lmPayWorkspaceMoveAdmin(s,legacy){
  const t=hrText,root=s.shell,find=id=>legacy.querySelector('#'+id);
  const sheet=s.panes.sheet,inputs=s.panes.inputs,filter=find('lm-pay-filter-bar');
  const getButton=action=>Array.from(filter.querySelectorAll('button')).find(b=>(b.getAttribute('onclick')||'').includes(action));
- const search=find('lm-pay-search')?.parentElement,importer=filter.querySelector('input[type=file]')?.parentElement,exporter=getButton('lmPayExport'),check=getButton('lmPayShowReadiness'),penalty=getButton('lmPayApproveDisciplinaryPilot'),publish=getButton('lmDirectorPublishPayrollSummary')||Array.from(filter.querySelectorAll('button')).find(b=>b.textContent===t('نشر ملخص الدورة للمدير التجاري والفني','Publish cycle summary to director'));
+ const search=find('lm-pay-search')?.parentElement,importer=filter.querySelector('input[type=file]')?.parentElement,exporter=getButton('lmPayExport');
  if(exporter)exporter.textContent=t('تصدير المعاينة CSV','Export preview CSV');
  filter.replaceChildren(...[search,importer,exporter].filter(Boolean));sheet.append(lmPayWorkspacePanel(t('كشف الحساب — معاينة قبل الاعتماد','Calculation register — preview before approval'),filter,find('lm-pay-import-status'),find('lm-pay-summary'),find('lm-payroll-table'),find('lm-pay-pages')));
- const status=find('lm-pay-att-link-status'),attendance=find('lm-pay-att-preview'),radar=find('lm-ot-radar'),actions=lmPayWorkspaceEl('div','lm-pw-actions');actions.append(...[check,penalty,publish].filter(Boolean));
- lmPayEffectsMount(s,inputs,actions,status,attendance,radar,find('lm-pay-readiness'));
+ const status=find('lm-pay-att-link-status'),attendance=find('lm-pay-att-preview'),radar=find('lm-ot-radar'),actions=lmPayWorkspaceEl('div','lm-pw-actions');
+ lmPayEffectsMount(s,inputs,actions,status,attendance,radar);
  const settings=lmPayWorkspaceEl('dialog','lm-pw-dialog');settings.id='lm-pw-settings';settings.append(lmPayWorkspaceEl('h3','lm-pw-heading',t('إعدادات الدورة والمطابقة','Cycle settings and reconciliation')),find('lm-pay-pilot-tools'),lmPayWorkspaceButton(t('إغلاق','Close'),()=>settings.close()));root.append(settings);s.settings=settings;settings.addEventListener('close',()=>{if(lmPayWorkspaceCurrent(s))s.subtitle.textContent=lmPayWorkspaceCycleInfo(s.month);});
 }
 function lmPayWorkspaceRender(){
@@ -8215,7 +8180,7 @@ function lmPayWorkspaceRender(){
  for(const [key,ar,en] of LM_PAY_WORKSPACE_TABS){if(!tabs.includes(key))continue;const button=lmPayWorkspaceEl('button','lm-pw-tab',hrText(ar,en));button.type='button';button.id='lm-pw-button-'+key;button.setAttribute('role','tab');button.setAttribute('aria-controls','lm-pay-tab-'+key);button.onclick=()=>lmPayWorkspaceSelectTab(s,key);s.buttons[key]=button;tabbar.append(button);const panel=lmPayWorkspaceEl('section','lm-pw-pane');panel.id='lm-pay-tab-'+key;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',button.id);s.panes[key]=panel;body.append(panel);}
  tabbar.onkeydown=e=>{const i=s.tabs.indexOf(s.active);let n=e.key==='Home'?0:e.key==='End'?s.tabs.length-1:e.key==='ArrowLeft'?(i+(currentLang==='ar'?1:-1)+s.tabs.length)%s.tabs.length:e.key==='ArrowRight'?(i+(currentLang==='ar'?-1:1)+s.tabs.length)%s.tabs.length:null;if(n!==null){e.preventDefault();lmPayWorkspaceSelectTab(s,s.tabs[n]);s.buttons[s.tabs[n]].focus();}};
  shell.append(header,tabbar,body);if(admin)lmPayWorkspaceMoveAdmin(s,legacy);root.replaceChildren(shell);
- if(admin){lmPayRenderAttendancePreview();lmOtRadarRender();}
+ if(admin){lmPayRenderAttendancePreview();lmOtRadarRender();lmPayRenderRoster();}
  lmPayWorkspaceSelectTab(s,s.active);if(!admin)lmPayWorkspaceDrawPublished(s);lmPayWorkspaceRead(s);
 }
 // Overview follows the existing preview engine without altering its inputs or arithmetic.
@@ -8226,7 +8191,7 @@ let lmPayEffectsSession=null,lmPayAttendanceReviewContext=null;
 function lmPayEffectsState(){
  const uid=portalAuth.currentUser?.uid,month=lmPayrollState.month;
  if(!lmPayEffectsSession||lmPayEffectsSession.uid!==uid||lmPayEffectsSession.month!==month){
-  lmPayEffectsSession={uid,month,active:'attendance',attendance:{page:1,size:25,query:'',reviewOnly:false},permissions:{page:1,size:25,query:''},overtime:{page:1,size:25,query:'',department:'',alertOnly:false}};
+  lmPayEffectsSession={uid,month,active:'attendance',attendance:{page:1,size:25,query:'',reviewOnly:false},permissions:{page:1,size:25,query:''},overtime:{page:1,size:25,query:'',department:'',alertOnly:false},disciplinary:{page:1,size:25,query:'',reviewOnly:false}};
  }
  return lmPayEffectsSession;
 }
@@ -8260,19 +8225,21 @@ function lmPayEffectsSelect(s,key){
  if(!s?.effects||!Object.hasOwn(s.effects.panes,key)||!s.admin||!portalIsAdmin())return false;
  lmPayEffectsState().active=key;for(const [k,pane] of Object.entries(s.effects.panes)){pane.hidden=k!==key;s.effects.buttons[k].setAttribute('aria-selected',String(k===key));s.effects.buttons[k].tabIndex=k===key?0:-1;}return true;
 }
-function lmPayEffectsMount(s,inputs,actions,status,attendance,radar,readiness){
+function lmPayEffectsMount(s,inputs,actions,status,attendance,radar){
  const t=hrText,bar=lmPayWorkspaceEl('div','lm-effects-tabs'),body=lmPayWorkspaceEl('div','lm-pw-body'),buttons={},panes={};
  bar.setAttribute('role','tablist');bar.setAttribute('aria-label',t('أقسام المؤثرات','Payroll input sections'));
  const approve=lmPayWorkspaceButton(t('اعتماد المؤثرات وإرسالها لمسؤول الأجور','Approve inputs and hand off to payroll'),()=>void lmPayEffectsApprove(s),true);
  const result=lmPayWorkspaceEl('p','lm-pw-notice',t('جاري التحقق من حالة الدورة...','Checking cycle status...'));result.setAttribute('role','status');
  approve.id='lm-pay-effects-approve';approve.disabled=true;result.id='lm-pay-effects-status';actions.append(approve);
- const header=lmPayWorkspacePanel(t('مؤثرات دورة المرتبات','Payroll cycle inputs'),actions,result,readiness,status);inputs.append(header,bar,body);
- for(const [key,ar,en] of [['attendance','مؤثرات الحضور','Attendance inputs'],['permissions','الأذون الشخصية','Personal permissions'],['overtime','الإضافي والتنبيهات','Overtime & alerts']]){
+ const roster=lmPayWorkspaceEl('div','lm-pw-muted');roster.id='lm-pay-roster-reconciliation';
+ const header=lmPayWorkspacePanel(t('مؤثرات دورة المرتبات','Payroll cycle inputs'),actions,result,roster,status);inputs.append(header,bar,body);
+ for(const [key,ar,en] of [['attendance','مؤثرات الحضور','Attendance inputs'],['permissions','الأذون الشخصية','Personal permissions'],['overtime','الإضافي والتنبيهات','Overtime & alerts'],['disciplinary','الجزاءات','Sanctions']]){
   const b=lmPayWorkspaceEl('button','lm-pw-tab',t(ar,en));b.type='button';b.id='lm-effects-button-'+key;b.setAttribute('role','tab');b.setAttribute('aria-controls','lm-effects-pane-'+key);b.onclick=()=>lmPayEffectsSelect(s,key);buttons[key]=b;bar.append(b);
   const p=lmPayWorkspacePanel(t(ar,en));p.id='lm-effects-pane-'+key;p.setAttribute('role','tabpanel');p.setAttribute('aria-labelledby',b.id);panes[key]=p;body.append(p);
  }
  panes.attendance.append(attendance);panes.overtime.append(radar);
  const permissionHost=lmPayWorkspaceEl('div');permissionHost.id='lm-pay-permission-preview';panes.permissions.append(permissionHost);
+ const disciplineHost=lmPayWorkspaceEl('div');disciplineHost.id='lm-pay-disciplinary-preview';panes.disciplinary.append(disciplineHost);
  s.effects={buttons,panes,approve,result,busy:false};
  bar.onkeydown=e=>{const keys=Object.keys(panes),i=keys.indexOf(lmPayEffectsState().active);let n=e.key==='Home'?0:e.key==='End'?keys.length-1:e.key==='ArrowLeft'?(i+(currentLang==='ar'?1:-1)+keys.length)%keys.length:e.key==='ArrowRight'?(i+(currentLang==='ar'?-1:1)+keys.length)%keys.length:null;if(n!==null){e.preventDefault();lmPayEffectsSelect(s,keys[n]);buttons[keys[n]].focus();}};
  lmPayEffectsSelect(s,lmPayEffectsState().active);
@@ -8304,7 +8271,7 @@ async function lmPayEffectsApprove(s){
   if(saved&&lmPayWorkspaceCurrent(s)){
    // The admin approval panel is read-only for draft operations; refresh its old view.
    if(s.panes.approval){s.panes.approval.replaceChildren();s.mounted.delete('approval');}
-   await lmPayWorkspaceRead(s);await lmDialog(t('تم اعتماد المؤثرات وإتاحتها لمسؤول الأجور لإعداد الدورة. لم يتم اعتماد المرتبات أو نشر أي مبلغ في ESS.','Inputs approved and available to payroll for preparation. No payroll approval or ESS payment publication.'));
+   lmPayAuto.dirty=true;await lmPayWorkspaceRead(s);await lmDialog(t('تم اعتماد المؤثرات وإتاحتها لمسؤول الأجور لإعداد الدورة. لم يتم اعتماد المرتبات أو نشر أي مبلغ في ESS.','Inputs approved and available to payroll for preparation. No payroll approval or ESS payment publication.'));
   }
   return !!saved;
  }catch(e){if(lmPayWorkspaceCurrent(s)){await lmDialog(t('تعذر اعتماد المؤثرات: ','Unable to approve inputs: ')+(e.code||e.message));await lmPayWorkspaceRead(s);}return false;}
@@ -8342,11 +8309,87 @@ function lmPayApplyAttendanceReview(ctx){
  banner.append(lmPayWorkspaceEl('p','text-sky-300 font-bold',t('مراجعة مؤثرات الموظف','Payroll input review')+' '+ctx.code+' — '+ctx.from+' → '+ctx.to));
  if(ctx.dates.length)banner.append(lmPayWorkspaceEl('p','text-sm text-slate-400',t('الأيام المحددة للمراجعة: ','Dates flagged for review: ')+ctx.dates.join('، ')));
  const actions=lmPayWorkspaceEl('div','flex flex-wrap gap-2 mt-2');
- actions.append(lmPayWorkspaceButton(t('إضافة بصمة للموظف','Add punch for employee'),()=>{
-  if(!portalIsAdmin()||ctx!==lmPayAttendanceReviewContext||ctx.uid!==portalAuth.currentUser?.uid)return;
-  lmManualPunchOpen();const input=byId('lm-manual-code'),date=byId('lm-manual-date');if(input)input.value=ctx.code;if(date&&ctx.dates.length===1)date.value=ctx.dates[0];
- }),lmPayWorkspaceButton(t('العودة إلى المؤثرات','Back to payroll inputs'),()=>{
+ actions.append(lmPayWorkspaceButton(t('العودة إلى المؤثرات','Back to payroll inputs'),()=>{
   if(ctx!==lmPayAttendanceReviewContext||ctx.uid!==portalAuth.currentUser?.uid)return;
   lmPayAttendanceReviewContext=null;showHRPage('payroll');const s=lmPayWorkspace;if(lmPayWorkspaceCurrent(s)&&s.month===ctx.month){lmPayWorkspaceSelectTab(s,'inputs');lmPayEffectsSelect(s,'attendance');lmPayAutoSchedule();}
  },true));banner.append(actions);host.before(banner);return true;
+}
+
+/* Reconcile the same employee cohort used by every payroll calculation against the
+   active dashboard cohort; an archived person's valid historical entitlement is not deleted. */
+function lmPayCycleRoster(period=LactoPayrollCycle.schedule(lmPayrollState.month,lmSafeCycleSettings())){
+ const active=lm27ActiveEmployees(),employees=lmPayCycleEmployees(period);
+ const activeCodes=new Set(active.map(e=>String(getEmployeeCode(e)))),cycleCodes=new Set(employees.map(e=>String(getEmployeeCode(e))));
+ const describe=e=>({code:String(getEmployeeCode(e)),name:getEmployeeName(e),end:lm8Date(lm22Lifecycle(e).endDate),hire:lm8Date(lmPayField(e,['تاريخ التعيين','date_of_hiring','hireDate','hire date'])),window:lmPayServiceWindow(e,period)});
+ return {activeCount:active.length,employees,extra:employees.filter(e=>!activeCodes.has(String(getEmployeeCode(e)))).map(describe),excluded:active.filter(e=>!cycleCodes.has(String(getEmployeeCode(e)))).map(describe)};
+}
+function lmPayRenderRoster(){
+ const host=document.getElementById('lm-pay-roster-reconciliation');if(!host||!portalIsAdmin())return;const t=hrText;
+ try{
+  const roster=lmPayCycleRoster(),{activeCount,employees,extra,excluded}=roster;
+  host.replaceChildren(lmPayWorkspaceEl('p','',t('الموظفون المستمرون: ','Active employees: ')+activeCount+' · '+t('الموظفون في الدورة: ','Cycle employees: ')+employees.length));
+  if(!extra.length&&!excluded.length)return;
+  const details=lmPayWorkspaceEl('div','lm-pw-notice');
+  details.append(lmPayWorkspaceEl('strong','',t('مطابقة عدد الموظفين مع الرئيسية','Employee headcount reconciliation')));
+  for(const x of extra)details.append(lmPayWorkspaceEl('p','',x.code+' — '+x.name+' · '+t('تاريخ انتهاء الخدمة: ','Service end: ')+(x.end||'—')+' · '+(x.window?.settlement?t('تسوية نهاية خدمة داخل الدورة','End-of-service settlement within cycle'):t('كان على رأس العمل خلال الدورة التاريخية','Employed during the selected historical cycle'))));
+  for(const x of excluded)details.append(lmPayWorkspaceEl('p','',x.code+' — '+x.name+' · '+t('تاريخ التعيين: ','Hire date: ')+(x.hire||'—')+' · '+t('لا تتقاطع الخدمة مع الدورة','Service does not overlap this cycle')));
+  host.append(details);
+ }catch(e){host.textContent=t('تعذر مطابقة عدد الموظفين مع الدورة','Could not reconcile cycle headcount');}
+}
+
+/* Produce exactly the prior ledger schema, but only as part of the one input
+   approval. Preserve already locked ledgers and the established 5-day carry rules. */
+function lmPayPrepareSanctionSettlement(link,employees,uid){
+ const t=hrText,p=link.period,eligible=new Set(employees.map(e=>String(getEmployeeCode(e))));
+ const items=(link.disciplinary||[]).filter(x=>eligible.has(String(x.code)));
+ if(items.some(x=>x.days===null||!Number.isFinite(x.days)||x.days<0))throw Error(t('توجد جزاءات تحتاج مراجعة مالية في تاب الجزاءات','Unresolved sanctions in Sanctions tab'));
+ if(link.disciplinaryLocked?.status==='PILOT_APPROVED'||!items.length)return null;
+ const rows={};
+ for(const e of employees){
+  const code=String(getEmployeeCode(e)),parts=items.filter(x=>String(x.code)===code);
+  if(!parts.length)continue;
+  const input=lmPayEmployee(e),gross=Number(input.gross),days=parts.reduce((n,x)=>n+x.days,0),amount=lmPayRound(days*gross/30);
+  if(!(gross>0)||days>5||days<0||!Number.isFinite(amount)||amount!==input.penalty)throw Error(t('بيانات جزاء غير متطابقة: ','Sanction data mismatch: ')+code);
+  rows[code]={gross,days,amount,items:parts.map(x=>({id:x.id,date:x.date,sanction:x.sanction,days:x.days,carriedIn:x.carriedIn||0,carriedOut:x.carriedOut||0}))};
+ }
+ return Object.keys(rows).length?{status:'PILOT_APPROVED',month:p.id,start:p.start,endExclusive:p.endExclusive,approvedBy:uid,approvedAt:firebase.database.ServerValue.TIMESTAMP,rows}:null;
+}
+function lmPayDisciplinaryReviewRows(link,employees){
+ const byCode=new Map(employees.map(e=>[String(getEmployeeCode(e)),e])),items=new Map();
+ const add=(code,x)=>{if(!items.has(code))items.set(code,[]);items.get(code).push(x);};
+ for(const x of link.disciplinary||[]){
+  const code=String(x.code),incident=link.disciplinarySource?.[code]?.[x.id];
+  add(code,{...x,status:incident?.status||(x.date<link.period.start?'CARRIED':'Approved'),locked:link.disciplinaryLocked?.status==='PILOT_APPROVED'});
+ }
+ for(const [code,recs] of Object.entries(link.disciplinarySource||{})){
+  for(const [id,v] of Object.entries(recs||{})){
+   if(!v||!['Pending','Cancelled','Rejected','Approved','Executed'].includes(v.status)||v.date<link.period.start||v.date>=link.period.endExclusive||!/^\d{4}-\d{2}-\d{2}$/.test(v.date||'')||items.get(code)?.some(x=>x.id===id))continue;
+   // Pending/rejected/cancelled incidents never contribute to payroll. If a
+   // newer approval is absent from an already frozen ledger, show it for follow-up.
+   add(code,{id,date:v.date,sanction:v.sanction||'—',status:v.status,days:null,notIncluded:true,carriedIn:0,carriedOut:0});
+  }
+ }
+ return [...items].map(([code,parts])=>{
+  const employee=byCode.get(code),known=allEmployees.find(e=>String(getEmployeeCode(e))===code),included=parts.filter(x=>!x.notIncluded&&x.days!==null);
+  const days=included.reduce((n,x)=>n+x.days,0),carryIn=included.reduce((n,x)=>n+(x.carriedIn||0),0),carryOut=included.reduce((n,x)=>n+(x.carriedOut||0),0);
+  const review=!employee||parts.some(x=>x.status==='Pending'||(!x.notIncluded&&x.days===null)||(x.notIncluded&&['Approved','Executed'].includes(x.status)));
+  return {code,name:known?getEmployeeName(known):code,employee,parts,days,carryIn,carryOut,amount:employee&&included.length?lmPayEmployee(employee).disciplinaryPenalty:null,review};
+ }).sort((a,b)=>a.code.localeCompare(b.code,undefined,{numeric:true}));
+}
+function lmPayRenderDisciplinaryPreview(){
+ const host=document.getElementById('lm-pay-disciplinary-preview');if(!host)return;const link=lmPayAttendanceLink,t=hrText;
+ if(link.month!==lmPayrollState.month||!link.period){host.textContent=t('جاري قراءة جزاءات الدورة...','Loading cycle sanctions...');return;}
+ const view=lmPayEffectsState().disciplinary,records=lmPayDisciplinaryReviewRows(link,lmPayCycleEmployees(link.period)),toolbar=lmPayWorkspaceEl('div','lm-effects-toolbar'),table=lmPayWorkspaceEl('div','overflow-x-auto'),pager=lmPayWorkspaceEl('div','lm-effects-pager'),info=lmPayWorkspaceEl('p','lm-pw-muted');
+ const display=n=>n==null?'—':lmPayMoney(n);
+ const label=status=>({Pending:t('بانتظار اعتماد الواقعة','Pending incident decision'),Approved:t('معتمد','Approved'),Executed:t('منفذ','Executed'),Cancelled:t('ملغى','Cancelled'),Rejected:t('مرفوض','Rejected'),CARRIED:t('مرحل','Carried')})[status]||status;
+ const draw=()=>{
+  const filtered=records.filter(r=>lmPayEffectsMatch(r.code,r.name,view.query)&&(!view.reviewOnly||r.review)),page=lmPayEffectsPage(filtered,view);
+  info.textContent=t('الموظفون: ','Employees: ')+filtered.length+' · '+t('تحتاج مراجعة: ','Needs review: ')+filtered.filter(r=>r.review).length+' · '+t('إجمالي الجزاءات المحسوبة (ج.م): ','Calculated sanctions total (EGP): ')+lmPayMoney(filtered.reduce((n,r)=>n+(r.amount||0),0));
+  lmPayEffectsTable(table,[t('الكود','Code'),t('الموظف','Employee'),t('الواقعة والجزاء والحالة','Incident, sanction and status'),t('أيام الخصم','Deduction days'),t('مرحل سابق','Carried in'),t('يرحل للتالية','Carried out'),t('قيمة الخصم (ج.م)','Deduction (EGP)'),t('المراجعة','Review')],page.rows,r=>{
+   const detail=lmPayWorkspaceEl('div','');for(const x of r.parts)detail.append(lmPayWorkspaceEl('p','',x.date+' — '+x.sanction+' · '+label(x.status)+(x.locked?' · '+t('مثبت في التسوية','Frozen in settlement'):'')+(x.notIncluded?' · '+t('غير مدرج في الخصم','Not deducted'):x.days===null?' · '+t('يحتاج مراجعة مالية','Needs financial review'):' · '+x.days+' '+t('يوم','days'))));
+   return [r.code,r.name,detail,r.employee?r.days:'—',r.employee?r.carryIn:'—',r.employee?r.carryOut:'—',display(r.amount),!r.employee?t('خارج نطاق الدورة — غير مدرج','Outside cycle — excluded'):r.review?t('تحتاج مراجعة في تاب الجزاءات','Review in Disciplinary tab'):t('جاهز للمراجعة النهائية','Ready for final review')];
+  });lmPayEffectsPager(pager,page,view,draw);
+ };
+ toolbar.append(lmPayEffectsSearch(view,draw),lmPayEffectsToggle(t('تحتاج مراجعة فقط','Needs review only'),view.reviewOnly,v=>{view.reviewOnly=v;view.page=1;draw();}));
+ host.replaceChildren(lmPayWorkspaceEl('p','lm-pw-notice',t('الجزاءات المعتمدة من سجل الجزاءات فقط تدخل الحساب. تتم مراجعة واعتماد المؤثرات من الزر الرئيسي دون اعتماد منفصل.','Only approved disciplinary records enter calculation. Review and approve all inputs using the main approval action.')),toolbar,info,table,pager);draw();
 }
