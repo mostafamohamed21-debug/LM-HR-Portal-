@@ -3515,14 +3515,15 @@ function lmContractDate(value){
  const iso=lm8Date(input);if(!iso||!/^\d{4}-\d{2}-\d{2}$/.test(iso))return '';
  const d=new Date(iso+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===iso?iso:'';
 }
-function lmContractModel(emp){
+function lmContractModel(emp,allowIncomplete=false){
  const x=lm22Lifecycle(emp),pairs=lmPrintPairs(),shared=id=>{const p=pairs.find(q=>q[0]===id);return lmContractRead(emp,[...p[3],...p[4]]);},ar=id=>lmContractRead(emp,pairs.find(q=>q[0]===id)[3]),get=(...a)=>lmContractRead(emp,a);
  const wages=lmContractWages(shared('gross'),shared('insured'));
  const m={...wages,amountWords:lmContractWords(wages.total),name:ar('name'),job:ar('job'),nationalId:shared('national-id'),gender:ar('gender'),marital:ar('marital'),qualification:ar('qualification'),qualificationDate:lmContractDate(shared('qualification-date')),birth:lmContractDate(shared('dob')),birthplace:ar('birthplace'),address:ar('address'),
  religion:get('الديانة','الدين','religion'),nationality:get('الجنسية','nationality'),licenseNo:get('رقم رخصة القيادة','رقم الرخصة','driving license number','driving licence number','licenseNumber'),licenseType:get('نوع رخصة القيادة','نوع الرخصة','درجة الرخصة','driving license type','licenseType'),licenseExpiry:lmContractDate(get('تاريخ انتهاء رخصة القيادة','تاريخ انتهاء الرخصة','تاريخ صلاحية الرخصة','license expiry','licenseExpiry')),licenseAuthority:get('جهة إصدار رخصة القيادة','جهة اصدار الرخصة','جهة الترخيص','license issuing authority','licenseAuthority'),
  idAuthority:get('جهة إصدار البطاقة','جهة اصدار البطاقة','السجل المدني','السجل المدنى','جهة إصدار الرقم القومي','id issuing authority','nationalIdIssuePlace'),idGovernorate:get('محافظة إصدار البطاقة','محافظة السجل المدني','محافظة السجل المدنى','id issuing governorate','nationalIdIssueGovernorate'),idDate:lmContractDate(get('تاريخ إصدار البطاقة','تاريخ اصدار البطاقة','تاريخ إصدار الرقم القومي','national id issue date','nationalIdIssueDate')),
  signing:lmContractDate(x.decisionDate),start:lmContractDate(x.renewalStart),end:lmContractDate(x.renewalEnd)};
- if(!m.name||!m.job||!m.nationalId||!m.signing||!m.start||!m.end||m.end<m.start)throw Error('استكمل الاسم والوظيفة والرقم القومي وتواريخ التجديد المحفوظة قبل طباعة العقد');
+ if(!m.signing||!m.start||!m.end||m.end<m.start)throw Error('تأكد من تواريخ التجديد المحفوظة قبل الطباعة');
+ if(!allowIncomplete&&(!m.name||!m.job||!m.nationalId))throw Error('استكمل الاسم والوظيفة والرقم القومي قبل طباعة العقد');
  const fields={gender:'النوع',marital:'الحالة الاجتماعية',qualification:'المؤهل',qualificationDate:'تاريخ المؤهل',birth:'تاريخ الميلاد',birthplace:'محل الميلاد',address:'محل الإقامة',religion:'الديانة',nationality:'الجنسية',idAuthority:'جهة إصدار البطاقة',idGovernorate:'محافظة إصدار البطاقة',idDate:'تاريخ إصدار البطاقة'};
  if(m.licenseNo||m.licenseType||m.licenseExpiry||m.licenseAuthority)Object.assign(fields,{licenseNo:'رقم الرخصة',licenseType:'نوع الرخصة',licenseExpiry:'تاريخ صلاحية الرخصة',licenseAuthority:'جهة إصدار الرخصة'});
  m.missing=Object.entries(fields).filter(([k])=>!m[k]).map(([,label])=>label);return m;
@@ -3548,22 +3549,140 @@ function lmContractMarkup(m,logo){
  const clauses=LM_CONTRACT_CLAUSES.map(s=>p(esc(s.replaceAll('{{START}}',date(m.start)).replaceAll('{{END}}',date(m.end))))).join('');
  return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>عقد عمل — F08-AD-P-001</title><style>@page{size:A4 portrait;margin:13mm 15mm}*{box-sizing:border-box}body{margin:0;background:#eaf0f5;color:#111;font-family:Arial,Tahoma,sans-serif}nav{text-align:center;padding:13px}button{border:0;border-radius:8px;padding:10px 24px;background:#176f9e;color:white;font:bold 14pt Arial;cursor:pointer}.warning{max-width:180mm;margin:0 auto 12px;padding:12px;background:#fff6d8;color:#704700;border:1px solid #e5be62;border-radius:8px;font:11pt Arial}.page{max-width:210mm;min-height:297mm;padding:13mm 15mm;margin:0 auto 15px;background:white;display:flex;flex-direction:column;font-size:12pt;line-height:1.6}header{display:flex;direction:ltr;align-items:center;justify-content:space-between;gap:12px;font:10pt Arial;text-align:right;border-bottom:1px solid #738792;padding-bottom:5px;margin-bottom:8px}header img{width:70px;height:55px;object-fit:contain}h1,h2{text-align:center;margin:5px 0}h1{font-size:19pt}h2{font-size:14pt}p{margin:6px 0;overflow-wrap:anywhere;text-align:justify}.fill{font-weight:700;white-space:normal}.party{float:left}.salary{border-collapse:collapse;width:70%;margin:8px 0;line-height:1.45}.salary th,.salary td{padding:4px 12px;border-bottom:1px solid #aaa;text-align:right}.salary td{width:35%;text-align:center;white-space:nowrap}.sign{display:flex;justify-content:space-around;gap:10px;text-align:center;margin-top:auto;padding-top:14px;font-weight:bold;break-inside:avoid}.clauses{font-size:10.5pt;line-height:1.47}.clauses p{margin:0 0 5px;break-inside:avoid}@media print{nav,.warning{display:none}body{background:white}.page{max-width:none;min-height:270mm;margin:0;padding:0;break-after:page;page-break-after:always}.page:last-child{break-after:auto;page-break-after:auto}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><nav><button type="button" id="lm-contract-print">طباعة / حفظ PDF</button></nav>'+(m.missing.length?'<div class="warning">حقول غير مسجلة في ملف الموظف، ستظهر فارغة: '+esc(m.missing.join('، '))+'</div>':'')+'<section class="page">'+header(1)+'<h2>بسم الله الرحمن الرحيم</h2><h1>عقد عمل</h1>'+body+sign+'</section><section class="page">'+header(2)+'<div class="clauses">'+clauses+'</div>'+sign+'</section></body></html>';
 }
+// Complete missing contract identity details in the existing employee record only.
+// A transaction protects against stale previews and records a non-PII audit event atomically.
+function lmContractFieldSpecs(){
+ const p=lmPrintPairs(),pair=(id,key,type='text',required=false)=>{const q=p.find(x=>x[0]===id);return {key,label:q[1],type,required,aliases:q[5]==='shared'?[...q[3],...q[4]]:q[3],primary:q[3][0],shared:q[5]==='shared',en:q[4][0]};};
+ const field=(key,label,aliases,type='text',optional=false)=>({key,label,aliases,primary:aliases[0],type,optional});
+ return [pair('name','name','text',true),pair('job','job','text',true),pair('national-id','nationalId','id',true),pair('gender','gender'),pair('marital','marital'),pair('qualification','qualification'),pair('qualification-date','qualificationDate','date'),pair('dob','birth','date'),pair('birthplace','birthplace'),pair('address','address'),
+ field('religion','الديانة',['الديانة','الدين','religion']),field('nationality','الجنسية',['الجنسية','nationality']),
+ field('idAuthority','جهة إصدار البطاقة',['جهة إصدار البطاقة','جهة اصدار البطاقة','السجل المدني','السجل المدنى','جهة إصدار الرقم القومي','id issuing authority','nationalIdIssuePlace']),
+ field('idGovernorate','محافظة إصدار البطاقة',['محافظة إصدار البطاقة','محافظة السجل المدني','محافظة السجل المدنى','id issuing governorate','nationalIdIssueGovernorate']),
+ field('idDate','تاريخ إصدار البطاقة',['تاريخ إصدار البطاقة','تاريخ اصدار البطاقة','تاريخ إصدار الرقم القومي','national id issue date','nationalIdIssueDate'],'date'),
+ field('licenseNo','رقم رخصة القيادة',['رقم رخصة القيادة','رقم الرخصة','driving license number','driving licence number','licenseNumber'],'text',true),
+ field('licenseType','نوع رخصة القيادة',['نوع رخصة القيادة','نوع الرخصة','درجة الرخصة','driving license type','licenseType'],'text',true),
+ field('licenseExpiry','تاريخ صلاحية الرخصة',['تاريخ انتهاء رخصة القيادة','تاريخ انتهاء الرخصة','تاريخ صلاحية الرخصة','license expiry','licenseExpiry'],'date',true),
+ field('licenseAuthority','جهة إصدار الرخصة',['جهة إصدار رخصة القيادة','جهة اصدار الرخصة','جهة الترخيص','license issuing authority','licenseAuthority'],'text',true)];
+}
+function lmContractMissingSpecs(emp){
+ const m=lmContractModel(emp,true),driver=/سائق|driver/i.test(m.job);
+ return lmContractFieldSpecs().filter(f=>!m[f.key]).map(f=>({...f,required:f.required||Boolean(driver&&f.optional),optional:f.optional&&!driver,invalid:!!lmContractRead(emp,f.aliases)}));
+}
+function lmContractInputValue(spec,input){
+ let v=String(input??'').trim();
+ if(!v)return '';
+ if(spec.type==='date'){
+  const d=lmContractDate(v);
+  if(!d||v!==d||((spec.key!=='licenseExpiry')&&d>lm23Now()))throw Error('تاريخ غير صالح: '+spec.label);
+  return d;
+ }
+ if(spec.type==='id'){
+  v=v.replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c)));
+  if(!/^\d{14}$/.test(v))throw Error('الرقم القومي يجب أن يتكون من 14 رقمًا');
+ }
+ if(v.length>500||/[\u0000-\u001f]/.test(v))throw Error('بيانات غير صالحة: '+spec.label);
+ return v;
+}
+function lmContractApplyMissing(current,values,defs=typeof lmCustomFieldDefinitions==='object'?lmCustomFieldDefinitions:{}){
+ const next={...current},fields=[],patch={};
+ const specs=lmContractFieldSpecs(),missing=new Map(lmContractMissingSpecs(current).map(f=>[f.key,f]));
+ for(const [id,input] of Object.entries(values||{})){
+  const spec=specs.find(f=>f.key===id);if(!spec)throw Error('حقل غير مسموح بتعديله');
+  const v=lmContractInputValue(spec,input);if(!v)continue;
+  if(!missing.has(id)||missing.get(id).invalid)throw Error('تم تسجيل هذا الحقل بالفعل أو توجد قيمة غير صالحة: '+spec.label+' — أعد فتح العقد أو صحح الملف الوظيفي');
+  const normalized=spec.aliases.map(lmPrintKeyId);
+  const key=Object.keys(current).find(k=>normalized.includes(lmPrintKeyId(k))&&(!current[k]&&current[k]!==0||String(current[k]).trim()===''));
+  const customKey=Object.keys(defs||{}).find(k=>/^cf_[a-z0-9_]{1,50}$/.test(k)&&normalized.includes(lmPrintKeyId(defs[k]?.labelAr||''))&&current.hr_custom_fields?.[k]&&typeof current.hr_custom_fields[k]==='object');
+  if(!key&&customKey){
+   next.hr_custom_fields={...(next.hr_custom_fields||{}),[customKey]:{...next.hr_custom_fields?.[customKey],valueAr:v}};
+   patch['hr_custom_fields/'+customKey+'/valueAr']=v;
+  }else{
+   const dest=key||spec.primary;
+   if(current[dest]!=null&&String(current[dest]).trim()!=='')throw Error('يوجد حقل مسجل بالفعل: '+spec.label);
+   next[dest]=v;patch[dest]=v;
+   if(spec.shared){
+    for(const canonical of [spec.primary,spec.en]){
+     if(!canonical)continue;
+     const actual=Object.keys(current).find(k=>lmPrintKeyId(k)===lmPrintKeyId(canonical))||canonical;
+     if(!String(current[actual]??'').trim()){next[actual]=v;patch[actual]=v;}
+    }
+   }
+  }
+  fields.push({id,label:spec.label});
+ }
+ // Missing core identity values must be supplied; financial/lifecycle fields cannot be changed here.
+ lmContractModel(next);
+ const required=lmContractMissingSpecs(next).filter(f=>f.required);
+ if(required.length)throw Error('استكمل الحقول المطلوبة: '+required.map(f=>f.label).join('، '));
+ return {next,fields,patch};
+}
+async function lmContractSaveMissing(ref,values,code,uid,valid){
+ if(!valid())throw Error('ACCESS_OR_PROFILE_CHANGED');
+ const permission=await lmPortalRequirePermission('employees','edit');
+ if(!valid()||permission.role!=='admin'||permission.uid!==uid)throw Error('ACCESS_DENIED');
+ const key=ref.child('hr_service_history').push().key;if(!key)throw Error('تعذر تجهيز سجل الرقابة');
+ let outcome=null,failure=null;
+ const tx=await ref.transaction(current=>{
+  if(!current||!valid()||String(getEmployeeCode(current))!==code||!lm24HasSavedRenewal(current)){failure=Error('EMPLOYEE_RECORD_MISMATCH_OR_RENEWAL_NOT_SAVED');return;}
+  try{
+   const result=lmContractApplyMissing(current,values);
+   if(!result.fields.length){failure=Error('لا توجد بيانات جديدة للحفظ');return;}
+   outcome=result;
+   return {...result.next,hr_service_history:{...(result.next.hr_service_history||{}),[key]:{action:'CONTRACT_DETAILS_COMPLETED',code,actorUid:uid,createdAt:firebase.database.ServerValue.TIMESTAMP,fields:result.fields,reason:'F08-AD-P-001'}}};
+  }catch(e){failure=e;return;}
+ },undefined,false);
+ if(!tx.committed||!outcome)throw failure||Error('لم يتم حفظ البيانات');
+ return {raw:tx.snapshot.val(),fields:outcome.fields,patch:outcome.patch};
+}
+function lmContractAdditionForm(w,emp,onSave,onSkip,valid){
+ const d=w.document,specs=lmContractMissingSpecs(emp),esc=escapeHtml;
+ const required=specs.filter(f=>f.required),editable=specs.filter(f=>!f.invalid),invalid=specs.filter(f=>f.invalid);
+ const field=f=>'<label><span>'+esc(f.label)+(f.optional?' (اختياري)':'')+(f.required?' *':'')+'</span><input name="'+f.key+'" type="'+(f.type==='date'?'date':'text')+'" '+(f.type==='id'?'inputmode="numeric" maxlength="14"':'maxlength="500"')+(f.required?' required':'')+' autocomplete="off"></label>';
+ d.open();d.write('<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>استكمال بيانات الموظف</title><style>*{box-sizing:border-box}body{font:15px Arial,sans-serif;background:#eaf0f5;color:#182b3b;margin:0;padding:25px}.card{max-width:920px;margin:auto;background:white;border:1px solid #cbdce7;border-radius:15px;padding:24px}h1{font-size:23px;margin:0 0 8px}p{line-height:1.6}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:15px}label{display:grid;gap:6px;font-weight:600}input{height:43px;border:1px solid #90aab9;border-radius:7px;font:15px Arial;padding:8px 10px;width:100%;background:white}input:focus{outline:2px solid #176f9e}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}button{border:1px solid #176f9e;border-radius:8px;padding:12px 18px;font:bold 15px Arial;cursor:pointer;background:#176f9e;color:white}button.secondary{background:white;color:#176f9e}button:disabled{opacity:.55;cursor:default}#msg{color:#a24b08;min-height:20px;margin:12px 0 0}.warn{background:#fff5d6;padding:10px;border-radius:8px}</style></head><body><main class="card"><h1>استكمال بيانات الموظف</h1><p>'+esc(getEmployeeCode(emp))+' — '+esc(lmContractRead(emp,['اسم الموظف','name_ar'])||'')+'</p><form id="details"><div class="grid">'+editable.map(field).join('')+'</div>'+(invalid.length?'<p class="warn">حقول بها قيمة غير صالحة، صححها من الملف الوظيفي: '+esc(invalid.map(f=>f.label).join('، '))+'</p>':'')+'<div class="actions"><button id="save" type="submit">حفظ البيانات ومعاينة العقد</button>'+(!required.length?'<button id="skip" class="secondary" type="button">معاينة دون حفظ</button>':'')+'<button id="cancel" class="secondary" type="button">إلغاء</button></div><p id="msg" role="status"></p></form></main></body></html>');d.close();
+ const form=d.getElementById('details'),save=d.getElementById('save'),msg=d.getElementById('msg'),skip=d.getElementById('skip'),cancel=d.getElementById('cancel');
+ let busy=false;
+ form.onsubmit=async e=>{e.preventDefault();if(busy)return;try{
+  if(!valid())throw Error('تغير الموظف أو الحساب، أعد فتح العقد');
+  const values=Object.fromEntries(editable.map(f=>[f.key,lmContractInputValue(f,form.elements.namedItem(f.key).value)]));
+  if(!Object.values(values).some(Boolean))throw Error('أدخل بيانات جديدة أولًا أو اختر المعاينة دون حفظ');
+  busy=true;save.disabled=true;cancel.disabled=true;if(skip)skip.disabled=true;msg.textContent='جاري حفظ البيانات...';
+  await onSave(values);
+ }catch(err){msg.textContent=err.message||String(err);}finally{busy=false;save.disabled=false;cancel.disabled=false;if(skip)skip.disabled=false;}};
+ if(skip)skip.onclick=async()=>{if(busy)return;try{if(!valid())throw Error('تغير الموظف أو الحساب، أعد فتح العقد');await onSkip();}catch(e){msg.textContent=e.message;}};
+ cancel.onclick=()=>{if(!busy)w.close();};
+}
 async function lm24PrintNewContract(emp){
- const code=String(getEmployeeCode(emp)),binding=fahdEditing,uid=portalAuth.currentUser?.uid;
- const valid=()=>portalIsAdmin()&&!!uid&&portalAuth.currentUser?.uid===uid&&String(activeEmployeeCode)===code&&fahdCurrentBinding(binding);
+ const code=String(getEmployeeCode(emp)),uid=portalAuth.currentUser?.uid;
+ let binding=fahdEditing;
+ const valid=()=>portalIsAdmin()&&!!uid&&portalAuth.currentUser?.uid===uid&&String(activeEmployeeCode)===code&&fahdCurrentBinding(binding)&&!fahdIsEditing&&!fahdBusy;
  if(!valid()||!/^\d+$/.test(code)||!lm24HasSavedRenewal(emp))return false;
  const w=lmPrintOpen();if(!w)return false;
  try{
-  const access=await lmPrintAccess(),path=PORTAL_EMPLOYEE_COLLECTION+'/'+code;
+  const access=await lmPrintAccess(),path=PORTAL_EMPLOYEE_COLLECTION+'/'+code,ref=db.ref(path);
+  const read=async()=>{const raw=(await ref.once('value')).val();if(!raw||String(getEmployeeCode(raw))!==code||!lm24HasSavedRenewal(raw))throw Error('EMPLOYEE_RECORD_MISMATCH_OR_RENEWAL_NOT_SAVED');return raw;};
+  const verify=async()=>{const now=await lmPrintAccess();if(!valid()||now.role!=='admin'||!lmPrintSameAccess(access,now)||w.closed)throw Error('ACCESS_OR_PROFILE_CHANGED');return now;};
   if(access.role!=='admin'||!valid())throw Error('ACCESS_DENIED');
-  const raw=(await db.ref(path).once('value')).val();
-  if(!raw||String(getEmployeeCode(raw))!==code||!lm24HasSavedRenewal(raw))throw Error('EMPLOYEE_RECORD_MISMATCH_OR_RENEWAL_NOT_SAVED');
-  const m=lmContractModel(raw),after=await lmPrintAccess();
-  if(!valid()||after.role!=='admin'||!lmPrintSameAccess(access,after)||w.closed)throw Error('ACCESS_OR_PROFILE_CHANGED');
-  const logo=new URL('logo.png',document.baseURI).href;
-  w.document.open();w.document.write(lmContractMarkup(m,logo));w.document.close();
-  const btn=w.document.getElementById('lm-contract-print');
-  btn.onclick=async()=>{try{if(!valid())throw Error('ACCESS_OR_PROFILE_CHANGED');const now=await lmPrintAccess();if(!valid()||now.role!=='admin'||!lmPrintSameAccess(after,now))throw Error('ACCESS_DENIED');await Promise.all(Array.from(w.document.images).map(img=>typeof img.decode==='function'?img.decode().catch(()=>{}):Promise.resolve()));if(!valid())throw Error('ACCESS_OR_PROFILE_CHANGED');w.focus();w.print();}catch(e){lmPrintError(w,e);}};
+  const raw=await read();await verify();
+  const show=async(record)=>{
+   await verify();const m=lmContractModel(record),logo=new URL('logo.png',document.baseURI).href,missing=lmContractMissingSpecs(record);
+   const html=lmContractMarkup(m,logo),withEdit=missing.length?html.replace('</nav>',' <button type="button" id="lm-contract-complete" style="margin-inline-start:8px">استكمال البيانات الناقصة</button></nav>'):html;
+   w.document.open();w.document.write(withEdit);w.document.close();
+   const edit=w.document.getElementById('lm-contract-complete');if(edit)edit.onclick=async()=>{try{await verify();await openAdd(await read());}catch(e){lmPrintError(w,e);}};
+   w.document.getElementById('lm-contract-print').onclick=async()=>{try{await verify();await Promise.all(Array.from(w.document.images).map(img=>typeof img.decode==='function'?img.decode().catch(()=>{}):Promise.resolve()));if(!valid())throw Error('ACCESS_OR_PROFILE_CHANGED');w.focus();w.print();}catch(e){lmPrintError(w,e);}};
+  };
+  const openAdd=async record=>{await verify();lmContractAdditionForm(w,record,async values=>{
+   await verify();
+   const result=await lmContractSaveMissing(ref,values,code,uid,()=>valid()&&!w.closed);
+   // Refresh only the same employee's cache and profile; the saved transaction is the source of truth.
+   if(!valid()||w.closed)throw Error('تم حفظ البيانات. أعد فتح العقد من الملف الوظيفي');
+   const fresh=portalSafeRecord(result.raw,code,path),index=allEmployees.findIndex(e=>String(getEmployeeCode(e))===code);
+   if(index>=0)allEmployees[index]=fresh;
+   renderTable(allEmployees);if(!fahdCurrentBinding(binding))throw Error('تم حفظ البيانات. أعد فتح العقد من الملف الوظيفي');
+   fahdRender(fresh);binding=fahdEditing;
+   await show(await read());
+  },async()=>show(await read()),valid);};
+  const missing=lmContractMissingSpecs(raw),model=lmContractModel(raw,true),hasLicense=Boolean(model.licenseNo||model.licenseType||model.licenseExpiry||model.licenseAuthority),hasMissing=missing.some(f=>!f.optional||hasLicense);
+  if(hasMissing)await openAdd(raw);else await show(raw);
   return true;
  }catch(e){lmPrintError(w,e);return false;}
 }
@@ -4921,19 +5040,19 @@ async function lmAuditOpen(){
  if(!portalIsAdmin())return;
  document.getElementById('lm-audit-view')?.remove();
  const el=document.createElement('div');el.id='lm-audit-view';el.style.cssText='position:fixed;inset:0;z-index:100000;background:#020617dd;display:flex;align-items:center;justify-content:center;padding:12px;overflow:hidden;box-sizing:border-box';
- el.innerHTML=`<section dir="${currentLang==='ar'?'rtl':'ltr'}" style="background:#101d35;color:#e2e8f0;width:min(1250px,98vw);max-height:90vh;min-height:0;overflow:auto;padding:20px;border-radius:16px"><h2 class="font-bold text-xl mb-3">${hrText('سجل الرقابة الإدارية','Administrative audit')}</h2><div class="flex flex-wrap gap-2 mb-3"><input data-code class="hr-feature-input" placeholder="${hrText('كود الموظف','Employee code')}"><input data-from type="date" class="hr-feature-input"><input data-to type="date" class="hr-feature-input"><select data-type class="hr-feature-input"><option value="">${hrText('كل الحركات','All events')}</option><option value="shift">${hrText('الورديات','Shifts')}</option><option value="fifo">${hrText('تسويات الإضافي FIFO','FIFO overtime adjustments')}</option><option value="decision">${hrText('القرارات والتعليمات الإدارية','Administrative decisions & instructions')}</option><option value="manual">${hrText('البصمات اليدوية','Manual punches')}</option><option value="exclude">${hrText('الاستبعاد','Exclusions')}</option><option value="leave">${hrText('الإجازات','Leave')}</option><option value="portal_account">${hrText('حسابات البورتال والصلاحيات','Portal accounts & permissions')}</option><option value="ess_account">${hrText('حسابات ESS','ESS accounts')}</option><option value="security">${hrText('حركات الأمن','Security movements')}</option><option value="visit">${hrText('الزيارات','Visits')}</option><option value="disciplinary">${hrText('الجزاءات','Disciplinary')}</option></select><button data-export class="portal-ghost-btn">CSV</button><button data-close class="portal-ghost-btn">${hrText('إغلاق','Close')}</button></div><p data-info role="status"></p><div data-table class="overflow-x-auto"></div></section>`;
+ el.innerHTML=`<section dir="${currentLang==='ar'?'rtl':'ltr'}" style="background:#101d35;color:#e2e8f0;width:min(1250px,98vw);max-height:90vh;min-height:0;overflow:auto;padding:20px;border-radius:16px"><h2 class="font-bold text-xl mb-3">${hrText('سجل الرقابة الإدارية','Administrative audit')}</h2><div class="flex flex-wrap gap-2 mb-3"><input data-code class="hr-feature-input" placeholder="${hrText('كود الموظف','Employee code')}"><input data-from type="date" class="hr-feature-input"><input data-to type="date" class="hr-feature-input"><select data-type class="hr-feature-input"><option value="">${hrText('كل الحركات','All events')}</option><option value="shift">${hrText('الورديات','Shifts')}</option><option value="fifo">${hrText('تسويات الإضافي FIFO','FIFO overtime adjustments')}</option><option value="decision">${hrText('القرارات والتعليمات الإدارية','Administrative decisions & instructions')}</option><option value="manual">${hrText('البصمات اليدوية','Manual punches')}</option><option value="exclude">${hrText('الاستبعاد','Exclusions')}</option><option value="leave">${hrText('الإجازات','Leave')}</option><option value="portal_account">${hrText('حسابات البورتال والصلاحيات','Portal accounts & permissions')}</option><option value="ess_account">${hrText('حسابات ESS','ESS accounts')}</option><option value="security">${hrText('حركات الأمن','Security movements')}</option><option value="visit">${hrText('الزيارات','Visits')}</option><option value="disciplinary">${hrText('الجزاءات','Disciplinary')}</option><option value="contract">${hrText('استكمال بيانات العقود','Contract details')}</option></select><button data-export class="portal-ghost-btn">CSV</button><button data-close class="portal-ghost-btn">${hrText('إغلاق','Close')}</button></div><p data-info role="status"></p><div data-table class="overflow-x-auto"></div></section>`;
  document.body.append(el);el.querySelector('[data-close]').onclick=()=>el.remove();
  const info=el.querySelector('[data-info]'),table=el.querySelector('[data-table]');info.textContent=hrText('جاري تحميل السجلات','Loading audit records');
- const paths=['shift_audit','manual_attendance_punches','attendance_punch_exclusions','leave_requests','portal_access_audit','ess_account_audit','security_movements','security_visits','disciplinary_incidents'],types=['shift','manual','exclude','leave','portal_account','ess_account','security','visit'],events=[];
+ const paths=['shift_audit','manual_attendance_punches','attendance_punch_exclusions','leave_requests','portal_access_audit','ess_account_audit','security_movements','security_visits','disciplinary_incidents',PORTAL_EMPLOYEE_COLLECTION],types=['shift','manual','exclude','leave','portal_account','ess_account','security','visit'],events=[];
  const results=await Promise.allSettled(paths.map(p=>db.ref(p).once('value')));
  const add=(type,id,v,code,action,at,actor,before,after)=>events.push({type,id,code:String(code||''),action,at:Number(at)||0,actor:String(actor||''),affected:String(v.date||[v.startDate,v.endDate].filter(Boolean).join(' — ')||''),reason:String(v.reason||v.notes||''),fifoImpact:v.fifoImpact||null,ip:String(type==='leave'?(action==='LEAVE_REQUEST'?v.createdWorkstationIP||'':v.reviewedWorkstationIP||''):v.workstationIP||''),before,after});
- results.forEach((res,i)=>{if(res.status!=='fulfilled')return;Object.entries(res.value.val()||{}).forEach(([id,v])=>{if(!v||typeof v!=='object')return;if(i===8){Object.entries(v).forEach(([rid,l])=>{if(!l||typeof l!=='object')return;add('disciplinary',rid,l,id,'DISCIPLINARY_REGISTER',l.createdAt,l.actorUid,null,{status:'Pending',clause:l.clause});if(l.reviewAt)add('disciplinary',rid+':review',{...l,reason:l.reviewReason},id,'DISCIPLINARY_'+(l.status==='Cancelled'?'Approved':l.status),l.reviewAt,l.reviewUid,{status:'Pending'},{status:l.status==='Cancelled'?'Approved':l.status,sanction:l.sanction});if(l.cancelAt)add('disciplinary',rid+':cancel',{...l,reason:l.cancelReason},id,'DISCIPLINARY_Cancelled',l.cancelAt,l.cancelUid,{status:'Approved'},{status:'Cancelled'});});}else if(i===6){Object.entries(v.events||{}).forEach(([eid,e])=>{if(e&&typeof e==='object')add('security',eid,e,id,e.action==='in'?'SECURITY_IN':'SECURITY_OUT',e.at,e.actorCode||e.actorUid,null,null);});}else if(i===7){Object.entries(v).forEach(([vid,e])=>{if(e&&typeof e==='object'){add('visit',vid,{...e,reason:e.reason||''},id,'VISIT_REQUEST',e.createdAt,e.actorCode||e.actorUid,null,null);const response=e.response;const action={approved:'VISIT_APPROVED',waiting:'VISIT_WAITING',rejected:'VISIT_REJECTED'}[response?.status];if(action&&response.at)add('visit',vid+':response',{reason:e.reason||''},id,action,response.at,id,null,{status:response.status,uid:response.uid});}});}else if(i>=4){add(types[i],id,{...v,reason:i===4?'Portal':'ESS'},v.code,(i===4?'PORTAL_ACCOUNT_':'ESS_ACCOUNT_')+String(v.action||'UNKNOWN'),v.createdAt,v.actorUid,null,null);}else if(i===3){Object.entries(v).forEach(([rid,l])=>{if(!l||typeof l!=='object')return;add('leave',rid,l,id,'LEAVE_REQUEST',l.createdAt||l.timestamp,l.createdByCode||l.createdBy|| (l.source==='PORTAL_HR'?'':id),null,{type:l.type,startDate:l.startDate,endDate:l.endDate,source:l.source});if(l.reviewedAt)add('leave',rid,l,id,'LEAVE_'+l.status,l.reviewedAt,l.reviewedBy,null,{status:l.status});});}else add(i===0&&String(v.action||'').startsWith('DECISION_')?'decision':types[i],id,v,v.code,v.action||(i===1?'MANUAL_PUNCH':i===2?'EXCLUDE_PUNCH':'SHIFT_CHANGE'),v.at||v.createdAt,v.actorCode||v.actorUid,i===0?{plan:v.previous,exception:v.previousException}:null,i===0?v.next:v);});});
+ results.forEach((res,i)=>{if(res.status!=='fulfilled')return;Object.entries(res.value.val()||{}).forEach(([id,v])=>{if(!v||typeof v!=='object')return;if(i===9){Object.entries(v.hr_service_history||{}).forEach(([rid,h])=>{if(h?.action==='CONTRACT_DETAILS_COMPLETED')add('contract',rid,{reason:'F08-AD-P-001 — '+Object.values(h.fields||{}).map(f=>String(f?.label||'')).filter(Boolean).join('، ')},id,h.action,h.createdAt,h.actorUid,null,null);});}else if(i===8){Object.entries(v).forEach(([rid,l])=>{if(!l||typeof l!=='object')return;add('disciplinary',rid,l,id,'DISCIPLINARY_REGISTER',l.createdAt,l.actorUid,null,{status:'Pending',clause:l.clause});if(l.reviewAt)add('disciplinary',rid+':review',{...l,reason:l.reviewReason},id,'DISCIPLINARY_'+(l.status==='Cancelled'?'Approved':l.status),l.reviewAt,l.reviewUid,{status:'Pending'},{status:l.status==='Cancelled'?'Approved':l.status,sanction:l.sanction});if(l.cancelAt)add('disciplinary',rid+':cancel',{...l,reason:l.cancelReason},id,'DISCIPLINARY_Cancelled',l.cancelAt,l.cancelUid,{status:'Approved'},{status:'Cancelled'});});}else if(i===6){Object.entries(v.events||{}).forEach(([eid,e])=>{if(e&&typeof e==='object')add('security',eid,e,id,e.action==='in'?'SECURITY_IN':'SECURITY_OUT',e.at,e.actorCode||e.actorUid,null,null);});}else if(i===7){Object.entries(v).forEach(([vid,e])=>{if(e&&typeof e==='object'){add('visit',vid,{...e,reason:e.reason||''},id,'VISIT_REQUEST',e.createdAt,e.actorCode||e.actorUid,null,null);const response=e.response;const action={approved:'VISIT_APPROVED',waiting:'VISIT_WAITING',rejected:'VISIT_REJECTED'}[response?.status];if(action&&response.at)add('visit',vid+':response',{reason:e.reason||''},id,action,response.at,id,null,{status:response.status,uid:response.uid});}});}else if(i>=4){add(types[i],id,{...v,reason:i===4?'Portal':'ESS'},v.code,(i===4?'PORTAL_ACCOUNT_':'ESS_ACCOUNT_')+String(v.action||'UNKNOWN'),v.createdAt,v.actorUid,null,null);}else if(i===3){Object.entries(v).forEach(([rid,l])=>{if(!l||typeof l!=='object')return;add('leave',rid,l,id,'LEAVE_REQUEST',l.createdAt||l.timestamp,l.createdByCode||l.createdBy|| (l.source==='PORTAL_HR'?'':id),null,{type:l.type,startDate:l.startDate,endDate:l.endDate,source:l.source});if(l.reviewedAt)add('leave',rid,l,id,'LEAVE_'+l.status,l.reviewedAt,l.reviewedBy,null,{status:l.status});});}else add(i===0&&String(v.action||'').startsWith('DECISION_')?'decision':types[i],id,v,v.code,v.action||(i===1?'MANUAL_PUNCH':i===2?'EXCLUDE_PUNCH':'SHIFT_CHANGE'),v.at||v.createdAt,v.actorCode||v.actorUid,i===0?{plan:v.previous,exception:v.previousException}:null,i===0?v.next:v);});});
  events.sort((a,b)=>b.at-a.at);let filtered=[];
  const dateKey=t=>t?new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(t)).filter(p=>p.type!=='literal').reduce((a,p)=>(a[p.type]=p.value,a),{}):null;
  const date=t=>{const p=dateKey(t);return p?p.year+'-'+p.month+'-'+p.day:'';};
  const stamp=t=>t?new Date(t).toLocaleString(currentLang==='ar'?'ar-EG':'en-GB',{timeZone:'Africa/Cairo'}):'—';
  const names=new Map(allEmployees.map(e=>[String(getEmployeeCode(e)),String(getEmployeeName(e)||'')]));
- const labels={DISCIPLINARY_Cancelled:['إلغاء جزاء','Cancel sanction'],DISCIPLINARY_REGISTER:['تسجيل مخالفة','Register incident'],DISCIPLINARY_Approved:['اعتماد جزاء','Approve sanction'],DISCIPLINARY_Rejected:['رفض مخالفة','Reject incident'],DISCIPLINARY_Executed:['تنفيذ جزاء','Execute sanction'],SECURITY_IN:['دخول من بوابة الأمن','Security gate entry'],SECURITY_OUT:['خروج من بوابة الأمن','Security gate exit'],VISIT_REQUEST:['تسجيل طلب زيارة','Register visit request'],VISIT_APPROVED:['موافقة الموظف على الزيارة','Employee approved visit'],VISIT_WAITING:['طلب انتظار الزائر','Employee requested visitor wait'],VISIT_REJECTED:['رفض الموظف للزيارة','Employee rejected visit'],DECISION_REGISTER:['تسجيل قرار إداري','Register administrative decision'],DECISION_SEND:['إرسال قرار إداري','Send administrative decision'],DECISION_DELIVERY_CHECK:['متابعة إرسال قرار إداري','Check decision delivery'],DECISION_DELETE_TEST:['حذف قرار تجريبي','Delete test decision'],CANCEL_TO_APPROVED_LEAVE:['تحويل إلغاء وردية إلى إجازة معتمدة','Cancelled shift converted to approved leave'],CREATE_C_ROTATION:['إنشاء دورة وردية C','Create C rotation'],REPLACE_C_ROTATION:['تعديل دورة وردية C','Replace C rotation'],ASSIGN_SCHEDULE:['تعيين وردية','Assign schedule'],REPLACE_SCHEDULE:['تعديل وردية','Replace schedule'],EXCEPTION_REMOVE_CANCEL:['إزالة إلغاء وردية','Remove shift cancellation'],EXCEPTION_CANCEL:['إلغاء وردية','Cancel shift'],EXCEPTION_REST:['راحة','Rest'],EXCEPTION_RECALL:['استدعاء','Recall'],EXCEPTION_CANCEL_REST:['إلغاء راحة','Cancel rest'],EXCEPTION_CLEAR:['إزالة إجراء خاص','Clear exception'],MANUAL_PUNCH:['إضافة بصمة يدوية','Add manual punch'],EXCLUDE_PUNCH:['استبعاد بصمة','Exclude punch'],LEAVE_REQUEST:['تسجيل طلب إجازة','Register leave request'],LEAVE_Approved:['اعتماد إجازة','Approve leave'],LEAVE_Rejected:['رفض إجازة','Reject leave'],SHIFT_CHANGE:['تعديل جدول وردية','Shift schedule change']};
+ const labels={CONTRACT_DETAILS_COMPLETED:['استكمال بيانات عقد العمل','Complete employment contract details'],DISCIPLINARY_Cancelled:['إلغاء جزاء','Cancel sanction'],DISCIPLINARY_REGISTER:['تسجيل مخالفة','Register incident'],DISCIPLINARY_Approved:['اعتماد جزاء','Approve sanction'],DISCIPLINARY_Rejected:['رفض مخالفة','Reject incident'],DISCIPLINARY_Executed:['تنفيذ جزاء','Execute sanction'],SECURITY_IN:['دخول من بوابة الأمن','Security gate entry'],SECURITY_OUT:['خروج من بوابة الأمن','Security gate exit'],VISIT_REQUEST:['تسجيل طلب زيارة','Register visit request'],VISIT_APPROVED:['موافقة الموظف على الزيارة','Employee approved visit'],VISIT_WAITING:['طلب انتظار الزائر','Employee requested visitor wait'],VISIT_REJECTED:['رفض الموظف للزيارة','Employee rejected visit'],DECISION_REGISTER:['تسجيل قرار إداري','Register administrative decision'],DECISION_SEND:['إرسال قرار إداري','Send administrative decision'],DECISION_DELIVERY_CHECK:['متابعة إرسال قرار إداري','Check decision delivery'],DECISION_DELETE_TEST:['حذف قرار تجريبي','Delete test decision'],CANCEL_TO_APPROVED_LEAVE:['تحويل إلغاء وردية إلى إجازة معتمدة','Cancelled shift converted to approved leave'],CREATE_C_ROTATION:['إنشاء دورة وردية C','Create C rotation'],REPLACE_C_ROTATION:['تعديل دورة وردية C','Replace C rotation'],ASSIGN_SCHEDULE:['تعيين وردية','Assign schedule'],REPLACE_SCHEDULE:['تعديل وردية','Replace schedule'],EXCEPTION_REMOVE_CANCEL:['إزالة إلغاء وردية','Remove shift cancellation'],EXCEPTION_CANCEL:['إلغاء وردية','Cancel shift'],EXCEPTION_REST:['راحة','Rest'],EXCEPTION_RECALL:['استدعاء','Recall'],EXCEPTION_CANCEL_REST:['إلغاء راحة','Cancel rest'],EXCEPTION_CLEAR:['إزالة إجراء خاص','Clear exception'],MANUAL_PUNCH:['إضافة بصمة يدوية','Add manual punch'],EXCLUDE_PUNCH:['استبعاد بصمة','Exclude punch'],LEAVE_REQUEST:['تسجيل طلب إجازة','Register leave request'],LEAVE_Approved:['اعتماد إجازة','Approve leave'],LEAVE_Rejected:['رفض إجازة','Reject leave'],SHIFT_CHANGE:['تعديل جدول وردية','Shift schedule change']};
  for(const [prefix,ar,en] of [['PORTAL_ACCOUNT_','البورتال','Portal'],['ESS_ACCOUNT_','ESS','ESS']])for(const [action,a,b] of [['ISSUE','إصدار كود تفعيل','Issue activation'],['CANCEL','إلغاء كود التفعيل','Cancel activation'],['PERMISSIONS','تعديل الصلاحيات','Change permissions'],['STOP','إيقاف الحساب','Stop account'],['ACTIVATE','تنشيط الحساب','Activate account'],['REACTIVATE','إعادة التنشيط','Reactivate account'],['ACTIVATED','تفعيل الحساب','Account activated']])labels[prefix+action]=[ar+' — '+a,en+' — '+b];
  const actorName=e=>{const code=e.actor===PORTAL_ADMIN_UID?'778':e.actor;if(!code)return hrText('غير مسجل','Not recorded');if(names.has(code))return names.get(code)+' — '+code;if(code==='778')return hrText('مسؤول النظام','System administrator')+' — '+code;return /^[0-9]+$/.test(code)?code:hrText('هوية غير مرتبطة باسم','Unmapped identity')+' — '+code;};
  const cols=[hrText('نوع الحركة','Action'),hrText('منفذ الحركة','Actor'),hrText('كود الموظف','Employee code'),hrText('اسم الموظف','Employee name'),hrText('تاريخ التنفيذ','Event date'),hrText('الساعة','Time'),hrText('التاريخ المتأثر','Affected date'),hrText('السبب / الملاحظات','Reason / notes'),hrText('عنوان IP','IP address'),hrText('أثر الإلغاء (ساعات خام)','Cancellation impact (raw hours)')];
