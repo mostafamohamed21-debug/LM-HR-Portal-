@@ -726,41 +726,124 @@ function lmPrintScalar(v){
  if(v===null||v===undefined||typeof v==='object'||String(v).trim()===''||/^data:(?:image|application|audio|video)\//i.test(String(v)))return '—';
  return String(v);
 }
-function lmPrintFieldValue(emp,key){
- const actual=fahdActualKey(emp,key),v=emp[actual];
- if(['السن حتى تاريخه','age to date','age'].includes(lmNormalizeFieldKey(key)))return fahdAge(fahdEmployeeBirth(emp))||'—';
- return lmPrintScalar(v);
+// Report-only formatting: preserve the original monetary precision in Firebase and CSV.
+function lmPrintMoney(v){
+ const raw=lmPrintScalar(v),n=raw.replace(/[\s,،٬]/g,'').replace(/٫/g,'.').replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c))).replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c)));
+ return /^[+-]?\d+(?:\.\d+)?$/.test(n)&&Number.isFinite(Number(n))?Number(n).toLocaleString('en-US',{useGrouping:false,minimumFractionDigits:2,maximumFractionDigits:2}):raw;
 }
-function lmPrintColumns(records,access){
- const t=hrText,cols=[
+function lmPrintMoneyKey(key){
+ return lmIsSalaryKey(key)||/^(gross|net|overtime|bonus|allowance|tax|deductions?|insurancewage|insuredwage|insurancecontributionwage|insuranceemployee|employerinsurance|transport|glasses|meal|earning|earnings|loan|installment|remainingamount|amount|penalty|medical|absence|lateness|martyrs|other)$/i.test(String(key).replace(/[\s_-]/g,''))||/(حافز|بدل|استحقاقات|استقطاعات|مبلغ|قسط|صافي|الصافى|ضريبة)/.test(key);
+}
+function lmPrintKeyId(k){return lmNormalizeFieldKey(k).replace(/[\s_-]+/g,'');}
+function lmPrintLabel(k){return fahdProfileKeyLabel(k).replace(/\s*\((?:AR|EN)\)\s*$/i,'').trim();}
+function lmPrintPairs(){
+ // Explicit Arabic/English Firebase schema pairs. Shared numerical/date/identifier data
+ // may use either alias; descriptive text must come from the chosen language.
+ return [
+ ['name','اسم الموظف','Employee name',['اسم الموظف','name_ar'],['emp_name _en','employee_name_en','name_en']],
+ ['dept','الإدارة','Department',['الإدارة'],['department','dept']],
+ ['job','الوظيفة','Job title',['الوظيفة'],['job title','jobTitle']],
+ ['hire','تاريخ التعيين','Hire date',['تاريخ التعيين'],['date_of_hiring','hireDate'],'shared'],
+ ['manager','المدير المباشر','Direct manager',['المدير المباشر'],['direct manager','directManager']],
+ ['qualification','المؤهل','Qualification',['المؤهل'],['qualification']],
+ ['qualification-authority','جهة المؤهل','Qualification authority',['جهة المؤهل'],['qulification issuing authority','qualification issuing authority','qualAuth']],
+ ['qualification-date','تاريخ الحصول على المؤهل','Qualification date',['تاريخ الحصول على المؤهل'],['qualification date'],'shared'],
+ ['dob','تاريخ الميلاد','Date of birth',['تاريخ الميلاد'],['dob','date of birth'],'shared'],
+ ['age','السن حتى تاريخه','Age',['السن حتى تاريخه'],['age to date','age'],'age'],
+ ['gender','النوع','Gender',['النوع','الجنس'],['gender']],
+ ['marital','الحالة الاجتماعية','Marital status',['الحالة الإجتماعية','الحالة الاجتماعية'],['marital status','maritalStatus']],
+ ['insurance-status','الحالة التأمينية','Insurance status',['الحالة التأمينية'],['insurance status','insuranceStatus']],
+ ['insurance-number','الرقم التأميني','Insurance number',['الرقم التأمينى','الرقم التأميني'],['insurance number'],'shared'],
+ ['national-id','الرقم القومي','National ID',['الرقم القومى','الرقم القومي'],['n_id','national_id','national id'],'shared'],
+ ['service-years','سنوات الخدمة','Years of service',['سنوات الخدمة'],['years of service'],'shared'],
+ ['gross','الأجر الشامل','Comprehensive salary',['الأجر الشامل','الاجر الشامل','الشامل','المرتب الشامل','الراتب الشامل'],['comprehensiveSalary','gross salary','grossSalary','total salary'],'money'],
+ ['insured','أجر الاشتراك التأميني','Insurance contribution wage',['أجر الاشتراك التأميني','اجر الاشتراك التأميني','أجر الاشتراك'],['insuranceContributionWage','insuranceWage','insuredWage'],'money'],
+ ['leave-balance','رصيد الإجازات','Annual leave balance',['رصيد الاجازات','رصيد الإجازات'],['annual leave balance','leaveBalance'],'shared'],
+ ['address','العنوان','Address',['العنوان'],['address']],
+ ['governorate','المحافظة','Governorate',['المحافظة','محافظة'],['governorate']],
+ ['birthplace','مكان الميلاد','Birthplace',['مكان الميلاد'],['pob','birthplace']],
+ ['phone','الهاتف','Phone',['الهاتف','رقم الهاتف'],['phone','mobile'],'shared'],
+ ['email','البريد الإلكتروني','Email',['البريد الإلكتروني','البريد الالكتروني'],['email'],'shared'],
+ ['emergency-phone','رقم الطوارئ','Emergency contact',['رقم الطوارئ'],['emergency_contact'],'shared']
+ ];
+}
+function lmPrintReadAliases(emp,aliases){
+ for(const alias of aliases){const matches=Object.keys(emp||{}).filter(k=>lmPrintKeyId(k)===lmPrintKeyId(alias));
+  for(const k of matches){const v=emp[k];if(lmPrintScalar(v)!=='—')return v;}
+ }
+ return null;
+}
+function lmPrintPairColumn(pair,access,lang=currentLang,prefix='field:'){
+ const [id,ar,en,arKeys,enKeys,kind]=pair,keys=lang==='ar'?arKeys:enKeys,other=lang==='ar'?enKeys:arKeys;
+ if(![...keys,...other].every(k=>lmPrintFieldAllowed(k,access)))return null;
+ if(kind==='money'&&!lmPrintView(access,'payroll'))return null;
+ if(id==='leave-balance'&&!lmPrintView(access,'leave'))return null;
+ return {id:prefix+id,label:lang==='ar'?ar:en,read:e=>{
+  if(kind==='age')return fahdAge(fahdEmployeeBirth(e))||'—';
+  let v=lmPrintReadAliases(e,keys);
+  if(v==null&&['money','shared'].includes(kind))v=lmPrintReadAliases(e,other);
+  return kind==='money'?lmPrintMoney(v):lmPrintScalar(v);
+ }};
+}
+function lmPrintFinancialFields(records,access,lang=currentLang){
+ if(!lmPrintView(access,'payroll'))return [];
+ const fields=new Map();for(const e of records)for(const [k,v] of Object.entries(e.financial||{}))if((v==null||typeof v!=='object')&&lmPrintFieldAllowed(k,access))fields.set(lmPrintKeyId(k),k);
+ const pairs=[...lmPrintPairs().filter(p=>p[5]==='money'),...[
+ ['gross-total','إجمالي الأجر','Gross',['الشامل','الإجمالي'],['gross'],'money'],
+ ['net','الصافي','Net',['الصافي','الصافى'],['net'],'money'],
+ ['overtime','الإضافي','Overtime',['الإضافي','الاضافي'],['overtime'],'money'],
+ ['bonus','الحافز','Bonus',['الحافز','حافز'],['bonus'],'money'],
+ ['transport','بدل الانتقال','Transport allowance',['بدل الانتقال','انتقال'],['transport'],'money'],
+ ['phone-allowance','بدل الاتصال','Phone allowance',['بدل الاتصال'],['phone'],'money'],
+ ['meal','الوجبة','Meal',['الوجبة'],['meal'],'money'],
+ ['deductions','الاستقطاعات','Deductions',['الاستقطاعات','استقطاعات'],['deductions'],'money'],
+ ['tax','الضريبة','Tax',['الضريبة'],['tax'],'money'],
+ ['loan','قسط السلفة','Loan deduction',['قسط السلفة'],['loan','installment'],'money'],
+ ['penalty','الجزاء','Penalty',['الجزاء'],['penalty'],'money'],
+ ['allowance','البدل','Allowance',['البدل'],['allowance'],'money']
+ ]],used=new Set(),cols=[];
+ for(const pair of pairs){
+  const aliases=[...pair[3],...pair[4]].map(lmPrintKeyId);
+  if(!aliases.some(k=>fields.has(k)&&!used.has(k)))continue;
+  const col=lmPrintPairColumn(pair,access,lang,'financial:');if(!col)continue;
+  aliases.forEach(k=>used.add(k));const read=col.read;col.read=e=>read(e.financial||{});cols.push(col);
+ }
+ for(const [norm,key] of fields)if(!used.has(norm)&&fahdProfileLanguage(key)===lang)cols.push({id:'financial:raw:'+norm,label:lmPrintLabel(key),read:e=>{const v=lmPrintReadAliases(e.financial||{},[key]);return lmPrintMoneyKey(key)?lmPrintMoney(v):lmPrintScalar(v);}});
+ return cols;
+}
+function lmPrintColumns(records,access,lang=currentLang){
+ const t=(a,b)=>lang==='ar'?a:b,cols=[
   {id:'code',label:t('الكود','Code'),read:e=>getEmployeeCode(e)},
   {id:'name',label:t('اسم الموظف','Employee name'),read:e=>getEmployeeName(e)},
   {id:'dept',label:t('الإدارة','Department'),read:e=>getEmployeeDept(e)},
   {id:'job',label:t('الوظيفة','Job title'),read:e=>getEmployeeJob(e)},
-  {id:'hire',label:t('تاريخ التعيين','Hire date'),read:e=>getHireDate(e)},
+  {id:'hire',label:t('تاريخ التعيين','Hire date'),read:e=>{const ar=['تاريخ التعيين'],en=['date_of_hiring','hireDate'],v=lmPrintReadAliases(e,lang==='ar'?[...ar,...en]:[...en,...ar]);return typeof v==='number'?excelDateToJSDate(v):lmPrintScalar(v);}},
   {id:'status',label:t('الحالة الوظيفية','Employment status'),read:e=>lm23IsArchived(e)?t('منتهي الخدمة','Service ended'):t('على رأس العمل','Active')},
   {id:'renew-start',label:t('بداية آخر تجديد','Last renewal start'),read:e=>lmPrintScalar(lm22Lifecycle(e).renewalStart)},
   {id:'renew-end',label:t('نهاية آخر تجديد','Last renewal end'),read:e=>lmPrintScalar(lm22Lifecycle(e).renewalEnd)},
   {id:'service-end',label:t('تاريخ انتهاء الخدمة','Service end date'),read:e=>lm23IsArchived(e)?lmPrintScalar(lm22Lifecycle(e).endDate):'—'},
-  {id:'end-reason',label:t('سبب انتهاء الخدمة','Service end reason'),read:e=>lm23IsArchived(e)?LM23_REASONS[lm22Lifecycle(e).reason]?.[currentLang==='ar'?0:1]||lmPrintScalar(lm22Lifecycle(e).reason):'—'}
+  {id:'end-reason',label:t('سبب انتهاء الخدمة','Service end reason'),read:e=>lm23IsArchived(e)?LM23_REASONS[lm22Lifecycle(e).reason]?.[lang==='ar'?0:1]||'—':'—'}
  ];
- const keys=new Map(),custom=new Map(),financial=new Map();
+ const keys=new Map(),custom=new Map(),used=new Set();
  for(const e of records){
-  for(const [k,v] of Object.entries(e||{}))if((v==null||typeof v!=='object')&&lmPrintFieldAllowed(k,access)&&!keys.has(lmNormalizeFieldKey(k)))keys.set(lmNormalizeFieldKey(k),k);
+  for(const [k,v] of Object.entries(e||{}))if((v==null||typeof v!=='object')&&lmPrintFieldAllowed(k,access)&&!keys.has(lmPrintKeyId(k)))keys.set(lmPrintKeyId(k),k);
   for(const [k,v] of Object.entries(e.hr_custom_fields||{}))if(/^cf_[a-z0-9_]{1,50}$/.test(k)&&v&&typeof v==='object'&&lmPrintFieldAllowed(k,access))custom.set(k,k);
-  if(lmPrintView(access,'payroll'))for(const [k,v] of Object.entries(e.financial||{}))if((v==null||typeof v!=='object')&&lmPrintFieldAllowed(k,access))financial.set(k,k);
  }
- const raw=[...keys.entries()].sort(([,a],[,b])=>a.localeCompare(b,currentLang==='ar'?'ar':'en',{numeric:true}));
- for(const [norm,key] of raw)cols.push({id:'field:'+norm,label:fahdProfileKeyLabel(key)+' ('+fahdProfileLanguage(key).toUpperCase()+')',read:e=>lmPrintFieldValue(e,key)});
+ for(const pair of lmPrintPairs()){
+  const aliases=[...pair[3],...pair[4]].map(lmPrintKeyId);aliases.forEach(k=>used.add(k));
+  if(['name','dept','job','hire'].includes(pair[0])||!aliases.some(k=>keys.has(k)))continue;
+  const col=lmPrintPairColumn(pair,access,lang);if(col)cols.push(col);
+ }
+ for(const [norm,key] of [...keys.entries()].sort(([,a],[,b])=>a.localeCompare(b,lang,{numeric:true}))){
+  if(used.has(norm)||fahdProfileLanguage(key)!==lang)continue;
+  cols.push({id:'raw:'+norm,label:lmPrintLabel(key),read:e=>{const v=lmPrintReadAliases(e,[key]);return lmPrintMoneyKey(key)?lmPrintMoney(v):lmPrintScalar(v);}});
+ }
  for(const key of custom.keys()){
-  const def=lmCustomFieldDefinitions?.[key]||{};
-  for(const [lang,prop] of [['ar','valueAr'],['en','valueEn']]){
-   const label=(lang==='ar'?def.labelAr:def.labelEn)||key;
-   if(!lmPrintFieldAllowed(label,access))continue;
-   cols.push({id:'custom:'+key+':'+lang,label:label+' ('+lang.toUpperCase()+')',read:e=>lmPrintScalar(e.hr_custom_fields?.[key]?.[prop])});
-  }
+  const def=lmCustomFieldDefinitions?.[key]||{},label=lang==='ar'?def.labelAr:def.labelEn;
+  if(!label||![def.labelAr,def.labelEn].filter(Boolean).every(k=>lmPrintFieldAllowed(k,access)))continue;
+  cols.push({id:'custom:'+key,label:lmPrintLabel(label),read:e=>{const v=e.hr_custom_fields?.[key]?.[lang==='ar'?'valueAr':'valueEn'];return lmPrintMoneyKey(label)?lmPrintMoney(v):lmPrintScalar(v);}});
  }
- for(const key of financial.keys())cols.push({id:'financial:'+key,label:t('مالي: ','Financial: ')+fahdProfileKeyLabel(key),read:e=>lmPrintScalar(e.financial?.[key])});
+ for(const col of lmPrintFinancialFields(records,access,lang))cols.push({...col,label:t('مالي: ','Financial: ')+col.label});
  return cols;
 }
 function lmPrintColumnGroups(cols,max=8){
@@ -769,9 +852,9 @@ function lmPrintColumnGroups(cols,max=8){
  for(let i=0;i<rest.length;i+=max-anchors.length)groups.push([...anchors,...rest.slice(i,i+max-anchors.length)]);
  return groups;
 }
-function lmPrintActor(access,now=new Date()){
+function lmPrintActor(access,now=new Date(),lang=currentLang){
  const code=String(access.code||currentUserData?.code||''),name=document.getElementById('lm-header-name')?.textContent?.trim()||hrText('مستخدم البورتال','Portal user');
- const locale=currentLang==='ar'?'ar-EG':'en-GB',opts={timeZone:'Africa/Cairo'};
+ const locale=lang==='ar'?'ar-EG':'en-GB',opts={timeZone:'Africa/Cairo'};
  return {name,code,date:new Intl.DateTimeFormat(locale,{...opts,day:'2-digit',month:'2-digit',year:'numeric'}).format(now),time:new Intl.DateTimeFormat(locale,{...opts,hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(now)};
 }
 function lmPrintMarkup(title,parts,actor,logo,landscape=false){
@@ -783,7 +866,7 @@ function lmPrintMarkup(title,parts,actor,logo,landscape=false){
   const rows=part.rows.map(row=>row.section?'<tr class="section"><th colspan="'+n+'">'+esc(row.section)+'</th></tr>':'<tr>'+row.map((v,i)=>part.status&&i===0?'<th scope="row">'+esc(v)+'</th>':'<td>'+esc(v)+'</td>').join('')+'</tr>').join('');
   return '<table class="sheet '+(part.status?'status':'listing')+'">'+(part.status?'<colgroup><col style="width:37%"><col style="width:63%"></colgroup>':'')+'<thead>'+header(n,part.subtitle)+heads+'</thead><tbody>'+rows+'</tbody>'+footer(n)+'</table>';
  }).join('');
- return '<!doctype html><html lang="'+(currentLang==='ar'?'ar':'en')+'" dir="'+(currentLang==='ar'?'rtl':'ltr')+'"><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>@page{size:A4 '+(landscape?'landscape':'portrait')+';margin:13mm 12mm}*{box-sizing:border-box}body{font:11pt Arial,sans-serif;color:#162333;background:#edf2f7;margin:20px}nav{display:flex;justify-content:center;margin:0 0 16px}button{border:0;border-radius:8px;background:#176f9e;color:white;padding:10px 24px;font:700 13pt Arial;cursor:pointer}.sheet{border-collapse:collapse;width:100%;table-layout:fixed;background:white;margin:0 auto 18px;max-width:'+(landscape?'273mm':'186mm')+'}.sheet td,.sheet th{border:1px solid #bfcbd4;padding:6px 8px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;text-align:start}.sheet thead th,.section th{background:#e8f1f7;color:#12394f}.status tbody th{width:37%;background:#f0f4f7}.company{border:0!important;border-bottom:2px solid #176f9e!important;padding:10px 4px!important}.company-head{display:flex;align-items:center;justify-content:space-between;gap:16px}.company-head strong{font-size:14pt}.company-head p,.subtitle{margin:4px 0;font-size:10pt}.logo{width:64px;height:64px;object-fit:contain;flex-shrink:0}h1{font-size:17pt;text-align:center;margin:14px 0 4px}.subtitle{text-align:center;color:#40546a}.footer{border:0!important;border-top:2px solid #176f9e!important;font-size:9pt;color:#3b4d5b;padding:10px 4px!important}.footer div{display:flex;justify-content:space-between;gap:10px}thead{display:table-header-group}tfoot{display:table-footer-group}tr{break-inside:avoid;page-break-inside:avoid}.listing td,.listing th{font-size:10pt}.section th{font-size:12pt;padding:8px}@media print{body{background:white;margin:0}nav{display:none}.sheet{max-width:none;margin:0;break-after:page;page-break-after:always}.sheet:last-child{break-after:auto;page-break-after:auto}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><nav><button id="lm-report-print" type="button">'+esc(t('طباعة / حفظ PDF','Print / Save PDF'))+'</button></nav>'+sheets+'</body></html>';
+ return '<!doctype html><html lang="'+(currentLang==='ar'?'ar':'en')+'" dir="'+(currentLang==='ar'?'rtl':'ltr')+'"><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>@page{size:A4 '+(landscape?'landscape':'portrait')+';margin:13mm 12mm}*{box-sizing:border-box}body{font:11pt Arial,sans-serif;color:#162333;background:#edf2f7;margin:20px}nav{display:flex;justify-content:center;margin:0 0 16px}button{border:0;border-radius:8px;background:#176f9e;color:white;padding:10px 24px;font:700 13pt Arial;cursor:pointer}.sheet{border-collapse:collapse;width:100%;table-layout:fixed;background:white;margin:0 auto 18px;max-width:'+(landscape?'273mm':'186mm')+'}.sheet td,.sheet th{border:1px solid #bfcbd4;padding:6px 8px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;text-align:start}.sheet thead th,.section th{background:#e8f1f7;color:#12394f}.status tbody th{width:37%;background:#f0f4f7}.company{border:0!important;border-bottom:2px solid #176f9e!important;padding:10px 4px!important}.company-head{display:flex;align-items:center;justify-content:flex-start;gap:16px;text-align:start}.company-head>div{flex:1;min-width:0;text-align:start;overflow-wrap:anywhere}.company-head strong{font-size:14pt}.company-head p,.subtitle{margin:4px 0;font-size:10pt}.logo{width:64px;height:64px;object-fit:contain;flex-shrink:0}h1{font-size:17pt;text-align:center;margin:14px 0 4px}.subtitle{text-align:center;color:#40546a}.footer{border:0!important;border-top:2px solid #176f9e!important;font-size:9pt;color:#3b4d5b;padding:10px 4px!important}.footer div{display:flex;justify-content:space-between;gap:10px}thead{display:table-header-group}tfoot{display:table-footer-group}tr{break-inside:avoid;page-break-inside:avoid}.listing td,.listing th{font-size:10pt}.section th{font-size:12pt;padding:8px}@media print{body{background:white;margin:0}nav{display:none}.sheet{max-width:none;margin:0;break-after:page;page-break-after:always}.sheet:last-child{break-after:auto;page-break-after:auto}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><nav><button id="lm-report-print" type="button">'+esc(t('طباعة / حفظ PDF','Print / Save PDF'))+'</button></nav>'+sheets+'</body></html>';
 }
 function lmPrintOpen(){
  const w=window.open('','_blank','width=1100,height=850');if(!w){void lmDialog(hrText('اسمح بالنوافذ المنبثقة للمعاينة والطباعة','Allow popups for print preview'));return null;}
@@ -793,49 +876,48 @@ function lmPrintShow(w,title,parts,access,landscape=false){
  if(w.closed)return false;
  const logo=new URL('logo.png',document.baseURI).href;
  w.document.open();w.document.write(lmPrintMarkup(title,parts,lmPrintActor(access),logo,landscape));w.document.close();
- const updateClock=()=>{const stamp=lmPrintActor(access);for(const el of w.document.querySelectorAll('[data-lm-print-clock]'))el.textContent=hrText('تاريخ الطباعة','Print date')+': '+stamp.date+' | '+hrText('الوقت','Time')+': '+stamp.time;};
+ const lang=currentLang,t=(a,b)=>lang==='ar'?a:b;const updateClock=()=>{const stamp=lmPrintActor(access,new Date(),lang);for(const el of w.document.querySelectorAll('[data-lm-print-clock]'))el.textContent=t('تاريخ الطباعة','Print date')+': '+stamp.date+' | '+t('الوقت','Time')+': '+stamp.time;};
  w.addEventListener('beforeprint',updateClock);
  const button=w.document.getElementById('lm-report-print');if(button)button.onclick=async()=>{await Promise.all(Array.from(w.document.images).map(img=>typeof img.decode==='function'?img.decode().catch(()=>{}):Promise.resolve()));updateClock();w.focus();w.print();};return true;
 }
 function lmPrintError(w,error){if(!w||w.closed)return;w.document.body.replaceChildren();w.document.body.textContent=hrText('تعذر تجهيز التقرير: ','Unable to prepare report: ')+(error?.message||error);}
-async function lmPrintStatusRows(emp,access){
- const t=hrText,rows=[{section:t('البيانات المسجلة في الملف الوظيفي','Recorded personnel data')}];
- for(const col of lmPrintColumns([emp],access))rows.push([col.label,col.read(emp)]);
- const five=emp.hr_five_percent;if(five&&typeof five==='object'){rows.push([t('ضمن نسبة 5%','5% category'),five.enabled===true?t('نعم','Yes'):t('لا','No')]);if(five.enabled===true)rows.push([t('حالة العمل','Work status'),five.workStatus==='outside'?t('خارج قوة العمل','Outside workforce'):five.workStatus==='working'?t('يعمل','Working'):'—']);}
- const insurance=emp.hr_extra_insurance;if(insurance?.enabled===true){rows.push([t('المدة التأمينية الإضافية (سنة)','Additional insured service (years)'),lmPrintScalar(insurance.years)],[t('تاريخ تقديم المدة التأمينية','Submitted date'),lmPrintScalar(insurance.submittedAt)]);}
- const code=String(getEmployeeCode(emp)),read=async path=>(await db.ref(path).once('value')).val(),labels={financial:t('المالية','Financial'),attendance:t('الحضور والانصراف','Attendance'),leaves:t('الإجازات','Leaves'),performance:t('تقييم الأداء','Performance'),disciplinary:t('الجزاءات','Disciplinary'),loans:t('السلف المالية','Financial advances')};
- const allowed=Object.keys(LM_PROFILE_SECTIONS).filter(key=>lmPrintView(access,LM_PROFILE_SECTIONS[key]));
- const summary=await Promise.allSettled(allowed.map(async key=>lmProfileModel(key,emp,await lmProfileRead(key,code,read,key==='financial'&&lmPrintView(access,'payroll-cycle')))));
- for(let i=0;i<allowed.length;i++){
-  const key=allowed[i],result=summary[i];rows.push({section:labels[key]+' — '+t('ملخص السجل','Record summary')});
+function lmPrintStatusOptions(emp,access,lang=currentLang){
+ const t=(a,b)=>lang==='ar'?a:b,fields=lmPrintColumns([emp],access,lang);
+ if(emp.hr_five_percent&&typeof emp.hr_five_percent==='object'){
+  fields.push({id:'five-percent',label:t('ضمن نسبة 5%','5% category'),read:e=>e.hr_five_percent?.enabled===true?t('نعم','Yes'):t('لا','No')});
+  if(emp.hr_five_percent.enabled===true)fields.push({id:'five-status',label:t('حالة العمل','Work status'),read:e=>e.hr_five_percent?.workStatus==='outside'?t('خارج قوة العمل','Outside workforce'):e.hr_five_percent?.workStatus==='working'?t('يعمل','Working'):'—'});
+ }
+ if(emp.hr_extra_insurance?.enabled===true)fields.push({id:'insurance-years',label:t('المدة التأمينية الإضافية (سنة)','Additional insured service (years)'),read:e=>lmPrintScalar(e.hr_extra_insurance?.years)},{id:'insurance-submitted',label:t('تاريخ تقديم المدة التأمينية','Submitted date'),read:e=>lmPrintScalar(e.hr_extra_insurance?.submittedAt)});
+ const labels={financial:t('المالية','Financial'),attendance:t('الحضور والانصراف','Attendance'),leaves:t('الإجازات','Leaves'),performance:t('تقييم الأداء','Performance'),disciplinary:t('الجزاءات','Disciplinary'),loans:t('السلف المالية','Financial advances')};
+ for(const [key,module] of Object.entries(LM_PROFILE_SECTIONS))if(lmPrintView(access,module))fields.push({id:'section:'+key,label:labels[key]+' — '+t('ملخص السجل','Record summary'),section:key});
+ return fields;
+}
+async function lmPrintStatusRows(emp,access,selectedIds,lang=currentLang){
+ const t=(a,b)=>lang==='ar'?a:b,options=lmPrintStatusOptions(emp,access,lang),ids=selectedIds||options.map(o=>o.id);
+ const chosen=ids.map(id=>options.find(o=>o.id===id));if(chosen.some(o=>!o))throw Error(t('تغيرت الحقول المتاحة؛ أعد اختيار التقرير','Available fields changed; reopen the report'));
+ const rows=[],fields=chosen.filter(o=>!o.section),sections=chosen.filter(o=>o.section);
+ if(fields.length){rows.push({section:t('البيانات المسجلة في الملف الوظيفي','Recorded personnel data')});for(const col of fields)rows.push([col.label,col.read(emp)]);}
+ const code=String(getEmployeeCode(emp)),read=async path=>(await db.ref(path).once('value')).val();
+ const summary=await Promise.allSettled(sections.map(async opt=>lmProfileModel(opt.section,emp,await lmProfileRead(opt.section,code,read,opt.section==='financial'&&lmPrintView(access,'payroll-cycle')))));
+ for(let i=0;i<sections.length;i++){
+  const {section:key,label}=sections[i],result=summary[i];rows.push({section:label});
   if(result.status!=='fulfilled'){rows.push([t('حالة القراءة','Read status'),t('تعذر تحميل نتائج هذا القسم','Section results could not be loaded')]);continue;}
-  const m=result.value;for(const [label,v] of m.cards)rows.push([label,lmPrintScalar(v)]);
+  const m=result.value;
+  // The profile's nested financial cards use whole-unit UI formatting; print from raw
+  // bilingual financial fields instead, while keeping the published cycle model intact.
+  for(const [label,v] of m.cards){if(key==='financial'&&/^(الملف: |Profile: )/.test(label))continue;rows.push([label,lmPrintScalar(v)]);}
+  if(key==='financial')for(const col of lmPrintFinancialFields([emp],access,lang))rows.push([col.label,col.read(emp)]);
   rows.push([t('عدد السجلات المتاحة','Available records'),m.rows.length]);
   if(m.rows.length){const latest=m.rows[0];rows.push({section:t('آخر سجل متاح','Latest available record')});m.headers.forEach((h,j)=>rows.push([h,lmPrintScalar(latest.cells[j])]));}
   if(m.note)rows.push([t('ملاحظة المصدر','Source note'),m.note]);
  }
  return rows;
 }
-async function lmPrintEmployeeStatus(emp){
- const binding=fahdEditing;if(!fahdCurrentBinding(binding)||String(getEmployeeCode(emp))!==String(binding.code))return;
- const code=String(binding.code);if(!/^\d+$/.test(code))return;
- const w=lmPrintOpen();if(!w)return;try{
-  const before=await lmPrintAccess(),path=PORTAL_EMPLOYEE_COLLECTION+'/'+code;
-  const raw=(await db.ref(path).once('value')).val();
-  if(!raw||String(getEmployeeCode(raw))!==code)throw Error('EMPLOYEE_RECORD_MISMATCH');
-  const fresh=portalSafeRecord(raw,code,path),rows=await lmPrintStatusRows(fresh,before),after=await lmPrintAccess();
-  if(!fahdCurrentBinding(binding)||!lmPrintSameAccess(before,after))throw Error('ACCESS_OR_PROFILE_CHANGED');
-  lmPrintShow(w,hrText('تقرير الحالة الوظيفية','Employment status report'),[{status:true,subtitle:code+' — '+getEmployeeName(fresh),rows}],after);
- }catch(e){lmPrintError(w,e);}
-}
-function lmOpenEmployeeReportPicker(){
- const initial=lmFilteredEmployeeRows(allEmployees);if(!initial.length){void lmDialog(hrText('لا توجد نتائج مطابقة للطباعة','No matching employees to print'));return;}
- const current=portalIsAdmin()?{role:'admin'}:lmPortalNavigationAccess;
- if(!lmPrintView(current,'employees'))return;
- const options=lmPrintColumns(initial,current),selected=new Set(options.slice(0,5).map(c=>c.id)),uid=portalAuth.currentUser?.uid,codes=new Set(initial.map(e=>String(getEmployeeCode(e))));
- lm24Modal(hrText('طباعة تقرير الموظفين','Print employee report'),(card,close)=>{
+function lmPrintPicker(title,note,options,defaults,onConfirm){
+ const selected=new Set(defaults);
+ lm24Modal(title,(card,close)=>{
   card.style.width='min(900px,95vw)';card.style.maxHeight='85vh';card.style.overflowY='auto';
-  card.append(lm24El('p','lm24-note',hrText('اختر الأعمدة المراد طباعتها من نتائج الفلتر الحالية. عدد الموظفين: ','Select columns to print from the current filtered results. Employees: ')+initial.length));
+  card.append(lm24El('p','lm24-note',note));
   const search=lm24El('input','hr-feature-input w-full');search.type='search';search.placeholder=hrText('بحث عن حقل','Search fields');card.append(search);
   const bar=lm24El('div','flex flex-wrap items-center gap-3 my-3'),all=lm24El('button','portal-ghost-btn px-3 py-2',hrText('تحديد الكل','Select all')),none=lm24El('button','portal-ghost-btn px-3 py-2',hrText('إلغاء التحديد','Clear selection')),count=lm24El('span','text-sky-200 text-sm'),grid=lm24El('div','grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2');
   all.type=none.type='button';bar.append(all,none,count);card.append(bar,grid);
@@ -843,18 +925,49 @@ function lmOpenEmployeeReportPicker(){
   const draw=()=>{grid.replaceChildren();const q=search.value.trim().toLowerCase();for(const opt of options.filter(o=>!q||o.label.toLowerCase().includes(q))){const label=lm24El('label','flex gap-2 items-center p-2 rounded-lg bg-slate-800/60'),cb=lm24El('input');cb.type='checkbox';cb.checked=selected.has(opt.id);cb.onchange=()=>{if(cb.checked)selected.add(opt.id);else selected.delete(opt.id);sync();};label.append(cb,lm24El('span','text-sm',opt.label));grid.append(label);}sync();};
   search.oninput=draw;all.onclick=()=>{options.forEach(o=>selected.add(o.id));draw();};none.onclick=()=>{selected.clear();draw();};draw();
   lm24Actions(card,close,async save=>{
+   if(save.disabled)return;
    if(!selected.size){await lmDialog(hrText('اختر حقلًا واحدًا على الأقل','Select at least one field'));return;}
-   if(portalAuth.currentUser?.uid!==uid)return;const w=lmPrintOpen();if(!w)return;save.disabled=true;
-   try{
-    const before=await lmPrintAccess(),fresh=lmFilteredEmployeeRows(await readEmployeeSources()).filter(e=>codes.has(String(getEmployeeCode(e))));
-    if(!fresh.length)throw Error(hrText('لم تعد هناك نتائج متاحة ضمن الفلتر والنطاق الحالي','No available records in the current filter and scope'));
-    const latest=lmPrintColumns(fresh,before),ids=options.filter(o=>selected.has(o.id)).map(o=>o.id),cols=ids.map(id=>latest.find(o=>o.id===id));
-    if(cols.some(x=>!x))throw Error(hrText('تغير نطاق البيانات أو الحقول المتاحة؛ أعد اختيار التقرير','Available fields or scope changed; reopen the report'));
-    const after=await lmPrintAccess();if(!lmPrintSameAccess(before,after)||portalAuth.currentUser?.uid!==uid)throw Error('ACCESS_CHANGED');
-    const groups=lmPrintColumnGroups(cols),parts=groups.map((g,i)=>({headers:g.map(c=>c.label),subtitle:hrText('عدد الموظفين: ','Employees: ')+fresh.length+(groups.length>1?' — '+hrText('مجموعة الأعمدة ','Column group ')+(i+1)+' / '+groups.length:''),rows:fresh.map(e=>g.map(c=>c.read(e)))}));
-    lmPrintShow(w,hrText('تقرير الموظفين حسب الفلتر','Filtered employee report'),parts,after,cols.length>4);close();
-   }catch(e){lmPrintError(w,e);save.disabled=false;}
+   const ids=options.filter(o=>selected.has(o.id)).map(o=>o.id);
+   await onConfirm(ids,save,close);
   },hrText('معاينة للطباعة','Print preview'));
+ });
+}
+function lmPrintEmployeeStatus(emp){
+ const binding=fahdEditing;if(!fahdCurrentBinding(binding)||String(getEmployeeCode(emp))!==String(binding.code))return;
+ const code=String(binding.code),uid=portalAuth.currentUser?.uid,lang=currentLang;if(!/^\d+$/.test(code))return;
+ const access=portalIsAdmin()?{role:'admin'}:lmPortalNavigationAccess;if(!lmPrintView(access,'employees'))return;
+ const options=lmPrintStatusOptions(emp,access,lang);
+ lmPrintPicker(hrText('طباعة بيان الحالة الوظيفية','Print employment status statement'),hrText('اختر الحقول وملخصات الأقسام المطلوبة لهذا الموظف.','Select fields and section summaries for this employee.'),options,options.map(o=>o.id),async(ids,save,close)=>{
+  if(!fahdCurrentBinding(binding)||portalAuth.currentUser?.uid!==uid||currentLang!==lang){await lmDialog(hrText('تغير الموظف أو اللغة أو الحساب؛ أعد فتح التقرير','Employee, language or account changed; reopen the report'));return;}
+  const w=lmPrintOpen();if(!w)return;save.disabled=true;
+  try{
+   const before=await lmPrintAccess(),path=PORTAL_EMPLOYEE_COLLECTION+'/'+code;
+   const raw=(await db.ref(path).once('value')).val();
+   if(!raw||String(getEmployeeCode(raw))!==code)throw Error('EMPLOYEE_RECORD_MISMATCH');
+   if(currentLang!==lang)throw Error('LANGUAGE_CHANGED');
+   const fresh=portalSafeRecord(raw,code,path),rows=await lmPrintStatusRows(fresh,before,ids,lang),after=await lmPrintAccess();
+   if(!fahdCurrentBinding(binding)||!lmPrintSameAccess(before,after)||currentLang!==lang||portalAuth.currentUser?.uid!==uid)throw Error('ACCESS_OR_PROFILE_CHANGED');
+   lmPrintShow(w,hrText('بيان الحالة الوظيفية','Employment status statement'),[{status:true,subtitle:code+' — '+getEmployeeName(fresh),rows}],after);close();
+  }catch(e){lmPrintError(w,e);save.disabled=false;}
+ });
+}
+function lmOpenEmployeeReportPicker(){
+ const initial=lmFilteredEmployeeRows(allEmployees);if(!initial.length){void lmDialog(hrText('لا توجد نتائج مطابقة للطباعة','No matching employees to print'));return;}
+ const current=portalIsAdmin()?{role:'admin'}:lmPortalNavigationAccess;
+ if(!lmPrintView(current,'employees'))return;
+ const lang=currentLang,options=lmPrintColumns(initial,current,lang),uid=portalAuth.currentUser?.uid,codes=new Set(initial.map(e=>String(getEmployeeCode(e))));
+ lmPrintPicker(hrText('طباعة تقرير الموظفين','Print employee report'),hrText('اختر الأعمدة المراد طباعتها من نتائج الفلتر الحالية. عدد الموظفين: ','Select columns to print from the current filtered results. Employees: ')+initial.length,options,options.slice(0,5).map(c=>c.id),async(ids,save,close)=>{
+  if(portalAuth.currentUser?.uid!==uid||currentLang!==lang){await lmDialog(hrText('تغيرت اللغة أو الحساب؛ أعد فتح التقرير','Language or account changed; reopen the report'));return;}
+  const w=lmPrintOpen();if(!w)return;save.disabled=true;
+  try{
+   const before=await lmPrintAccess(),fresh=lmFilteredEmployeeRows(await readEmployeeSources()).filter(e=>codes.has(String(getEmployeeCode(e))));
+   if(!fresh.length)throw Error(hrText('لم تعد هناك نتائج متاحة ضمن الفلتر والنطاق الحالي','No available records in the current filter and scope'));
+   const latest=lmPrintColumns(fresh,before,lang),cols=ids.map(id=>latest.find(o=>o.id===id));
+   if(cols.some(x=>!x))throw Error(hrText('تغير نطاق البيانات أو الحقول المتاحة؛ أعد اختيار التقرير','Available fields or scope changed; reopen the report'));
+   const after=await lmPrintAccess();if(!lmPrintSameAccess(before,after)||portalAuth.currentUser?.uid!==uid||currentLang!==lang)throw Error('ACCESS_CHANGED');
+   const groups=lmPrintColumnGroups(cols),parts=groups.map((g,i)=>({headers:g.map(c=>c.label),subtitle:hrText('عدد الموظفين: ','Employees: ')+fresh.length+(groups.length>1?' — '+hrText('مجموعة الأعمدة ','Column group ')+(i+1)+' / '+groups.length:''),rows:fresh.map(e=>g.map(c=>c.read(e)))}));
+   lmPrintShow(w,hrText('تقرير الموظفين','Employee report'),parts,after,cols.length>4);close();
+  }catch(e){lmPrintError(w,e);save.disabled=false;}
  });
 }
 
@@ -3385,7 +3498,7 @@ function lm22RenderLifecycle(emp){
  else if(x.renewal==='yes'){detail.textContent=lm22Text('تجديد العمل: ','Renewed: ')+(x.renewalStart||'—')+' — '+(x.renewalEnd||'—');}
  else detail.textContent=lm22Text('السجل نشط. الضغط على الزر يفتح إجراءات إنهاء الخدمة.','Record is active. Select the switch to start service-end procedure.');
  panel.append(detail);
- const statement=lm24El('button','lm24-secondary',lm22Text('طباعة تقرير الحالة الوظيفية','Print employment status report'));statement.type='button';statement.id='lm24-print-employee-status';statement.onclick=()=>lmPrintEmployeeStatus(emp);panel.append(statement);
+ const statement=lm24El('button','lm24-secondary',lm22Text('طباعة بيان الحالة الوظيفية','Print employment status statement'));statement.type='button';statement.id='lm24-print-employee-status';statement.onclick=()=>lmPrintEmployeeStatus(emp);panel.append(statement);
  if(ended&&emp.hr_leave_end_service_snapshot){const ss=emp.hr_leave_end_service_snapshot,box=lm24El('div','lm24-details');box.style.cssText='white-space:pre-line;margin-top:12px;border:1px solid #64748b;padding:12px;border-radius:12px';box.textContent=lm22Text('تقرير إنهاء الخدمة (اختباري فقط)','Service-end report (TEST ONLY)')+'\n'+lm22Text('رصيد افتتاحي: ','Opening days: ')+(ss.opening2025_2026??'—')+' | '+lm22Text('مستحق 2027: ','2027 accrual: ')+(ss.earned2027??'—')+' | '+lm22Text('إجازات معتمدة: ','Approved leave: ')+(ss.approvedLeaveDays??'—')+'\n'+lm22Text('الرصيد عند الخروج: ','Balance at exit: ')+(ss.remainingDays??'—')+' | '+lm22Text('المقابل التقديري: ','Estimated amount: ')+(ss.estimatedAmount??'—')+' EGP\n'+lm22Text('لا يوجد صرف أو خصم تسوية 15 يومًا','No payout or 15-day settlement deduction');panel.append(box);}
  if(lm23AlertNeeded(emp)){
   const alert=lm24El('div','lm24-warning',lm22Text('تنبيه سن التقاعد: بلغ الموظف الستين في ','Retirement alert: Employee reached age 60 on ')+lm23SixtyDate(emp)+lm22Text('. يرجى اختيار إنهاء الخدمة أو تجديد العمل.','. Choose service end or renewal.'));
