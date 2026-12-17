@@ -3197,6 +3197,18 @@ function lm23SixtyDate(e){const b=lm19Birth(e);return b?`${Number(b.slice(0,4))+
 function lm23IsArchived(e){return lm22Lifecycle(e).status==='ended';}
 function lm23AlertNeeded(e){const x=lm22Lifecycle(e),d=lm23SixtyDate(e);return Boolean(d&&d<=lm23Now()&&!lm23IsArchived(e)&&!x.retirementDecision);}
 function lm24El(tag,cls,txt){const el=document.createElement(tag);if(cls)el.className=cls;if(txt!==undefined)el.textContent=txt;return el;}
+// Renewal printing entry point: only a saved renewal can be selected.
+function lm24HasSavedRenewal(emp){
+ const x=lm22Lifecycle(emp);
+ return x.status==='active'&&x.renewal==='yes'&&/^\d{4}-\d{2}-\d{2}$/.test(x.renewalStart||'')&&/^\d{4}-\d{2}-\d{2}$/.test(x.renewalEnd||'')&&x.renewalEnd>=x.renewalStart;
+}
+async function lm24PrintNewContract(emp){
+ // The existing lifecycle actions are admin-only. Do not expand permissions for printing.
+ if(!portalIsAdmin()||String(activeEmployeeCode)!==String(getEmployeeCode(emp))||!fahdCurrentBinding()||!lm24HasSavedRenewal(emp))return false;
+ // Template and employee-field mapping will be provided by HR. Never print an unofficial contract.
+ await lmDialog(lm22Text('نموذج عقد العمل المعتمد لم يُرفق بعد. تم حفظ التجديد، وستتاح الطباعة بعد ربط النموذج.','The approved contract template is not linked yet. The renewal is saved; printing will be available after the template is linked.'));
+ return false;
+}
 function lm22RenderLifecycle(emp){
  const root=document.getElementById('fahd1-native');if(!root)return;
  let panel=document.getElementById('lm22-service-panel');if(!panel){panel=lm24El('section','lm24-panel');panel.id='lm22-service-panel';root.append(panel);}
@@ -3218,6 +3230,10 @@ function lm22RenderLifecycle(emp){
   const renew=lm24El('button','lm24-secondary',lm22Text('تسجيل تجديد بعد الستين','Record post-60 renewal'));renew.type='button';renew.onclick=()=>lm24Renew(emp);alert.append(renew);panel.append(alert);
  }
  if(!ended){const renew=lm24El('button','lm24-secondary',lm22Text('تجديد العقد / استمرار الخدمة','Renew contract / continue service'));renew.type='button';renew.onclick=()=>lm24Renew(emp);panel.append(renew);}
+ if(portalIsAdmin()&&lm24HasSavedRenewal(emp)){
+  const print=lm24El('button','lm24-secondary',lm22Text('طباعة العقد الجديد','Print renewed contract'));
+  print.type='button';print.id='lm24-print-renewed-contract';print.onclick=()=>lm24PrintNewContract(emp);panel.append(print);
+ }
 }
 function lm24Modal(title,build){
  const overlay=lm24El('div','lm24-overlay');const card=lm24El('section','lm24-dialog');card.dir=currentLang==='ar'?'rtl':'ltr';card.setAttribute('role','dialog');card.setAttribute('aria-modal','true');card.setAttribute('aria-label',title);
@@ -3293,8 +3309,11 @@ function lm24Renew(emp){
  lm24Actions(card,close,async save=>{
  if(!start.value||!end.value||end.value<start.value){await lmDialog(lm22Text('أدخل تاريخي بداية ونهاية تجديد صحيحين.','Enter valid renewal start and end dates.'));return;}
  if(!(await lmDialog(lm22Text('تأكيد تسجيل التجديد مع الاحتفاظ بسجل الخدمة؟','Confirm renewal while preserving service history?'),true)))return;
- save.disabled=true;try{await lm23Save(emp,{...x,status:'active',renewal:'yes',renewalStart:start.value,renewalEnd:end.value,retirementDecision:lm23SixtyDate(emp)&&lm23SixtyDate(emp)<=lm23Now()?'renew':x.retirementDecision||'',decisionDate:lm23Now()},'RENEW_SERVICE');close();await lmDialog(lm22Text('تم حفظ التجديد بنجاح.','Renewal saved successfully.'));}
- catch(e){save.disabled=false;await lmDialog(lm22Text('تعذر الحفظ: ','Save failed: ')+(e.message||e));}
+ save.disabled=true;try{await lm23Save(emp,{...x,status:'active',renewal:'yes',renewalStart:start.value,renewalEnd:end.value,retirementDecision:lm23SixtyDate(emp)&&lm23SixtyDate(emp)<=lm23Now()?'renew':x.retirementDecision||'',decisionDate:lm23Now()},'RENEW_SERVICE');}
+ catch(e){save.disabled=false;await lmDialog(lm22Text('تعذر الحفظ: ','Save failed: ')+(e.message||e));return;}
+ close();if(String(activeEmployeeCode)===String(getEmployeeCode(emp))&&fahdCurrentBinding()&&lm24HasSavedRenewal(emp)){
+  if(await lmDialog(lm22Text('تم حفظ التجديد بنجاح. هل ترغب في طباعة العقد الجديد؟','Renewal saved successfully. Print the new contract?'),true))await lm24PrintNewContract(emp);
+ }else await lmDialog(lm22Text('تم حفظ التجديد بنجاح.','Renewal saved successfully.'));
  },lm22Text('حفظ التجديد','Save renewal'));
  });
 }
