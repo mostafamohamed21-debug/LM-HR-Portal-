@@ -5768,19 +5768,24 @@ function lmPayEdit(code,key,value){
  const r=lmPayrollState.results.find(x=>String(x.code)===String(code));
  if(r){r.input=lmPayEmployee(r.e);r.calc=lmPayCalc(r.input);const tr=Array.from(document.querySelectorAll('#lm-payroll-table tbody tr')).find(el=>el.dataset.payCode===String(code));if(tr)tr.outerHTML=lmPayRowHtml(r);lmPayUpdateSummary();}
 }
+function lmPaySheetTotals(rows){
+ const total=key=>rows.length?rows.every(r=>Number.isFinite(r.calc?.[key]))?lmPayRound(rows.reduce((sum,r)=>sum+r.calc[key],0)):null:0;
+ return {count:rows.length,earning:total('earning'),deductions:total('deductions'),net:total('net')};
+}
 function lmPayUpdateSummary(){
- const count=document.getElementById('lm-pay-summary');if(!count)return;
- const total=lmPayrollState.results.reduce((a,r)=>a+r.calc.net,0);
- count.textContent=`${lmPayrollState.results.length} employees / موظف — Net total / إجمالي الصافي: ${lmPayMoney(total)} EGP`;
+ const host=document.getElementById('lm-pay-summary');if(!host)return;const t=hrText,totals=lmPaySheetTotals(lmPayrollState.results),search=String(document.getElementById('lm-pay-search')?.value||'').trim();
+ const cards=[[t('عدد الموظفين','Employees'),String(totals.count),'count'],[t('إجمالي الاستحقاقات','Total earnings'),lmPayMoney(totals.earning),'earnings'],[t('إجمالي الاستقطاعات','Total deductions'),lmPayMoney(totals.deductions),'deductions'],[t('إجمالي الصافي','Total net'),lmPayMoney(totals.net),'net']];
+ host.innerHTML='<div class="lm-sheet-kpis">'+cards.map(([label,value,kind])=>'<article class="lm-sheet-kpi lm-sheet-kpi-'+kind+'"><span>'+escapeHtml(label)+'</span><strong dir="ltr">'+escapeHtml(value)+'</strong>'+(kind==='count'?'':'<small>'+t('ج.م','EGP')+'</small>')+'</article>').join('')+'</div>'+(search?'<p class="lm-pw-muted lm-sheet-filter-note">'+t('إجماليات جميع نتائج البحث','Totals for all matching employees')+'</p>':'');
 }
 function lmPayChangePage(delta){lmPayrollState.page+=delta;lmPayRenderRows(true);}
+function lmPaySheetPageSize(size){if(!portalIsAdmin()||![10,25,50].includes(Number(size)))return;lmPayrollState.pageSize=Number(size);lmPayrollState.page=1;lmPayRenderRows();}
 function lmPaySearch(){lmPayrollState.page=1;lmPayRenderRows();lmOtRadarRender();}
 function lmPayRowHtml(r){
- const columns=['gross','insurance','phone','transport','glasses','bonus','meal','overtime','other','penalty','loan','medical','absence','lateness'];
- const code=String(r.code),safe=escapeHtml(code),encoded=encodeURIComponent(code);
+ const t=hrText,code=String(r.code),safe=escapeHtml(code),encoded=encodeURIComponent(code).replace(/'/g,'%27');
  const period=LactoPayrollCycle.schedule(lmPayrollState.month,lmSafeCycleSettings()),w=lmPayServiceWindow(r.e,period);
- const flag=w?.settlement?hrText('تسوية نهائية — للمراجعة','Final settlement — review'):w?.missingHire?hrText('تاريخ التعيين غير متاح','Hire date missing'):w&&w.start>period.start?hrText('تعيين خلال الدورة — للمراجعة','Hired during cycle — review'):'';
- return `<tr data-pay-code="${safe}"><td>${safe}</td><td>${escapeHtml(getEmployeeName(r.e))}${w?.settlement?`<button type="button" class="portal-ghost-btn text-amber-400" onclick="lmFinalSettlementOpen(decodeURIComponent('${encoded}'))">${escapeHtml(flag)}</button>`:flag?'<div class="text-amber-400 text-xs">'+escapeHtml(flag)+'</div>':''}</td>${columns.map(key=>`<td><input aria-label="${key} ${safe}" class="hr-feature-input" style="width:95px" type="text" inputmode="decimal" value="${lmPayMoney(lmPayNum(r.input[key])).replace(/,/g,'')}" ${key==='penalty'&&r.input.disciplinaryItems?.length?'readonly title="Linked disciplinary draft"':''} onchange="lmPayEdit(decodeURIComponent('${encoded}'),'${key}',this.value)"></td>`).join('')}<td><select class="hr-feature-input" onchange="lmPayEdit(decodeURIComponent('${encoded}'),'insured',this.value)"><option value="true" ${r.input.insured?'selected':''}>Yes</option><option value="false" ${!r.input.insured?'selected':''}>No</option></select></td><td><select class="hr-feature-input" onchange="lmPayEdit(decodeURIComponent('${encoded}'),'secondary',this.value)"><option value="false" ${!r.input.secondary?'selected':''}>No</option><option value="true" ${r.input.secondary?'selected':''}>10% withholding</option></select></td><td>${lmPayMoney(r.calc.tax)}</td><td>${lmPayMoney(r.calc.insuranceEmployee)}</td><td>${lmPayMoney(r.calc.martyrs)}</td><td class="font-bold">${lmPayMoney(r.calc.net)}</td><td><button class="portal-ghost-btn" onclick="lmPayDetails(decodeURIComponent('${encoded}'))">${hrText('عرض الحسبة','Breakdown')}</button></td></tr>`;
+ const flag=w?.settlement?t('تسوية نهائية','Final settlement'):w?.missingHire?t('تاريخ التعيين غير متاح','Hire date missing'):w&&w.start>period.start?t('تعيين خلال الدورة','Hired during cycle'):'';
+ const money=(value,cls='')=>'<td class="lm-sheet-money '+cls+'" dir="ltr">'+escapeHtml(lmPayMoney(value))+'</td>';
+ return '<tr data-pay-code="'+safe+'"><td class="lm-sheet-code">'+safe+'</td><td class="lm-sheet-name">'+escapeHtml(getEmployeeName(r.e))+(flag?'<span class="lm-sheet-flag">'+escapeHtml(flag)+'</span>':'')+'</td>'+money(r.input.gross)+money(r.calc.earning)+money(r.calc.deductions)+money(r.calc.net,'lm-sheet-net')+'<td><button type="button" class="lm-sheet-detail-btn" onclick="lmPayDetails(decodeURIComponent(\''+encoded+'\'))">'+escapeHtml(t('التفاصيل','Details'))+'</button></td></tr>';
 }
 
 function lmFinalGratuity(hire,end,gross){
@@ -5831,30 +5836,70 @@ function lmPayCycleEmployees(period=LactoPayrollCycle.schedule(lmPayrollState.mo
 }
 function lmPayRenderRows(keepPage=false){
  const target=document.getElementById('lm-payroll-table');if(!target)return;
- const q=String(document.getElementById('lm-pay-search')?.value||'').trim().toLowerCase();
+ const t=hrText,q=String(document.getElementById('lm-pay-search')?.value||'').trim().toLowerCase();
  const employees=lmPayCycleEmployees().filter(e=>!q||String(getEmployeeCode(e)).toLowerCase()===q||getEmployeeName(e).toLowerCase().includes(q));
  lmPayrollState.results=employees.map(e=>({e,code:getEmployeeCode(e),input:lmPayEmployee(e)})).map(r=>({...r,calc:lmPayCalc(r.input)}));
- const columns=[['gross','الشامل / Gross'],['insurance','أجر الاشتراك / Insured wage'],['phone','اتصال / Phone'],['transport','انتقال / Transport'],['glasses','نظارة / Glasses'],['bonus','حافز / Bonus'],['meal','وجبة / Meal'],['overtime','إضافي مالي / OT'],['other','استحقاقات أخرى / Other'],['penalty','جزاء / Penalty'],['loan','قسط / Loan'],['medical','طبي / Medical'],['absence','غياب / Absence'],['lateness','تأخير / Lateness']];
  const pages=Math.max(1,Math.ceil(lmPayrollState.results.length/lmPayrollState.pageSize));
  if(!keepPage)lmPayrollState.page=1;
  lmPayrollState.page=Math.max(1,Math.min(pages,lmPayrollState.page));
- const pageRows=lmPayrollState.results.slice((lmPayrollState.page-1)*lmPayrollState.pageSize,lmPayrollState.page*lmPayrollState.pageSize);
- target.innerHTML=`<table class="hr-feature-table w-full text-xs"><thead><tr><th>Code / الكود</th><th>Name / الاسم</th>${columns.map(x=>`<th>${x[1]}</th>`).join('')}<th>Insured?</th><th>Other employer?</th><th>Tax / الضريبة</th><th>Insurance / التأمين</th><th>Martyrs / الشهداء</th><th>Net / الصافي</th><th>تفاصيل / Details</th></tr></thead><tbody>${pageRows.map(lmPayRowHtml).join('')}</tbody></table>`;
- const nav=document.getElementById('lm-pay-pages');if(nav){nav.innerHTML=`<button type="button" class="portal-ghost-btn" onclick="lmPayChangePage(-1)" ${lmPayrollState.page===1?'disabled':''}>${hrText('السابق','Previous')}</button> <span style="padding:0 12px">${lmPayrollState.page} / ${pages} — ${lmPayrollState.results.length} ${hrText('موظف','employees')}</span> <button type="button" class="portal-ghost-btn" onclick="lmPayChangePage(1)" ${lmPayrollState.page===pages?'disabled':''}>${hrText('التالي','Next')}</button>`;}
+ const offset=(lmPayrollState.page-1)*lmPayrollState.pageSize,pageRows=lmPayrollState.results.slice(offset,offset+lmPayrollState.pageSize);
+ const headers=[t('الكود','Code'),t('الموظف','Employee'),t('الأجر الشامل','Gross'),t('الاستحقاقات','Earnings'),t('الاستقطاعات','Deductions'),t('صافي المرتب','Net pay'),t('التفاصيل','Details')];
+ target.innerHTML='<table class="lm-sheet-table"><thead><tr>'+headers.map(h=>'<th scope="col">'+escapeHtml(h)+'</th>').join('')+'</tr></thead><tbody>'+(pageRows.length?pageRows.map(lmPayRowHtml).join(''):'<tr><td colspan="7" class="lm-sheet-empty">'+t('لا توجد نتائج مطابقة','No matching employees')+'</td></tr>')+'</tbody></table>';
+ const nav=document.getElementById('lm-pay-pages');if(nav){nav.className='lm-sheet-pagination';nav.innerHTML='<label>'+t('عرض','Show')+' <select class="hr-feature-input" aria-label="'+t('عدد الموظفين بالصفحة','Employees per page')+'" onchange="lmPaySheetPageSize(this.value)">'+[10,25,50].map(n=>'<option value="'+n+'" '+(n===lmPayrollState.pageSize?'selected':'')+'>'+n+'</option>').join('')+'</select></label><div class="lm-pw-actions"><button type="button" class="lm-pw-btn" onclick="lmPayChangePage(-1)" '+(lmPayrollState.page===1?'disabled':'')+'>'+t('السابق','Previous')+'</button><span>'+ (pageRows.length?offset+1:0)+'–'+(offset+pageRows.length)+' / '+lmPayrollState.results.length+'</span><button type="button" class="lm-pw-btn" onclick="lmPayChangePage(1)" '+(lmPayrollState.page===pages?'disabled':'')+'>'+t('التالي','Next')+'</button></div>';}
  lmPayUpdateSummary();
+ // When a fresh attendance read completes, keep an open detail view synchronized.
+ const detail=document.getElementById('lm-pay-modal');if(detail?.lmRefresh&&!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))detail.lmRefresh();
 }
+
 function lmPayCloseDetails(){document.getElementById('lm-pay-modal')?.remove();}
-function lmPayDetails(code){
- const r=lmPayrollState.results.find(x=>String(x.code)===String(code));if(!r)return;
- lmPayCloseDetails();
- const c=r.calc,lines=[['الأجر الشامل / Gross',r.input.gross],['أجر الاشتراك المستخدم / Insured wage',c.insuredWage],['حصة صاحب العمل التأمينية / Employer insurance (not employee deduction)',c.employerInsurance],['الإضافي النقدي / Overtime',r.input.overtime],['استحقاقات أخرى / Other',r.input.other],['إجمالي الاستحقاقات / Earnings',c.earning],['تأمينات الموظف / Insurance',c.insuranceEmployee],['الإعفاءات الضريبية المحسوبة / Tax exclusions',c.excluded],['الجزاءات / Penalties',c.penalty],['الغياب / Absence',c.absence],['التأخير / Lateness',c.lateness],['الوعاء الشهري / Monthly tax base',c.taxableMonth],['الوعاء السنوي بعد الإعفاء الشخصي / Annual tax base',c.annualTaxable],['ضريبة الدخل / Income tax',c.tax],['صندوق الشهداء / Martyrs',c.martyrs],['إجمالي الاستقطاعات / Deductions',c.deductions],['صافي المرتب / Net',c.net]];
- if(r.input.disciplinaryItems?.length){const items=r.input.disciplinaryItems;lines.push([hrText('أيام الجزاءات المخصومة','Sanction days deducted'),items.reduce((n,x)=>n+x.days,0)],[hrText('أيام مرحلة من دورات سابقة','Days carried in'),items.reduce((n,x)=>n+(x.carriedIn||0),0)],[hrText('أيام مرحلة للدورة التالية','Days carried out'),items.reduce((n,x)=>n+(x.carriedOut||0),0)]);}
- const modal=document.createElement('div');modal.id='lm-pay-modal';modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');modal.setAttribute('aria-label','Payroll breakdown');
- modal.style.cssText='position:fixed;inset:0;z-index:99999;background:#020617c9;display:flex;align-items:center;justify-content:center;padding:12px';
- modal.onclick=e=>{if(e.target===modal)lmPayCloseDetails()};
- modal.innerHTML='<div style="background:#101f37;border:1px solid #38bdf8;border-radius:18px;padding:20px;width:min(760px,100%);max-height:90vh;overflow:auto;color:#e2e8f0" dir="'+(currentLang==='ar'?'rtl':'ltr')+'"><div style="display:flex;justify-content:space-between;gap:16px;align-items:center"><h3 class="font-bold text-lg">'+escapeHtml(getEmployeeName(r.e))+' — '+escapeHtml(r.code)+'</h3><button type="button" id="lm-pay-modal-close" class="portal-ghost-btn" aria-label="Close">✕ إغلاق</button></div><div class="grid grid-cols-1 md:grid-cols-2 gap-2">'+lines.map(([k,v])=>'<div style="display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #64748b55;padding:8px"><span>'+k+'</span><strong>'+lmPayMoney(v)+'</strong></div>').join('')+'</div><p class="text-amber-300 text-xs mt-3">'+hrText('عرض حسابي تجريبي؛ غير معتمد للصرف.','Calculation preview; not approved for payment.')+'</p></div>';
- document.body.appendChild(modal);modal.querySelector('#lm-pay-modal-close').onclick=lmPayCloseDetails;modal.querySelector('button').focus();
+function lmPaySheetDetailGroups(r){
+ const t=hrText,x=r.input,c=r.calc,editable=(key,label)=>({key,label,value:x[key],editable:true}),read=(label,value)=>({label,value}),toggle=(key,label,yes,no)=>({key,label,value:x[key]!==false&&x[key]!==0,choices:[yes,no]});
+ const items=Array.isArray(x.disciplinaryItems)?x.disciplinaryItems:[],penalty={...editable('penalty',t('الجزاءات','Sanctions')),editable:!items.length};
+ return [
+  {key:'wage',label:t('بيانات الأجر','Wage details'),fields:[editable('gross',t('الأجر الشامل','Gross wage')),editable('insurance',t('أجر الاشتراك المسجل','Registered insured wage')),read(t('أجر الاشتراك المستخدم','Used insured wage'),c.insuredWage),read(t('البدلات ضمن الشامل','Allowances included in gross'),x.included!==false&&x.included!==0?t('نعم','Yes'):t('لا','No')),toggle('insured',t('التأمين','Insurance'),t('مؤمن عليه','Insured'),t('غير مؤمن عليه','Not insured')),{key:'secondary',label:t('جهة العمل الأخرى','Secondary employer'),value:x.secondary===true,choices:[t('نعم','Yes'),t('لا','No')]}]},
+  {key:'earnings',label:t('الاستحقاقات','Earnings'),fields:[editable('phone',t('بدل الهاتف','Phone allowance')),editable('transport',t('بدل الانتقال','Transport allowance')),editable('glasses',t('بدل النظارات','Glasses allowance')),editable('bonus',t('الحوافز','Bonus')),editable('meal',t('الوجبة','Meal')),read(t('الإضافي النقدي','Overtime'),x.overtime),editable('other',t('استحقاقات أخرى','Other earnings')),read(t('إجمالي الاستحقاقات','Total earnings'),c.earning)]},
+  {key:'deductions',label:t('الاستقطاعات','Deductions'),fields:[penalty,editable('loan',t('السلف والأقساط','Loans')),editable('medical',t('الخصم الطبي','Medical deduction')),editable('absence',t('الغياب','Absence')),editable('lateness',t('التأخير','Lateness')),read(t('تأمينات الموظف','Employee insurance'),c.insuranceEmployee),read(t('ضريبة الدخل','Income tax'),c.tax),read(t('صندوق الشهداء','Martyrs fund'),c.martyrs),read(t('إجمالي الاستقطاعات','Total deductions'),c.deductions),...(items.length?[read(t('أيام الجزاءات المخصومة','Sanction days deducted'),items.reduce((n,v)=>n+v.days,0)),read(t('أيام مرحلة من دورات سابقة','Days carried in'),items.reduce((n,v)=>n+(v.carriedIn||0),0)),read(t('أيام مرحلة للدورة التالية','Days carried out'),items.reduce((n,v)=>n+(v.carriedOut||0),0))]:[])]},
+  {key:'tax',label:t('الضرائب والتأمينات','Tax and insurance'),fields:[read(t('أجر الاشتراك المستخدم','Used insured wage'),c.insuredWage),read(t('تأمينات الموظف','Employee insurance'),c.insuranceEmployee),read(t('حصة الشركة التأمينية (لا تخصم من الموظف)','Employer insurance (not deducted)'),c.employerInsurance),read(t('الإعفاءات الضريبية المحسوبة','Calculated tax exclusions'),c.excluded),read(t('الوعاء الشهري','Monthly tax base'),c.taxableMonth),read(t('الوعاء السنوي بعد الإعفاء الشخصي','Annual taxable base'),c.annualTaxable),read(t('ضريبة الدخل','Income tax'),c.tax),read(t('صندوق الشهداء','Martyrs fund'),c.martyrs)]},
+  {key:'net',label:t('صافي المرتب','Net pay'),fields:[read(t('الأجر الشامل','Gross wage'),x.gross),read(t('إجمالي الاستحقاقات','Total earnings'),c.earning),read(t('إجمالي الاستقطاعات','Total deductions'),c.deductions),read(t('صافي المرتب','Net pay'),c.net)]}
+ ];
 }
+function lmPayDetails(code){
+ if(!portalIsAdmin()||hrActivePage!=='payroll')return;
+ const root=document.getElementById('hr-payroll-view'),uid=portalAuth.currentUser?.uid,month=lmPayrollState.month;
+ const getRow=()=>lmPayrollState.results.find(x=>String(x.code)===String(code));
+ if(!root||!uid||!getRow())return;lmPayCloseDetails();
+ const t=hrText,modal=lmPayWorkspaceEl('dialog','lm-sheet-dialog');modal.id='lm-pay-modal';modal.dir=currentLang==='ar'?'rtl':'ltr';
+ modal.setAttribute('aria-label',t('تفاصيل المرتب','Payroll details'));
+ const title=lmPayWorkspaceEl('div','lm-sheet-dialog-title'),name=lmPayWorkspaceEl('h2','',getEmployeeName(getRow().e)),codeNode=lmPayWorkspaceEl('span','lm-pw-muted',t('الكود: ','Code: ')+code),close=lmPayWorkspaceButton(t('إغلاق','Close'),lmPayCloseDetails);
+ const titleText=lmPayWorkspaceEl('div');titleText.append(name,codeNode);title.append(titleText,close);
+ const summary=lmPayWorkspaceEl('div','lm-sheet-detail-kpis'),tabs=lmPayWorkspaceEl('div','lm-pw-tabs'),body=lmPayWorkspaceEl('div','lm-sheet-detail-body'),note=lmPayWorkspaceEl('p','lm-pw-muted',t('معاينة الحساب — التعديل محلي فقط وليس اعتمادًا للصرف.','Calculation preview — local edits only; not payment approval.'));
+ tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label',t('تفاصيل المرتب','Payroll details'));body.setAttribute('role','tabpanel');body.id='lm-sheet-detail-body';
+ let active='wage';const buttons={};
+ const current=()=>portalIsAdmin()&&portalAuth.currentUser?.uid===uid&&lmPayrollState.month===month&&hrActivePage==='payroll'&&modal.isConnected;
+ function render(){
+  if(!current()){modal.remove();return;}
+  const r=getRow();if(!r){modal.remove();return;}const groups=lmPaySheetDetailGroups(r);
+  summary.replaceChildren(...[[t('الاستحقاقات','Earnings'),r.calc.earning],[t('الاستقطاعات','Deductions'),r.calc.deductions],[t('الصافي','Net pay'),r.calc.net]].map(([label,v])=>{const card=lmPayWorkspaceEl('div','lm-sheet-kpi');card.append(lmPayWorkspaceEl('span','',label),lmPayWorkspaceEl('strong','',lmPayMoney(v)));return card;}));
+  for(const g of groups){if(!buttons[g.key]){const b=lmPayWorkspaceEl('button','lm-pw-tab',g.label);b.type='button';b.id='lm-sheet-detail-tab-'+g.key;b.setAttribute('role','tab');b.setAttribute('aria-controls',body.id);b.onclick=()=>{active=g.key;render();};buttons[g.key]=b;tabs.append(b);}buttons[g.key].setAttribute('aria-selected',String(active===g.key));buttons[g.key].tabIndex=active===g.key?0:-1;}
+  body.setAttribute('aria-labelledby',buttons[active].id);
+  const grid=lmPayWorkspaceEl('div','lm-sheet-detail-grid');
+  for(const f of groups.find(g=>g.key===active).fields){
+   const card=lmPayWorkspaceEl('div','lm-sheet-detail-field'),label=lmPayWorkspaceEl('label','',f.label);card.append(label);
+   if(f.editable||f.choices){
+    const input=lmPayWorkspaceEl(f.choices?'select':'input','hr-feature-input');input.id='lm-sheet-detail-field-'+f.key;label.htmlFor=input.id;
+    if(f.choices){for(const [i,text] of f.choices.entries()){const o=lmPayWorkspaceEl('option','',text);o.value=i===0?'true':'false';input.append(o);}input.value=String(f.value);}
+    else{input.type='text';input.inputMode='decimal';input.value=lmPayMoney(lmPayNum(f.value)).replace(/,/g,'');}
+    input.onchange=()=>{if(!current()||!getRow())return;lmPayEdit(String(code),f.key,input.value);render();document.getElementById(input.id)?.focus();};card.append(input);
+   }else{const value=lmPayWorkspaceEl('strong','',typeof f.value==='string'?f.value:lmPayMoney(f.value));if(typeof f.value==='number')value.dir='ltr';card.append(value);}
+   grid.append(card);
+  }
+  body.replaceChildren(grid);
+  const w=lmPayServiceWindow(r.e,LactoPayrollCycle.schedule(month,lmSafeCycleSettings()));if(active==='wage'&&w?.settlement)body.append(lmPayWorkspaceButton(t('معاينة التسوية النهائية','Preview final settlement'),()=>{if(current()){lmPayCloseDetails();lmFinalSettlementOpen(String(code));}}));
+ }
+ tabs.onkeydown=e=>{const keys=Object.keys(buttons),i=keys.indexOf(active);let n=e.key==='Home'?0:e.key==='End'?keys.length-1:e.key==='ArrowLeft'?(i+(currentLang==='ar'?1:-1)+keys.length)%keys.length:e.key==='ArrowRight'?(i+(currentLang==='ar'?-1:1)+keys.length)%keys.length:null;if(n!==null){e.preventDefault();active=keys[n];render();buttons[active].focus();}};
+ modal.addEventListener('cancel',e=>{e.preventDefault();lmPayCloseDetails();});modal.append(title,summary,tabs,body,note);root.append(modal);modal.lmRefresh=render;render();modal.showModal();close.focus();
+}
+
 if(!window.__lmPayEscapeBound){window.__lmPayEscapeBound=true;document.addEventListener('keydown',e=>{if(e.key==='Escape')lmPayCloseDetails()});}
 function lmPayParseCSV(text){
  const rows=[],line=[];let cell='',quoted=false;
@@ -7992,6 +8037,53 @@ function lmPayWorkspaceCss(){if(document.getElementById('lm-pay-workspace-css'))
 #hr-payroll-view .lm-effects-check,#hr-payroll-view .lm-effects-size{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--pw-muted)}
 #hr-payroll-view .lm-effects-pager button:disabled,#hr-payroll-view .lm-pw-btn:disabled{opacity:.5;cursor:not-allowed}
 
+#hr-payroll-view .lm-sheet-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-block:0 16px}
+#hr-payroll-view .lm-sheet-kpi{display:flex;flex-direction:column;gap:8px;min-width:0;padding:15px 16px;background:#132438;border:1px solid var(--pw-border,#28475e);border-radius:11px;min-height:100px}
+#hr-payroll-view .lm-sheet-kpi span{font-size:12px;font-weight:700;color:#a9c3d8}
+#hr-payroll-view .lm-sheet-kpi strong{font-size:clamp(17px,1.65vw,24px);font-variant-numeric:tabular-nums;font-weight:800;overflow-wrap:anywhere;color:#e0f3ff;text-align:start}
+#hr-payroll-view .lm-sheet-kpi small{font-size:11px;color:#92abc0}
+#hr-payroll-view .lm-sheet-kpi-net{border-color:#307d88;background:#13323e}
+#hr-payroll-view .lm-sheet-kpi-net strong,#hr-payroll-view .lm-sheet-net{color:#8ce5d0!important;font-weight:800}
+#hr-payroll-view .lm-sheet-filter-note{margin:-6px 0 10px}
+#hr-payroll-view .lm-sheet-toolbar{display:flex;align-items:end;flex-wrap:wrap;gap:10px;margin:0 0 14px;padding:0}
+#hr-payroll-view .lm-sheet-toolbar label:first-child{flex:1 1 220px;max-width:480px;color:#b3c9dc;font-size:12px}
+#hr-payroll-view .lm-sheet-toolbar input:not([type=file]){display:block;width:100%;margin-top:5px;min-height:40px}
+#hr-payroll-view .lm-sheet-toolbar button,#hr-payroll-view .lm-sheet-toolbar label:not(:first-child){display:inline-flex;align-items:center;justify-content:center;min-height:40px;border:1px solid #355e78;border-radius:9px;padding:9px 14px;background:#112438;color:#d5eafa;font-size:13px;cursor:pointer}
+#hr-payroll-view #lm-payroll-table{max-width:100%;overflow-x:auto!important;border:1px solid var(--pw-border,#28475e);border-radius:11px}
+#hr-payroll-view .lm-sheet-table{width:100%;min-width:710px;border-collapse:separate;border-spacing:0;font-size:13px;text-align:start;font-variant-numeric:tabular-nums}
+#hr-payroll-view .lm-sheet-table th{padding:13px 12px;background:#162d42;color:#c2d9eb;font-size:12px;font-weight:800;white-space:nowrap;border-bottom:1px solid #365769;text-align:start}
+#hr-payroll-view .lm-sheet-table td{padding:13px 12px;border-bottom:1px solid #253e50;color:#e0eef7;vertical-align:middle;text-align:start}
+#hr-payroll-view .lm-sheet-table tr:last-child td{border-bottom:0}
+#hr-payroll-view .lm-sheet-table tbody tr:nth-child(even){background:#142337}
+#hr-payroll-view .lm-sheet-table tbody tr:hover{background:#19364c}
+#hr-payroll-view .lm-sheet-table .lm-sheet-money{text-align:right;white-space:nowrap}
+#hr-payroll-view .lm-sheet-table .lm-sheet-code{color:#9ec4df;font-weight:700;white-space:nowrap;width:70px}
+#hr-payroll-view .lm-sheet-table .lm-sheet-name{min-width:165px;max-width:290px;font-weight:700;overflow-wrap:anywhere}
+#hr-payroll-view .lm-sheet-flag{display:table;color:#f5c878;font-size:11px;font-weight:500;margin-top:4px}
+#hr-payroll-view .lm-sheet-detail-btn{color:#bceaff;background:#1b4660;border:1px solid #407d99;padding:7px 13px;border-radius:8px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;min-height:32px}
+#hr-payroll-view .lm-sheet-detail-btn:hover,#hr-payroll-view .lm-sheet-detail-btn:focus-visible{background:#24617d;border-color:#75c7f4}
+#hr-payroll-view .lm-sheet-table .lm-sheet-empty{text-align:center;padding:30px;color:#9fb9cd}
+#hr-payroll-view .lm-sheet-pagination{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 0 0;font-size:12px;color:#adcae0}
+#hr-payroll-view .lm-sheet-pagination label{display:flex;align-items:center;gap:7px}
+#hr-payroll-view .lm-sheet-pagination .hr-feature-input{min-width:64px;width:auto}
+#hr-payroll-view .lm-sheet-dialog{--pw-border:#28475e;--pw-accent:#74d0ff;--pw-muted:#90abc3;--pw-bg:#101e30;--pw-active:#123c55;margin:auto;width:min(870px,calc(100vw - 26px));max-height:calc(100dvh - 30px);overflow:auto;color:#e0eef7;padding:22px;border:1px solid #375c75;border-radius:16px;background:#101e30;box-shadow:0 22px 80px #0009}
+#hr-payroll-view .lm-sheet-dialog *{box-sizing:border-box}
+#hr-payroll-view .lm-pw[dir=rtl] .lm-sheet-kpi strong,#hr-payroll-view .lm-sheet-dialog[dir=rtl] .lm-sheet-kpi strong{text-align:right}
+#hr-payroll-view .lm-sheet-dialog::backdrop{background:#020617b8}
+#hr-payroll-view .lm-sheet-dialog-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+#hr-payroll-view .lm-sheet-dialog-title h2{margin:0;font-size:21px;font-weight:800;color:#bdeaff}
+#hr-payroll-view .lm-sheet-detail-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+#hr-payroll-view .lm-sheet-detail-kpis .lm-sheet-kpi{min-height:74px;padding:12px}
+#hr-payroll-view .lm-sheet-detail-kpis .lm-sheet-kpi:last-child{border-color:#307d88;background:#13323e}
+#hr-payroll-view .lm-sheet-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#hr-payroll-view .lm-sheet-detail-field{display:flex;flex-direction:column;gap:7px;min-width:0;padding:13px;border:1px solid #29465b;border-radius:10px;background:#142438}
+#hr-payroll-view .lm-sheet-detail-field label{font-size:12px;color:#a7c4da}
+#hr-payroll-view .lm-sheet-detail-field strong{display:block;color:#e7f3ff;font-size:16px;font-weight:800;min-height:28px;overflow-wrap:anywhere}
+#hr-payroll-view .lm-sheet-detail-field .hr-feature-input{width:100%;min-height:38px}
+#hr-payroll-view .lm-sheet-detail-body>.lm-pw-btn{margin-top:12px}
+#hr-payroll-view .lm-sheet-dialog>.lm-pw-muted{margin-top:14px}
+@media(max-width:950px){#hr-payroll-view .lm-sheet-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:550px){#hr-payroll-view .lm-sheet-kpi{min-height:85px;padding:11px}#hr-payroll-view .lm-sheet-dialog{padding:14px}#hr-payroll-view .lm-sheet-detail-grid{grid-template-columns:minmax(0,1fr)}#hr-payroll-view .lm-sheet-detail-kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}#hr-payroll-view .lm-sheet-detail-kpis .lm-sheet-kpi{padding:8px}#hr-payroll-view .lm-sheet-detail-kpis strong{font-size:14px}}
 #hr-payroll-view .lm-pw-pane{min-width:0;width:100%;max-width:100%;display:flex;flex-direction:column;gap:13px}
 #hr-payroll-view .lm-pw-panel,#hr-payroll-view .lm-pw-card{min-width:0;background:var(--pw-bg);border:1px solid var(--pw-border);border-radius:13px;padding:16px}
 #hr-payroll-view .lm-pw-heading{font-size:15px;font-weight:800;color:var(--pw-accent);margin:0 0 13px}
@@ -8164,7 +8256,7 @@ function lmPayWorkspaceMoveAdmin(s,legacy){
  const getButton=action=>Array.from(filter.querySelectorAll('button')).find(b=>(b.getAttribute('onclick')||'').includes(action));
  const search=find('lm-pay-search')?.parentElement,importer=filter.querySelector('input[type=file]')?.parentElement,exporter=getButton('lmPayExport');
  if(exporter)exporter.textContent=t('تصدير المعاينة CSV','Export preview CSV');
- filter.replaceChildren(...[search,importer,exporter].filter(Boolean));sheet.append(lmPayWorkspacePanel(t('كشف الحساب — معاينة قبل الاعتماد','Calculation register — preview before approval'),filter,find('lm-pay-import-status'),find('lm-pay-summary'),find('lm-payroll-table'),find('lm-pay-pages')));
+ filter.className='lm-sheet-toolbar';filter.replaceChildren(...[search,importer,exporter].filter(Boolean));sheet.append(lmPayWorkspacePanel(t('كشف المرتبات — معاينة قبل الاعتماد','Payroll register — preview before approval'),find('lm-pay-summary'),filter,find('lm-pay-import-status'),find('lm-payroll-table'),find('lm-pay-pages')));
  const status=find('lm-pay-att-link-status'),attendance=find('lm-pay-att-preview'),radar=find('lm-ot-radar'),actions=lmPayWorkspaceEl('div','lm-pw-actions');
  lmPayEffectsMount(s,inputs,actions,status,attendance,radar);
  const settings=lmPayWorkspaceEl('dialog','lm-pw-dialog');settings.id='lm-pw-settings';settings.append(lmPayWorkspaceEl('h3','lm-pw-heading',t('إعدادات الدورة والمطابقة','Cycle settings and reconciliation')),find('lm-pay-pilot-tools'),lmPayWorkspaceButton(t('إغلاق','Close'),()=>settings.close()));root.append(settings);s.settings=settings;settings.addEventListener('close',()=>{if(lmPayWorkspaceCurrent(s))s.subtitle.textContent=lmPayWorkspaceCycleInfo(s.month);});
