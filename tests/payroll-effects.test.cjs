@@ -26,6 +26,22 @@ const run=x=>vm.runInContext(x,c);
  const window=c.lmPayReviewWindow(link,'110');assert.equal(window.from,period.start);assert.equal(window.to,period.lastAttendanceDate);assert.deepEqual(Array.from(window.dates),['2026-12-07']);assert.equal(c.lmPayReviewWindow(link,'999'),null);
  run("lmPayAttendanceReviewContext={uid:'uid',code:'110'}");c.hrActivePage='attendance';assert(c.lmPayAttendanceCodeMatches('110','110'));assert(!c.lmPayAttendanceCodeMatches('1100','110'));run('lmPayAttendanceReviewContext=null');assert(c.lmPayAttendanceCodeMatches('1100','110'));c.hrActivePage='payroll';
  console.log('PASS: exact employee review, cycle bounds, deduplicated flagged dates and normal search preserved');
+ // Exercise the attendance banner (outside payroll-scoped CSS) and its real click handler.
+ const node=(tag,cls='',label='')=>({tag,cls,textContent:label,style:{},children:[],append(...parts){this.children.push(...parts);}});
+ const els=Object.fromEntries(['lm-att-code','lm-att-from','lm-att-to','lm-att-dept','lm-att-source','lm-att-workspace'].map(id=>[id,node('div')]));
+ let banner=null,tab=null,subtab=null,scheduled=0;
+ els['lm-att-workspace'].before=x=>{banner=x;};
+ c.document={getElementById:id=>els[id]||null};c.lmAttFiltersOpen=true;c.lmAttMode=()=>{};c.lmPayWorkspaceEl=node;
+ c.lmPayWorkspaceButton=(label,fn)=>Object.assign(node('button','lm-pw-btn',label),{type:'button',onclick:fn});
+ c.showHRPage=page=>{c.hrActivePage=page;};c.lmPayWorkspace=s;
+ c.lmPayWorkspaceSelectTab=(_s,key)=>{tab=key;};c.lmPayEffectsSelect=(_s,key)=>{subtab=key;};c.lmPayAutoSchedule=()=>{scheduled++;};
+ c.hrActivePage='attendance';run(`lmPayAttendanceReviewContext={uid:'uid',code:'110',from:'2026-11-21',to:'2026-12-20',dates:[],month:'2026-12'}`);
+ assert(run('lmPayApplyAttendanceReview(lmPayAttendanceReviewContext)'));
+ const back=banner.children.at(-1).children[0];assert.equal(back.tag,'button');assert.equal(back.type,'button');assert.equal(back.id,'lm-pay-att-return-btn');assert(back.className.includes('portal-action-btn'));assert(back.style.cssText.includes('linear-gradient'));assert(back.style.cssText.includes('min-height:43px'));
+ assert.equal(els['lm-att-code'].value,'110');back.onclick();assert.equal(c.hrActivePage,'payroll');assert.equal(tab,'inputs');assert.equal(subtab,'attendance');assert.equal(scheduled,1);
+ back.onclick();assert.equal(scheduled,1);assert.equal(run('lmPayAttendanceReviewContext'),null);
+ console.log('PASS: stand-alone styled Attendance return button, same cycle and input tab, stale callback blocked');
+
  closed=false;assert.equal(await c.lmPayEffectsApprove(s),false);assert.equal(writes.length,0);
  closed=true;valid=false;assert.equal(await c.lmPayEffectsApprove(s),false);assert.equal(writes.length,0);valid=true;
  confirm=false;assert.equal(await c.lmPayEffectsApprove(s),false);assert.equal(writes.length,0);

@@ -8316,10 +8316,15 @@ function lmPayApplyAttendanceReview(ctx){
  banner.append(lmPayWorkspaceEl('p','text-sky-300 font-bold',t('مراجعة مؤثرات الموظف','Payroll input review')+' '+ctx.code+' — '+ctx.from+' → '+ctx.to));
  if(ctx.dates.length)banner.append(lmPayWorkspaceEl('p','text-sm text-slate-400',t('الأيام المحددة للمراجعة: ','Dates flagged for review: ')+ctx.dates.join('، ')));
  const actions=lmPayWorkspaceEl('div','flex flex-wrap gap-2 mt-2');
- actions.append(lmPayWorkspaceButton(t('العودة إلى المؤثرات','Back to payroll inputs'),()=>{
+ const back=lmPayWorkspaceButton(t('العودة إلى المؤثرات','Back to payroll inputs'),()=>{
   if(ctx!==lmPayAttendanceReviewContext||ctx.uid!==portalAuth.currentUser?.uid)return;
   lmPayAttendanceReviewContext=null;showHRPage('payroll');const s=lmPayWorkspace;if(lmPayWorkspaceCurrent(s)&&s.month===ctx.month){lmPayWorkspaceSelectTab(s,'inputs');lmPayEffectsSelect(s,'attendance');lmPayAutoSchedule();}
- },true));banner.append(actions);host.before(banner);return true;
+ },true);
+ // This button lives on Attendance, not inside #hr-payroll-view.
+ // Use the shared attendance action style and a self-contained visual fallback.
+ back.id='lm-pay-att-return-btn';back.className='portal-action-btn px-4 py-3 rounded-xl';
+ back.style.cssText='display:inline-flex;align-items:center;justify-content:center;min-height:43px;padding:10px 21px;border-radius:11px;border:1px solid #56b5df;background:linear-gradient(135deg,#187fac,#174e77);color:#f0f9ff;font:inherit;font-size:0.95rem;font-weight:800;cursor:pointer;box-shadow:0 3px 12px #0a83b52b;';
+ actions.append(back);banner.append(actions);host.before(banner);return true;
 }
 
 /* Reconcile the same employee cohort used by every payroll calculation against the
