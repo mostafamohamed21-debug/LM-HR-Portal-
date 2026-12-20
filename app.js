@@ -8228,6 +8228,54 @@ function lmPayCyclePage(rows,query,page,size){
  const count=filtered.length,pages=Math.max(1,Math.ceil(count/size)),current=Math.max(1,Math.min(pages,page)),offset=(current-1)*size;
  return {filtered,rows:filtered.slice(offset,offset+size),count,pages,page:current,offset};
 }
+// Approval presentation and final-only export. The calculation and transition engine is unchanged.
+function lmPayApprovalSteps(source,entry,submission,finance,directorReturn,final,stage){
+ const t=hrText,done=n=>({state:'done',at:n}),waiting={state:'waiting',at:null},active={state:'current',at:null},returned=n=>({state:'returned',at:n});
+ const validSubmission=!!entry&&submission?.draftVersion===entry.updatedAt;
+ const validFinance=validSubmission&&finance?.decision==='APPROVED';
+ let states=[source?done(source.publishedAt):active,waiting,waiting,waiting];
+ if(source){
+  if(stage==='INPUTS_RETURNED')states=[returned(null),waiting,waiting,waiting];
+  else if(stage==='INPUTS_CORRECTED'||stage==='SUPERSEDED')states=[done(source.publishedAt),validSubmission?done(submission.at):waiting,validFinance?done(finance.at):waiting,waiting];
+  else if(stage==='RETURNED')states=[done(source.publishedAt),returned(directorReturn?.at||finance?.at),validFinance?done(finance.at):finance?.decision==='RETURNED'?returned(finance.at):waiting,directorReturn?returned(directorReturn.at):waiting];
+  else if(validSubmission)states=[done(source.publishedAt),done(submission.at),validFinance?done(finance.at):active,validFinance?(stage==='FINAL'?done(final?.at):active):waiting];
+  else states[1]=active;
+ }
+ return [[t('الموارد البشرية','Human Resources'),t('اعتماد المؤثرات','Approve inputs')],[t('مسؤول الأجور','Payroll specialist'),t('إعداد وإرسال الكشف','Prepare and submit register')],[t('مديرة الحسابات','Accounting manager'),t('مراجعة واعتماد الحسابات','Review and approve')],[t('المدير التجاري والفني','Commercial & Technical Director'),t('الاعتماد النهائي','Final approval')]].map(([role,label],i)=>({role,label,...states[i]}));
+}
+function lmPayApprovalTimeline(source,entry,submission,finance,directorReturn,final,stage){
+ const t=hrText,box=lmPayWorkspaceEl('div','lm-approval-track');
+ box.setAttribute('aria-label',t('مراحل اعتماد النسخة','Revision approval stages'));
+ for(const step of lmPayApprovalSteps(source,entry,submission,finance,directorReturn,final,stage)){
+  const el=lmPayWorkspaceEl('article','lm-approval-step '+step.state),state=t(({done:'تم الاعتماد',current:'قيد الإجراء',waiting:'بانتظار',returned:'مرتجعة'})[step.state],({done:'Complete',current:'In progress',waiting:'Pending',returned:'Returned'})[step.state]);
+  el.append(lmPayWorkspaceEl('span','lm-approval-state',(step.state==='done'?'✓  ':'')+state),lmPayWorkspaceEl('strong','',step.role),lmPayWorkspaceEl('span','',step.label));
+  if(Number.isFinite(step.at)&&step.at>0)el.append(lmPayWorkspaceEl('small','lm-pw-muted',new Date(step.at).toLocaleString(currentLang==='ar'?'ar-EG':'en-GB',{timeZone:'Africa/Cairo',dateStyle:'short',timeStyle:'short'})));
+  box.append(el);
+ }
+ return box;
+}
+function lmPayFinalExportRows(source,draft,submission,finance,directorReturn,final,id,requests){
+ if(!source||!draft||!final||final.batch!==id||lmPayCyclePending(source,requests)||draft.sourceVersion!==source.publishedAt||!submission||submission.draftVersion!==draft.updatedAt||finance?.decision!=='APPROVED'||directorReturn||!Number.isFinite(final.at)||final.at<=0)throw Error('FINAL_REVISION_NOT_VERIFIED');
+ const rows=lmPayrollCycleRows(source,draft);
+ if(!Object.keys(rows).length)throw Error('EMPTY_FINAL_REGISTER');
+ return rows;
+}
+function lmPayFinalRegisterCsv(month,id,final,rows){
+ const t=hrText,cols=[
+ ['gross','الأجر الشامل','Gross'],['insurance','أجر الاشتراك التأميني','Insurance wage'],...Object.entries(LM_PC_MANUAL).map(([k,[ar,en]])=>[k,ar,en]).filter(([k])=>!['loan','medical'].includes(k)),
+ ['overtime','الإضافي','Overtime'],['penalty','الجزاءات','Penalties'],['loan','السلف','Loans'],['medical','الخصم الطبي','Medical'],['absence','الغياب','Absence'],['lateness','التأخير','Lateness']
+ ];
+ const calc=[['earning','إجمالي الاستحقاقات','Earnings'],['insuranceEmployee','اشتراك الموظف','Employee insurance'],['employerInsurance','اشتراك الشركة','Employer insurance'],['tax','ضريبة الدخل','Income tax'],['martyrs','صندوق الشهداء','Martyrs fund'],['deductions','إجمالي الاستقطاعات','Deductions'],['net','صافي المرتب','Net pay']];
+ const lines=[[t('الكود','Code'),t('الموظف','Employee'),...cols.map(([,ar,en])=>t(ar,en)),...calc.map(([,ar,en])=>t(ar,en)),t('الدورة','Cycle'),t('مرجع النسخة','Revision'),t('تاريخ الاعتماد النهائي (UTC)','Final approval (UTC)'),t('الحالة','Status')]];
+ const money=n=>{if(!Number.isFinite(n))throw Error('INVALID_FINAL_AMOUNT');return n.toFixed(2);};
+ for(const [code,row] of Object.entries(rows).sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true})))lines.push([code,row.name,...cols.map(([k])=>money(row.input[k])),...calc.map(([k])=>money(row.calc[k])),month,id,new Date(final.at).toISOString(),t('معتمد نهائياً','FINAL_APPROVED')]);
+ const cell=v=>{let str=String(v??'');if(/^[\s]*[=+@-]/.test(str))str="'"+str;return '"'+str.replace(/"/g,'""')+'"';};
+ return '\uFEFF'+lines.map(row=>row.map(cell).join(',')).join('\r\n');
+}
+function lmPayFinalRegisterDownload(month,id,final,rows){
+ const blob=new Blob([lmPayFinalRegisterCsv(month,id,final,rows)],{type:'text/csv;charset=utf-8'}),a=document.createElement('a'),url=URL.createObjectURL(blob);
+ a.href=url;a.download='payroll_final_'+month+'_'+id+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
 async function lmPayrollCycleWorkspace(host,context=null){
  const t=hrText,uid=portalAuth.currentUser?.uid,initialMonth=context?.month||lmPayrollState.month||essCairoDay(Date.now()).slice(0,7);
  const alive=()=>host.isConnected&&portalAuth.currentUser?.uid===uid&&(!context||lmPayWorkspaceCurrent(context)&&context.month===initialMonth);
@@ -8263,7 +8311,7 @@ async function lmPayrollCycleWorkspace(host,context=null){
   const a=await checkView(action),[liveSource,liveDraft,liveSubs,liveFin,liveReturns,liveFinal,returnState]=await Promise.all([value(path(0,'',cycle)),id?value(path(1,id,cycle)):Promise.resolve(null),value(path(2,'',cycle)),value(path(3,'',cycle)),value(path(4,'',cycle)),value(path(5,'',cycle)),lmPayCycleReturnRecords(cycle)]);
   const liveState=lmPayCycleRevisionState(id,{[id]:liveDraft},liveSubs,liveFin,liveReturns,liveFinal,liveSource,returnState.requests);
   if(!active()||month.value!==cycle||id!==selected||v!==version||liveSource?.publishedAt!==sourceVersion||!sourceVersion||lmPayCyclePending(liveSource,returnState.requests)||returnState.supported!==returnSupported||id&&(liveDraft?.updatedAt!==entry?.updatedAt||liveDraft?.sourceVersion!==entry?.sourceVersion)||!!liveFinal!==!!final||liveFinal?.batch!==final?.batch||expected&&liveState!==expected)throw Error('PAYROLL_REVISION_CHANGED — '+t('حدّث الدورة قبل المتابعة','Refresh the cycle before continuing'));
-  return {a,cycle,id,entry:liveDraft,liveFinal,sourceVersion,returnSupported:returnState.supported,go:()=>active()&&month.value===cycle&&selected===id&&version===v&&portalAuth.currentUser?.uid===uid};
+  return {a,cycle,id,entry:liveDraft,liveFinal,liveSource,liveSubs,liveFin,liveReturns,liveRequests:returnState.requests,sourceVersion,returnSupported:returnState.supported,go:()=>active()&&month.value===cycle&&selected===id&&version===v&&portalAuth.currentUser?.uid===uid};
  }
  function action(where,label,fn,primary=false){
   const b=lmPayWorkspaceButton(label,async()=>{
@@ -8295,7 +8343,12 @@ async function lmPayrollCycleWorkspace(host,context=null){
  }
  function draw(){
   if(!active())return;body.replaceChildren();
-  const actions=lmPayWorkspaceEl('div','lm-pw-actions');body.append(actions);
+  const actions=lmPayWorkspaceEl('div','lm-pw-actions'),approvalMode=mode()==='approval'||!context;
+  if(approvalMode){
+   const stage=selected?state(selected):activeSource?'DRAFT':'NO_SOURCE';
+   body.append(lmPayApprovalTimeline(source,drafts[selected],subs[selected],fin[selected],returns[selected],final?.batch===selected?final:null,stage));
+  }
+  body.append(actions);
   if(!activeSource){body.append(lmPayWorkspaceEl('p','lm-pw-notice',t('لم تعتمد الموارد البشرية مؤثرات هذه الدورة بعد.','HR has not approved the inputs for this cycle yet.')));
    if(portalIsAdmin()&&context)actions.append(lmPayWorkspaceButton(t('الانتقال إلى المؤثرات','Open payroll inputs'),()=>lmPayWorkspaceSelectTab(context,'inputs'),true));return;}
   if(final&&!drafts[final.batch]){tell(t('النسخة المعتمدة غير متاحة؛ لا يمكن عرض كشف بديل','Final revision unavailable; no alternative register will be displayed'),true);return;}
@@ -8367,6 +8420,14 @@ async function lmPayrollCycleWorkspace(host,context=null){
    action(actions,t('إرجاع لمسؤول الأجور','Return to payroll'),()=>decision('RETURNED'));
    if(returnSupported)action(actions,t('إرجاع المؤثرات للموارد البشرية','Return inputs to HR'),()=>decision('INPUTS'));
   }
+  if(approval&&st==='FINAL'&&can('finance_approve'))action(actions,t('تصدير الكشف النهائي','Export final register'),async()=>{
+   const c=await current('finance_approve','FINAL');
+   const rows=lmPayFinalExportRows(c.liveSource,c.entry,c.liveSubs?.[c.id],c.liveFin?.[c.id],c.liveReturns?.[c.id],c.liveFinal,c.id,c.liveRequests);
+   // Re-check permission and scope after asynchronous reads, before releasing the approved register.
+   await checkView('finance_approve');if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');
+   lmPayFinalRegisterDownload(c.cycle,c.id,c.liveFinal,rows);
+   tell(t('تم إعداد ملف الكشف النهائي المعتمد.','Approved final register file prepared.'));
+  },true);
   if(approval&&st==='FINAL'&&can('final_approve'))action(actions,t('نشر صافي وشامل الدورة','Publish approved gross and net'),async()=>{
    if(!await lmPayrollCycleConfirm(t('نشر مبالغ النسخة المعتمدة فقط دون إجراء تحويل بنكي؟','Publish approved amounts only, without bank transfer?')))return;
    const c=await current('final_approve','FINAL'),rows=lmPayrollCycleRows(source,c.entry),published=await value('payroll_published')||{},updates={};
@@ -8375,9 +8436,17 @@ async function lmPayrollCycleWorkspace(host,context=null){
   });
   if(context&&sheet&&context.panes.approval)actions.append(lmPayWorkspaceButton(t('الاعتمادات','Approvals'),()=>lmPayWorkspaceSelectTab(context,'approval')));
   if(context&&approval&&context.panes.sheet)actions.append(lmPayWorkspaceButton(t('كشف المرتبات','Payroll register'),()=>lmPayWorkspaceSelectTab(context,'sheet')));
+  if(approval&&st==='FINAL')body.append(lmPayWorkspaceEl('p','lm-pw-notice',t('الدورة معتمدة نهائيًا ومقفلة · تصدير الكشف المعتمد من صلاحية اعتماد الحسابات فقط.','Cycle finally approved and locked · final export requires Finance approval permission.')));
+  if(approval&&final&&st!=='FINAL')body.append(lmPayWorkspaceEl('p','lm-pw-notice',t('نسخة أرشيفية — الكشف النهائي متاح فقط عند اختيار النسخة المعتمدة.','Historical revision — final export is available only for the approved revision.')));
   let rows;try{rows=lmPayrollCycleRows(source,{rows:changes});}catch(e){actions.replaceChildren();tell(e.message,true);return;}
   if(edit)body.append(lmPayWorkspaceEl('p','lm-pw-muted',t('التعديل متاح للبنود اليدوية فقط؛ المؤثرات والأجر المعتمدان للعرض.','Only manual items can be edited; approved inputs and wages are read-only.')));
   const cards=lmPayWorkspaceEl('div','lm-sheet-kpis'),toolbar=lmPayWorkspaceEl('div','lm-sheet-toolbar'),search=lmPayWorkspaceEl('input','hr-feature-input'),table=lmPayWorkspaceEl('div','lm-dir-table'),pager=lmPayWorkspaceEl('div','lm-sheet-pagination');
+  if(context&&approval){
+   for(const [label,val,net] of [[t('عدد الموظفين','Employees'),Object.keys(rows).length,false],[t('إجمالي الاستحقاقات','Earnings'),lmPayMoney(lmPayRound(Object.values(rows).reduce((n,r)=>n+r.calc.earning,0))),false],[t('إجمالي الاستقطاعات','Deductions'),lmPayMoney(lmPayRound(Object.values(rows).reduce((n,r)=>n+r.calc.deductions,0))),false],[t('إجمالي الصافي','Net pay'),lmPayMoney(lmPayRound(Object.values(rows).reduce((n,r)=>n+r.calc.net,0))),true]]){
+    const card=lmPayWorkspaceEl('article','lm-sheet-kpi'+(net?' lm-sheet-kpi-net':''));card.append(lmPayWorkspaceEl('span','',label),lmPayWorkspaceEl('strong','',String(val)));cards.append(card);
+   }
+   body.append(cards);return;
+  }
   search.type='search';search.placeholder=t('بحث بالكود أو الاسم','Search code or name');search.value=query;toolbar.append(search);body.append(cards,toolbar,table,pager);
   function renderTable(){
    const v=lmPayCyclePage(rows,query,page,size);page=v.page;
@@ -8481,6 +8550,19 @@ function lmPayWorkspaceCss(){if(document.getElementById('lm-pay-workspace-css'))
 #hr-payroll-view .lm-effects-check,#hr-payroll-view .lm-effects-size{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--pw-muted)}
 #hr-payroll-view .lm-effects-pager button:disabled,#hr-payroll-view .lm-pw-btn:disabled{opacity:.5;cursor:not-allowed}
 
+#hr-payroll-view .lm-approval-track{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 16px}
+#hr-payroll-view .lm-approval-step{display:flex;flex-direction:column;gap:7px;background:#132438;border:1px solid #28475e;border-radius:11px;padding:14px;min-width:0;font-size:12px;color:#a7c4da}
+#hr-payroll-view .lm-approval-step strong{font-size:14px;color:#e1f4ff;line-height:1.45}
+#hr-payroll-view .lm-approval-state{font-weight:800;color:#90abc3}
+#hr-payroll-view .lm-approval-step.done{border-color:#317d72;background:#122d34}
+#hr-payroll-view .lm-approval-step.done .lm-approval-state{color:#8ce5d0}
+#hr-payroll-view .lm-approval-step.current{border-color:#69c7ee;background:#123c55}
+#hr-payroll-view .lm-approval-step.current .lm-approval-state{color:#b9ecff}
+#hr-payroll-view .lm-approval-step.returned{border-color:#b58b48;background:#302b27}
+#hr-payroll-view .lm-approval-step.returned .lm-approval-state{color:#f2c77b}
+#hr-payroll-view .lm-approval-track + .lm-pw-actions{margin-bottom:12px}
+@media(max-width:900px){#hr-payroll-view .lm-approval-track{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:460px){#hr-payroll-view .lm-approval-track{grid-template-columns:minmax(0,1fr)}}
 #hr-payroll-view .lm-sheet-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-block:0 16px}
 #hr-payroll-view .lm-sheet-kpi{display:flex;flex-direction:column;gap:8px;min-width:0;padding:15px 16px;background:#132438;border:1px solid var(--pw-border,#28475e);border-radius:11px;min-height:100px}
 #hr-payroll-view .lm-sheet-kpi span{font-size:12px;font-weight:700;color:#a9c3d8}
