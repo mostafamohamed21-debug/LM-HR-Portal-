@@ -127,11 +127,11 @@ async function lmPortalRequirePermission(module,action){
 let lmPortalNavigationAccess=null;
 async function lmPortalEnterOriginalWorkspace(code,user){
  const ref=db.ref('portal_access/'+user.uid);
- const pages=['dashboard','employees','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions','disciplinary','forms-library'];
+ const pages=['dashboard','employees','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions','disciplinary','forms-library','milk-operation'];
  const initial=(await ref.once('value')).val();
  if(portalAuth.currentUser?.uid!==user.uid)throw Error('ACCESS_DENIED');
  if(!initial||String(initial.code)!==code||!pages.some(p=>lmPortalCanOpenPage(p,initial)))throw Error('ACCESS_DENIED');
- lmPortalNavigationAccess=initial;
+ lmPortalNavigationAccess=initial;lmMilkOpMountNavigation();
  allEmployees=[];lmPortalDashboardRows=null;
  currentUserData={code,name:code};
  portalInitialized=true;
@@ -1340,11 +1340,12 @@ function showHRPage(page){
     }
     if(page!=='employees' && fahdHasUnsavedChanges()&&!window.fahdNavigationApproved){fahdGuardNavigation(()=>showHRPage(page));return;}
 
-    if(!['dashboard','employees','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','accounts','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions','disciplinary','forms-library'].includes(page))return;
+    if(!['dashboard','employees','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','accounts','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions','disciplinary','forms-library','milk-operation'].includes(page))return;
+    lmMilkOpMountNavigation();
     if(hrActivePage==='attendance'&&page!=='attendance')lmPayAttendanceReviewContext=null;
     hrActivePage=page;
     if(portalInitialized&&portalAuth.currentUser)sessionStorage.setItem('lm_active_page',page);
-    ['dashboard','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','accounts','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions','disciplinary','forms-library'].forEach(p=>document.getElementById('hr-'+p+'-view')?.classList.toggle('hidden',p!==page));
+    ['dashboard','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','accounts','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions','disciplinary','forms-library','milk-operation'].forEach(p=>document.getElementById('hr-'+p+'-view')?.classList.toggle('hidden',p!==page));
     const list=document.getElementById('employees-list-view'),profile=document.getElementById('employee-profile-view');
     if(page==='employees'){if(activeEmployeeCode!==null){if(profile){profile.classList.remove('hidden');profile.style.display='block';}if(list){list.classList.add('hidden');list.style.display='none';}}else{if(list){list.classList.remove('hidden');list.style.display='block';}if(profile){profile.classList.add('hidden');profile.style.display='none';}}}
     else {if(list){list.classList.add('hidden');list.style.display='none';}if(profile){profile.classList.add('hidden');profile.style.display='none';}}
@@ -1361,6 +1362,7 @@ function renderHRWorkspace(){
     if(hrActivePage==='service-center') lm29ServiceCenter();
     if(hrActivePage==='accounts') lmAccountsPage();
     if(hrActivePage==='forms-library')lmFormsLibrary();
+    if(hrActivePage==='milk-operation')lmMilkOperationPage();
     if(['clinic','complaints','chat'].includes(hrActivePage)) lmPhase2Standalone(hrActivePage);
     if(hrActivePage==='missions') lmMissionPage();
     if(hrActivePage==='recruitment') lm29Recruitment();
@@ -3847,9 +3849,9 @@ function lmPhase2Standalone(page){
  const item=items[page];if(!item)return;
  el.innerHTML=`<div class="mb-5"><h1 class="text-2xl font-bold text-sky-200">${hrText(item[0],item[1])}</h1></div><div class="glass-card rounded-2xl p-6 border border-sky-500/20"><p class="text-slate-200">${hrText(item[2],item[3])}</p><p class="text-sm text-amber-200 mt-4">${hrText('الواجهة جاهزة للتوسع — لا توجد عمليات على Firebase من هذه الصفحة.','UI ready for future work — this page performs no Firebase operations.')}</p></div>`;
 }
-const LM_PORTAL_PERMISSION_MODULES=Object.freeze([['contract-renewals','تجديد العقود','Contract renewals'],['payroll-cycle','دورة إعداد واعتماد المرتبات','Payroll cycle approval'],['forms-library','مكتبة النماذج','Forms library'],['milk-bonus','حافز اللبن','Milk incentive'],["dashboard","لوحة التحكم","Dashboard"],["notifications","الإشعارات","Notifications"],["appraisal","تقييم الأداء","Appraisal"],["bradford","برادفورد","Bradford"],["service-center","مركز خدمات الموظفين","Service center"],["recruitment","التوظيف","Recruitment"],["complaints","الشكاوى","Complaints"],["chat","التواصل","Chat"],["disciplinary","الجزاءات","Disciplinary"],['employees','الملفات الوظيفية','Employees'],['attendance','الحضور والانصراف','Attendance'],['payroll','المرتبات','Payroll'],['leave','الإجازات','Leave'],['permissions','الأذون','Permissions'],['missions','المأموريات','Missions'],['security','بوابة الأمن','Security gate'],['visitors','الزائرين','Visitors'],['security_reports','تقارير الأمن','Security reports'],['clinic','العيادة','Clinic'],['reports','التقارير','Reports'],['decisions','القرارات','Decisions']]);
+const LM_PORTAL_PERMISSION_MODULES=Object.freeze([['milk-operation','تشغيل خط اللبن','Milk line operation'],['contract-renewals','تجديد العقود','Contract renewals'],['payroll-cycle','دورة إعداد واعتماد المرتبات','Payroll cycle approval'],['forms-library','مكتبة النماذج','Forms library'],['milk-bonus','حافز اللبن','Milk incentive'],["dashboard","لوحة التحكم","Dashboard"],["notifications","الإشعارات","Notifications"],["appraisal","تقييم الأداء","Appraisal"],["bradford","برادفورد","Bradford"],["service-center","مركز خدمات الموظفين","Service center"],["recruitment","التوظيف","Recruitment"],["complaints","الشكاوى","Complaints"],["chat","التواصل","Chat"],["disciplinary","الجزاءات","Disciplinary"],['employees','الملفات الوظيفية','Employees'],['attendance','الحضور والانصراف','Attendance'],['payroll','المرتبات','Payroll'],['leave','الإجازات','Leave'],['permissions','الأذون','Permissions'],['missions','المأموريات','Missions'],['security','بوابة الأمن','Security gate'],['visitors','الزائرين','Visitors'],['security_reports','تقارير الأمن','Security reports'],['clinic','العيادة','Clinic'],['reports','التقارير','Reports'],['decisions','القرارات','Decisions']]);
 const LM_PORTAL_PERMISSION_ACTIONS=Object.freeze([['view','عرض','View'],['create','إضافة','Create'],['edit','تعديل','Edit'],['delete','حذف','Delete'],['approve','اعتماد','Approve'],['submit','إرسال للمراجعة','Submit'],['finance_approve','اعتماد الحسابات','Finance approval'],['final_approve','الاعتماد النهائي','Final approval']]);
-function lmPortalEligibleAction(module,action){if(module==='contract-renewals')return ['view','approve'].includes(action);return !['submit','finance_approve','final_approve'].includes(action)||['payroll-cycle','milk-bonus'].includes(module);}
+function lmPortalEligibleAction(module,action){if(module==='milk-operation')return ['view','create','edit','approve'].includes(action);if(module==='contract-renewals')return ['view','approve'].includes(action);return !['submit','finance_approve','final_approve'].includes(action)||['payroll-cycle','milk-bonus'].includes(module);}
 function lmPortalPermissionMatrix(){
  return '<div class="overflow-x-auto mt-4"><table class="w-full text-sm"><thead><tr><th>'+hrText('الوظيفة','Module')+'</th>'+LM_PORTAL_PERMISSION_ACTIONS.map(a=>'<th class="p-2">'+hrText(a[1],a[2])+'</th>').join('')+'</tr></thead><tbody>'+LM_PORTAL_PERMISSION_MODULES.map(m=>'<tr class="border-b border-slate-700"><td class="p-2">'+hrText(m[1],m[2])+'</td>'+LM_PORTAL_PERMISSION_ACTIONS.map(a=>'<td class="text-center p-2"><input type="checkbox" data-portal-module="'+m[0]+'" data-portal-action="'+a[0]+'" aria-label="'+hrText(m[1],m[2])+' '+hrText(a[1],a[2])+'" disabled></td>').join('')+'</tr>').join('')+'</tbody></table></div><p class="text-xs text-amber-300 mt-2">'+hrText('اختر الموظف وحدد صلاحياته — التنفيذ الفعلي مرتبط بقواعد كل وظيفة','Select an employee and configure permissions — enforcement depends on module rules')+'</p>';
 }
@@ -7991,7 +7993,7 @@ async function lmMilkWorkspace(host){
   if((stage==='FINANCE'&&lmMilkAccess(lmPortalNavigationAccess,'finance_approve')||stage==='DIRECTOR'&&lmMilkAccess(lmPortalNavigationAccess,'final_approve'))){button(t('اعتماد الدفعة','Approve batch'),()=>decision(true));button(t('إعادة للتعديل','Return for correction'),()=>decision(false),'portal-ghost-btn');}
   if(id)button(t('تصدير كشف الدفعة CSV','Export batch CSV'),()=>lmMilkDownload(state,selected,source,month.value,stage),'portal-ghost-btn');
  }
- month.onchange=()=>load();picker.onchange=()=>selectBatch(picker.value);el('[data-refresh]').onclick=()=>load(id);await load();
+ month.onchange=()=>load();picker.onchange=()=>selectBatch(picker.value);el('[data-refresh]').onclick=()=>load(id);lmMilkOpPayrollPanel(host);await load();
 }
 (function(){
  const payroll=lmAnnualRaisePreview;lmAnnualRaisePreview=function(){payroll();lmMilkMount();};
@@ -9280,4 +9282,168 @@ async function lmRenewalRequireManagerDecision(emp,start){
  if(review?.decision!=='RENEW')throw Error(hrText('يلزم إقرار مدير الإدارة بالتجديد قبل إصدار العقد الجديد.','Manager renewal confirmation is required before issuing the new contract.'));
  if(!lmRenewalDate(start)||start<=end)throw Error(hrText('يجب أن تبدأ مدة التجديد بعد انتهاء العقد الحالي.','Renewal must start after the current contract ends.'));
  return end;
+}
+
+
+/* Milk line operation calendar — Phase 1. No payroll amounts or attendance calculations here. */
+const LM_MO_ROOT='milk_operation_months';
+function lmMilkOpMonth(month){
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')||month.slice(0,4)==='0000')throw Error('INVALID_CALENDAR_MONTH');
+ const y=Number(month.slice(0,4)),m=Number(month.slice(5)),leap=y%4===0&&(y%100!==0||y%400===0);
+ return Array.from({length:[31,leap?29:28,31,30,31,30,31,31,30,31,30,31][m-1]},(_,i)=>month+'-'+String(i+1).padStart(2,'0'));
+}
+function lmMilkOpExpand(month,periods){
+ const calendar=lmMilkOpMonth(month),allowed=new Set(calendar),days={};
+ for(const p of periods){
+  if(!allowed.has(p.start)||!allowed.has(p.end)||p.start>p.end)throw Error(hrText('الفترة يجب أن تكون داخل الشهر المختار وتاريخ البداية لا يتجاوز النهاية','Each period must be inside the chosen month, start before or equal to end'));
+  for(const d of calendar)if(d>=p.start&&d<=p.end)days[d.slice(-2)]=true;
+ }
+ return days;
+}
+function lmMilkOpPeriods(month,days){
+ const calendar=lmMilkOpMonth(month),out=[];let open=null;
+ for(const day of calendar){if(days?.[day.slice(-2)]===true){if(!open){open={start:day,end:day};out.push(open);}else open.end=day;}else open=null;}
+ return out;
+}
+function lmMilkOpRecord(month,periods,uid,previousVersion,baseBatch,stamp){
+ const days=lmMilkOpExpand(month,periods);
+ if(!Object.keys(days).length)throw Error(hrText('حدد فترة تشغيل واحدة على الأقل','Select at least one operating period'));
+ return {days,actorUid:uid,updatedAt:stamp,previousVersion:previousVersion||0,baseBatch:baseBatch||''};
+}
+function lmMilkOpVerified(month,head,approval,draft){
+ if(!head?.batch||!approval||!draft||approval.draftVersion!==draft.updatedAt||head.at!==approval.at||head.actorUid!==approval.actorUid||head.previousBatch!==draft.baseBatch)throw Error('OPERATING_REPORT_NOT_VERIFIED');
+ const periods=lmMilkOpPeriods(month,draft.days),days=lmMilkOpExpand(month,periods);
+ if(!Object.keys(days).length||Object.keys(days).length!==Object.keys(draft.days||{}).length)throw Error('INVALID_OPERATING_DAYS');
+ return {batch:head.batch,at:approval.at,actorUid:approval.actorUid,periods,count:Object.keys(days).length,days};
+}
+function lmMilkOpAllowed(access,action='view'){return lmPortalHasPermission(access,'milk-operation',action);}
+async function lmMilkOpRequire(module,action='view'){
+ if(portalIsAdmin()){if(action==='view')return {uid:portalAuth.currentUser.uid,role:'admin'};throw Error('ACCESS_DENIED');}
+ const a=await lmPortalRequirePermission(module,action),live=(await db.ref('portal_access/'+a.uid).once('value')).val();
+ if(portalAuth.currentUser?.uid!==a.uid||!(module==='milk-operation'?lmMilkOpAllowed(live,action):lmMilkAccess(live,action)))throw Error('ACCESS_DENIED');
+ return a;
+}
+function lmMilkOpMountNavigation(){
+ const nav=document.querySelector('.hr-nav[data-page="payroll"]'),anchor=document.getElementById('hr-payroll-view');
+ if(!nav||!anchor)return;
+ let button=document.querySelector('.hr-nav[data-page="milk-operation"]');
+ if(!button){
+  button=document.createElement('button');button.type='button';button.className=nav.className.replace(/\bactive\b/g,'').trim();button.dataset.page='milk-operation';
+  // Hidden by default: the normal account navigation matrix governs visibility.
+  button.hidden=true;button.style.setProperty('display','none','important');
+  button.innerHTML='<span class="hr-side-icon" aria-hidden="true">🏭</span><span class="nav-text" data-ar="تشغيل خط اللبن" data-en="Milk line operation"></span>';
+  button.onclick=()=>showHRPage('milk-operation');nav.after(button);
+ }
+ button.querySelector('.nav-text').textContent=hrText('تشغيل خط اللبن','Milk line operation');
+ const visible=portalIsAdmin()||lmMilkOpAllowed(lmPortalNavigationAccess);button.hidden=!visible;if(visible)button.style.removeProperty('display');else button.style.setProperty('display','none','important');
+ if(!document.getElementById('hr-milk-operation-view')){const view=document.createElement('section');view.id='hr-milk-operation-view';view.className='hidden';anchor.after(view);}
+}
+function lmMilkOpElement(tag,cls='',value=''){const el=document.createElement(tag);el.className=cls;el.textContent=value;return el;}
+function lmMilkOpButton(label,fn,primary=false){const button=lmMilkOpElement('button',primary?'portal-action-btn px-4 py-2 rounded-xl':'portal-ghost-btn px-4 py-2 rounded-xl',label);button.type='button';button.onclick=fn;return button;}
+function lmMilkOpPeriodTable(month,periods,remove){
+ const t=hrText,box=lmMilkOpElement('div','overflow-x-auto'),table=lmMilkOpElement('table','hr-feature-table w-full'),thead=lmMilkOpElement('thead'),heading=lmMilkOpElement('tr'),body=lmMilkOpElement('tbody');
+ for(const label of [t('من','From'),t('إلى','To'),t('أيام التشغيل','Operating days'),...(remove?[t('إجراء','Action')]:[])])heading.append(lmMilkOpElement('th','p-2',label));
+ thead.append(heading);table.append(thead,body);
+ periods.forEach((p,i)=>{const row=lmMilkOpElement('tr');for(const value of [p.start,p.end,Object.keys(lmMilkOpExpand(month,[p])).length])row.append(lmMilkOpElement('td','p-2',String(value)));if(remove){const cell=lmMilkOpElement('td','p-2');cell.append(lmMilkOpButton(t('إزالة','Remove'),()=>remove(i)));row.append(cell);}body.append(row);});
+ box.append(table);return box;
+}
+function lmMilkOpReportView(month,model,returned){
+ const t=hrText,box=lmMilkOpElement('div','glass-card rounded-xl p-4 space-y-3');
+ box.append(lmMilkOpElement('h3','font-bold text-sky-200',t('بيان تشغيل خط اللبن المعتمد','Approved milk operation report')));
+ if(!model){box.append(lmMilkOpElement('p','text-slate-300',t('لا يوجد بيان معتمد لهذا الشهر','No approved report for this month')));return box;}
+ box.append(lmMilkOpElement('p',returned?'text-amber-300':'text-emerald-300',returned?t('مرتجع للتصحيح — النسخة السابقة للعرض فقط','Returned for correction — previous revision is read-only'):t('معتمد من الإنتاج — للعرض فقط','Approved by Production — read only')));
+ box.append(lmMilkOpElement('p','text-sky-200 font-bold',t('إجمالي أيام التشغيل: ','Operating days: ')+model.count));
+ box.append(lmMilkOpPeriodTable(month,model.periods));
+ box.append(lmMilkOpElement('p','text-xs text-slate-400',t('الاعتماد: ','Approved: ')+new Date(model.at).toLocaleString(currentLang==='ar'?'ar-EG':'en-GB',{timeZone:'Africa/Cairo'})));
+ if(returned)box.append(lmMilkOpElement('p','text-amber-300',t('سبب الإرجاع: ','Return reason: ')+returned.note));
+ return box;
+}
+async function lmMilkOpReadApproved(month){
+ lmMilkOpMonth(month);
+ const ref=db.ref(LM_MO_ROOT+'/'+month),val=async p=>(await ref.child(p).once('value')).val(),head=await val('head');
+ if(!head)return {model:null,returned:null};
+ if(!/^[A-Za-z0-9_-]{8,64}$/.test(head.batch))throw Error('INVALID_OPERATING_REPORT');
+ const [approval,draft,returned,after]=await Promise.all([val('approvals/'+head.batch),val('drafts/'+head.batch),val('returns/'+head.batch),val('head')]);
+ if(after?.batch!==head.batch||after?.at!==head.at)throw Error('OPERATING_REPORT_CHANGED');
+ return {model:lmMilkOpVerified(month,head,approval,draft),returned};
+}
+function lmMilkOpPayrollPanel(host){
+ const t=hrText,uid=portalAuth.currentUser?.uid,box=lmMilkOpElement('section','glass-card rounded-xl p-3 mb-4 space-y-3'),toolbar=lmMilkOpElement('div','flex flex-wrap gap-2 items-end'),month=lmMilkOpElement('input','hr-feature-input'),label=lmMilkOpElement('label','',t('شهر التشغيل الميلادي','Calendar operation month')),body=lmMilkOpElement('div'),status=lmMilkOpElement('p','text-sm text-sky-300');
+ month.type='month';month.value=essCairoDay(Date.now()).slice(0,7);label.append(month);toolbar.append(label,lmMilkOpButton(t('تحديث البيان','Refresh report'),()=>load()));box.append(toolbar,status,body);host.prepend(box);
+ let version=0,busy=false;
+ const alive=(v,m)=>box.isConnected&&hrActivePage==='payroll'&&portalAuth.currentUser?.uid===uid&&month.value===m&&version===v;
+ async function load(){
+  const m=month.value,v=++version;body.replaceChildren();status.textContent=t('جارٍ قراءة بيان الإنتاج...','Loading production report...');
+  try{
+   await lmMilkOpRequire('milk-bonus');const {model,returned}=await lmMilkOpReadApproved(m);if(!alive(v,m))return;await lmMilkOpRequire('milk-bonus');if(!alive(v,m))return;
+   status.textContent='';body.append(lmMilkOpReportView(m,model,returned));
+   if(model&&!returned&&!portalIsAdmin()&&lmMilkAccess(lmPortalNavigationAccess,'edit'))body.append(lmMilkOpButton(t('طلب تصحيح البيان','Request correction'),async()=>{
+    if(busy||!alive(v,m))return;busy=true;
+    try{
+     await lmMilkOpRequire('milk-bonus','edit');
+     const ans=await fahdDialog(t('إرجاع بيان التشغيل للإنتاج','Return operation report to Production'),t('سبب التصحيح','Correction reason'),'confirm',[t('السبب','Reason')]),note=String(ans?.[0]||'').trim();if(!note)return;if(note.length>500)throw Error('NOTE_TOO_LONG');
+     const a=await lmMilkOpRequire('milk-bonus','edit'),fresh=await lmMilkOpReadApproved(m);if(!alive(v,m)||a.uid!==uid||fresh.model?.batch!==model.batch||fresh.returned)throw Error('OPERATING_REPORT_CHANGED');
+     await db.ref(LM_MO_ROOT+'/'+m+'/returns/'+model.batch).set({actorUid:uid,at:firebase.database.ServerValue.TIMESTAMP,note});await load();
+    }catch(e){if(alive(v,m))status.textContent=t('تعذر الإرجاع: ','Return failed: ')+(e.code||e.message);}finally{busy=false;}
+   }));
+   body.append(lmMilkOpElement('p','text-xs text-slate-400',t('البيان للعرض والمراجعة؛ ربطه بإعداد الحافز والحضور في المرحلة التالية.','Report is read-only; incentive and attendance binding is the next phase.')));
+  }catch(e){if(alive(v,m))status.textContent=t('تعذر تحميل بيان الإنتاج: ','Production report unavailable: ')+(e.code||e.message);}
+ }
+ month.onchange=()=>load();void load();
+}
+function lmMilkOperationPage(){
+ const host=document.getElementById('hr-milk-operation-view');if(!host)return;const t=hrText,uid=portalAuth.currentUser?.uid;
+ host.replaceChildren();const wrap=lmMilkOpElement('div','space-y-4'),header=lmMilkOpElement('div','flex flex-wrap items-center justify-between gap-3'),month=lmMilkOpElement('input','hr-feature-input'),caption=lmMilkOpElement('label','text-sm text-slate-300',t('شهر التشغيل الميلادي','Calendar operation month')),status=lmMilkOpElement('p','text-sm text-sky-300'),body=lmMilkOpElement('div','space-y-4');
+ header.append(lmMilkOpElement('h1','text-2xl font-bold text-sky-200',t('تشغيل خط اللبن','Milk line operation')));month.type='month';month.value=essCairoDay(Date.now()).slice(0,7);caption.append(month);header.append(caption);wrap.append(header,status,body);host.append(wrap);
+ let req=0,busy=false,dirty=false,data={},selected='',periods=[],cycle=month.value;
+ const can=k=>!portalIsAdmin()&&lmMilkOpAllowed(lmPortalNavigationAccess,k),alive=(v,m)=>wrap.isConnected&&hrActivePage==='milk-operation'&&portalAuth.currentUser?.uid===uid&&cycle===m&&req===v;
+ const say=(msg,err=false)=>{status.textContent=msg;status.className='text-sm '+(err?'text-red-300':'text-sky-300');};
+ const value=async m=>(await db.ref(LM_MO_ROOT+'/'+m).once('value')).val()||{};
+ const unlocked=d=>!d.head||!!d.returns?.[d.head.batch];
+ const base=d=>d.head?.batch||'';
+ const editable=()=>unlocked(data)&&!data.approvals?.[selected]&&(selected?can('edit'):can('create'));
+ function select(id){selected=id;const d=data.drafts?.[id]||(data.head&&data.returns?.[data.head.batch]?data.drafts?.[data.head.batch]:null);periods=lmMilkOpPeriods(cycle,d?.days);dirty=false;draw();}
+ async function load(prefer=''){
+  const m=cycle,v=++req;body.replaceChildren();say(t('جارٍ التحميل...','Loading...'));
+  try{
+   await lmMilkOpRequire('milk-operation');const live=await value(m);if(!alive(v,m))return;await lmMilkOpRequire('milk-operation');if(!alive(v,m))return;data=live;
+   const options=Object.keys(data.drafts||{}).filter(k=>!data.approvals?.[k]&&data.drafts[k].baseBatch===base(data)).sort().reverse();
+   select(unlocked(data)?(options.includes(prefer)?prefer:options[0]||''):(data.head?.batch||''));say('');
+  }catch(e){if(alive(v,m))say(t('تعذر تحميل البيان: ','Report unavailable: ')+(e.code||e.message),true);}
+ }
+ async function guard(action,expected){
+  const m=cycle,v=req,a=await lmMilkOpRequire('milk-operation',action),d=await value(m);
+  if(!alive(v,m)||a.uid!==uid||!unlocked(d)||d.head?.batch!==data.head?.batch||d.head?.at!==data.head?.at||d.approvals?.[selected]||d.drafts?.[selected]?.updatedAt!==expected)throw Error('OPERATING_REVISION_CHANGED');
+  await lmMilkOpRequire('milk-operation',action);if(!alive(v,m))throw Error('VIEW_CHANGED');return {m,v,d};
+ }
+ function draw(){
+  body.replaceChildren();const head=data.head,returned=head&&data.returns?.[head.batch];
+  if(head){try{body.append(lmMilkOpReportView(cycle,lmMilkOpVerified(cycle,head,data.approvals?.[head.batch],data.drafts?.[head.batch]),returned));}catch(e){say(e.message,true);return;}}
+  if(!unlocked(data))return;
+  const panel=lmMilkOpElement('div','glass-card rounded-xl p-4 space-y-3'),toolbar=lmMilkOpElement('div','flex flex-wrap items-center gap-3'),title=lmMilkOpElement('h2','font-bold text-sky-200',returned?t('إعداد نسخة تصحيح','Prepare corrected report'):t('إعداد بيان التشغيل','Prepare operation report'));
+  panel.append(title);body.append(panel);const ed=editable(),days=lmMilkOpExpand(cycle,periods);
+  panel.append(lmMilkOpElement('p','text-sky-200 font-bold',t('إجمالي أيام التشغيل: ','Operating days: ')+Object.keys(days).length+(dirty?' · '+t('غير محفوظ','Unsaved'):'')));
+  if(ed){
+   const cal=lmMilkOpMonth(cycle),from=lmMilkOpElement('input','hr-feature-input'),to=lmMilkOpElement('input','hr-feature-input'),fl=lmMilkOpElement('label','',t('من','From')),tl=lmMilkOpElement('label','',t('إلى','To'));
+   for(const e of [from,to]){e.type='date';e.min=cal[0];e.max=cal.at(-1);}from.value=cal[0];to.value=cal[0];fl.append(from);tl.append(to);toolbar.append(fl,tl,lmMilkOpButton(t('إضافة فترة','Add period'),()=>{try{const combined=lmMilkOpExpand(cycle,[...periods,{start:from.value,end:to.value}]);periods=lmMilkOpPeriods(cycle,combined);dirty=true;draw();}catch(e){say(e.message,true);}}),lmMilkOpButton(t('الشهر بالكامل','Entire month'),()=>{periods=[{start:cal[0],end:cal.at(-1)}];dirty=true;draw();}));panel.append(toolbar);
+  }
+  panel.append(lmMilkOpPeriodTable(cycle,periods,ed?i=>{periods.splice(i,1);dirty=true;draw();}:null));
+  if(!periods.length)panel.append(lmMilkOpElement('p','text-slate-400',t('لم تحدد فترات تشغيل بعد','No operating periods selected')));
+  const actions=lmMilkOpElement('div','flex flex-wrap gap-2');panel.append(actions);
+  function run(label,fn,primary){actions.append(lmMilkOpButton(label,async()=>{if(busy)return;busy=true;const m=cycle,v=req;const controls=[...wrap.querySelectorAll('button,input,select')].filter(x=>!x.disabled);controls.forEach(x=>x.disabled=true);try{await fn();}catch(e){if(alive(v,m))say(t('تعذر التنفيذ: ','Action failed: ')+(e.code||e.message),true);}finally{busy=false;controls.forEach(x=>x.disabled=false);}},primary));}
+  if(ed)run(t('حفظ المسودة','Save draft'),async()=>{
+   const id=selected,expected=data.drafts?.[id]?.updatedAt,act=id?'edit':'create',record=lmMilkOpRecord(cycle,periods,uid,expected,base(data),firebase.database.ServerValue.TIMESTAMP);
+   const c=await guard(act,expected),key=id||db.ref(LM_MO_ROOT+'/'+c.m+'/drafts').push().key;
+   if(!alive(c.v,c.m))throw Error('VIEW_CHANGED');await db.ref(LM_MO_ROOT+'/'+c.m+'/drafts/'+key).set(record);await load(key);
+  },true);
+  if(selected&&can('approve')&&!data.approvals?.[selected]&&!dirty&&data.drafts?.[selected]?.baseBatch===base(data))run(t('اعتماد وإرسال البيان للأجور','Approve and send report to Payroll'),async()=>{
+   const id=selected,expected=data.drafts[id].updatedAt;if(!await lmDialog(t('اعتماد فترات التشغيل وإقفال هذه النسخة؟','Approve operating periods and lock this revision?'),true))return;
+   const c=await guard('approve',expected),stamp=firebase.database.ServerValue.TIMESTAMP,root=LM_MO_ROOT+'/'+c.m;
+   await db.ref().update({[root+'/approvals/'+id]:{actorUid:uid,at:stamp,draftVersion:expected},[root+'/head']:{batch:id,previousBatch:base(c.d),actorUid:uid,at:stamp}});await load(id);
+  },true);
+  if(!selected&&!ed&&!head)panel.append(lmMilkOpElement('p','text-slate-400',t('لا توجد مسودة محفوظة','No saved draft')));
+ }
+ const refresh=lmMilkOpButton(t('تحديث','Refresh'),async()=>{if(!busy&&(!dirty||await lmDialog(t('تجاهل التغييرات غير المحفوظة؟','Discard unsaved changes?'),true)))await load(selected);});header.append(refresh);
+ month.onchange=async()=>{const next=month.value;if(busy||!next||dirty&&!await lmDialog(t('تجاهل التغييرات غير المحفوظة؟','Discard unsaved changes?'),true)){month.value=cycle;return;}try{lmMilkOpMonth(next);}catch(e){month.value=cycle;return;}cycle=next;void load();};
+ void load();
 }
