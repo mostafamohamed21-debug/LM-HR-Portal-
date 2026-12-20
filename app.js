@@ -9472,7 +9472,7 @@ function lmMilkClassScopeAllows(scope,code,department,own){
 function lmMilkClassEligible(access,scope,code,employee,own,protectedDepartments,action='view'){
  const dept=lmMilkClassDept(employee);
  if(!/^\d+$/.test(code)||employee?.portalActive!==true||!dept||!lmMilkClassScopeAllows(scope,code,dept,own))return false;
- if(protectedDepartments.includes(dept))return dept===own&&lmPortalHasPermission(access,'milk-classification',action);
+ if(protectedDepartments.includes(dept))return String(access?.code||'')!==String(code)&&dept===own&&lmPortalHasPermission(access,'milk-classification',action);
  return scope.mode==='all'&&lmPortalHasPermission(access,'milk-classification-other',action);
 }
 function lmMilkClassCategory(v){return ['A','B','C','NONE'].includes(v);}
