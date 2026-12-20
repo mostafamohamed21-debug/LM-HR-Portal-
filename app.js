@@ -1330,6 +1330,7 @@ function lmPortalPagePermission(page){
  return ({'leave-balances':'leave','administrative-decisions':'decisions'})[page]||page;
 }
 function lmPortalCanOpenPage(page,access){
+ if(page==='milk-operation')return lmMilkOpAllowed(access)||lmMilkQtyAllowed(access);
  if(page==='milk-classification')return lmMilkClassCanOpen(access);
  if(page==='milk-finance')return lmMilkAccess(access)&&!lmPortalHasPermission(access,'payroll','view');
  const key=lmPortalPagePermission(page);return !!key&&lmPortalHasPermission(access,key,'view');
@@ -1364,7 +1365,7 @@ function renderHRWorkspace(){
     if(hrActivePage==='service-center') lm29ServiceCenter();
     if(hrActivePage==='accounts') lmAccountsPage();
     if(hrActivePage==='forms-library')lmFormsLibrary();
-    if(hrActivePage==='milk-operation')lmMilkOperationPage();
+    if(hrActivePage==='milk-operation')lmMilkInputsPage();
     if(hrActivePage==='milk-classification')lmMilkClassPage();
     if(hrActivePage==='milk-finance')lmMilkFinanceStandalone();
     if(['clinic','complaints','chat'].includes(hrActivePage)) lmPhase2Standalone(hrActivePage);
@@ -3853,9 +3854,9 @@ function lmPhase2Standalone(page){
  const item=items[page];if(!item)return;
  el.innerHTML=`<div class="mb-5"><h1 class="text-2xl font-bold text-sky-200">${hrText(item[0],item[1])}</h1></div><div class="glass-card rounded-2xl p-6 border border-sky-500/20"><p class="text-slate-200">${hrText(item[2],item[3])}</p><p class="text-sm text-amber-200 mt-4">${hrText('الواجهة جاهزة للتوسع — لا توجد عمليات على Firebase من هذه الصفحة.','UI ready for future work — this page performs no Firebase operations.')}</p></div>`;
 }
-const LM_PORTAL_PERMISSION_MODULES=Object.freeze([['milk-operation','تشغيل خط اللبن','Milk line operation'],['contract-renewals','تجديد العقود','Contract renewals'],['payroll-cycle','دورة إعداد واعتماد المرتبات','Payroll cycle approval'],['forms-library','مكتبة النماذج','Forms library'],['milk-finance','حافز اللبن المالي','Milk incentive finance'],['milk-classification','تصنيف حافز اللبن — الإدارة','Milk classification — own department'],['milk-classification-other','تصنيف حافز اللبن — خارج الإدارات الأربع','Milk classification — other departments'],["dashboard","لوحة التحكم","Dashboard"],["notifications","الإشعارات","Notifications"],["appraisal","تقييم الأداء","Appraisal"],["bradford","برادفورد","Bradford"],["service-center","مركز خدمات الموظفين","Service center"],["recruitment","التوظيف","Recruitment"],["complaints","الشكاوى","Complaints"],["chat","التواصل","Chat"],["disciplinary","الجزاءات","Disciplinary"],['employees','الملفات الوظيفية','Employees'],['attendance','الحضور والانصراف','Attendance'],['payroll','المرتبات','Payroll'],['leave','الإجازات','Leave'],['permissions','الأذون','Permissions'],['missions','المأموريات','Missions'],['security','بوابة الأمن','Security gate'],['visitors','الزائرين','Visitors'],['security_reports','تقارير الأمن','Security reports'],['clinic','العيادة','Clinic'],['reports','التقارير','Reports'],['decisions','القرارات','Decisions']]);
+const LM_PORTAL_PERMISSION_MODULES=Object.freeze([['milk-operation','تشغيل خط اللبن','Milk line operation'],['milk-quantity','كمية إنتاج اللبن','Milk production quantity'],['contract-renewals','تجديد العقود','Contract renewals'],['payroll-cycle','دورة إعداد واعتماد المرتبات','Payroll cycle approval'],['forms-library','مكتبة النماذج','Forms library'],['milk-finance','حافز اللبن المالي','Milk incentive finance'],['milk-classification','تصنيف حافز اللبن — الإدارة','Milk classification — own department'],['milk-classification-other','تصنيف حافز اللبن — خارج الإدارات الأربع','Milk classification — other departments'],["dashboard","لوحة التحكم","Dashboard"],["notifications","الإشعارات","Notifications"],["appraisal","تقييم الأداء","Appraisal"],["bradford","برادفورد","Bradford"],["service-center","مركز خدمات الموظفين","Service center"],["recruitment","التوظيف","Recruitment"],["complaints","الشكاوى","Complaints"],["chat","التواصل","Chat"],["disciplinary","الجزاءات","Disciplinary"],['employees','الملفات الوظيفية','Employees'],['attendance','الحضور والانصراف','Attendance'],['payroll','المرتبات','Payroll'],['leave','الإجازات','Leave'],['permissions','الأذون','Permissions'],['missions','المأموريات','Missions'],['security','بوابة الأمن','Security gate'],['visitors','الزائرين','Visitors'],['security_reports','تقارير الأمن','Security reports'],['clinic','العيادة','Clinic'],['reports','التقارير','Reports'],['decisions','القرارات','Decisions']]);
 const LM_PORTAL_PERMISSION_ACTIONS=Object.freeze([['view','عرض','View'],['create','إضافة','Create'],['edit','تعديل','Edit'],['delete','حذف','Delete'],['approve','اعتماد','Approve'],['submit','إرسال للمراجعة','Submit'],['finance_approve','اعتماد الحسابات','Finance approval'],['final_approve','الاعتماد النهائي','Final approval']]);
-function lmPortalEligibleAction(module,action){if(['milk-operation','milk-classification','milk-classification-other'].includes(module))return ['view','create','edit','approve'].includes(action);if(module==='contract-renewals')return ['view','approve'].includes(action);return !['submit','finance_approve','final_approve'].includes(action)||['payroll-cycle','milk-finance'].includes(module);}
+function lmPortalEligibleAction(module,action){if(['milk-operation','milk-quantity','milk-classification','milk-classification-other'].includes(module))return ['view','create','edit','approve'].includes(action);if(module==='contract-renewals')return ['view','approve'].includes(action);return !['submit','finance_approve','final_approve'].includes(action)||['payroll-cycle','milk-finance'].includes(module);}
 function lmPortalPermissionMatrix(){
  return '<div class="overflow-x-auto mt-4"><table class="w-full text-sm"><thead><tr><th>'+hrText('الوظيفة','Module')+'</th>'+LM_PORTAL_PERMISSION_ACTIONS.map(a=>'<th class="p-2">'+hrText(a[1],a[2])+'</th>').join('')+'</tr></thead><tbody>'+LM_PORTAL_PERMISSION_MODULES.map(m=>'<tr class="border-b border-slate-700"><td class="p-2">'+hrText(m[1],m[2])+'</td>'+LM_PORTAL_PERMISSION_ACTIONS.map(a=>'<td class="text-center p-2"><input type="checkbox" data-portal-module="'+m[0]+'" data-portal-action="'+a[0]+'" aria-label="'+hrText(m[1],m[2])+' '+hrText(a[1],a[2])+'" disabled></td>').join('')+'</tr>').join('')+'</tbody></table></div><p class="text-xs text-amber-300 mt-2">'+hrText('اختر الموظف وحدد صلاحياته — التنفيذ الفعلي مرتبط بقواعد كل وظيفة','Select an employee and configure permissions — enforcement depends on module rules')+'</p>';
 }
@@ -7997,7 +7998,7 @@ async function lmMilkWorkspace(host){
   if(editable&&(stage==='FINANCE'&&lmMilkAccess(lmPortalNavigationAccess,'finance_approve')||stage==='DIRECTOR'&&lmMilkAccess(lmPortalNavigationAccess,'final_approve'))){button(t('اعتماد الدفعة','Approve batch'),()=>decision(true));button(t('إعادة للتعديل','Return for correction'),()=>decision(false),'portal-ghost-btn');}
   if(id&&stage==='FINAL')button(t('تصدير كشف الدفعة CSV','Export batch CSV'),()=>lmMilkDownload(state,selected,source,month.value,stage),'portal-ghost-btn');
  }
- month.onchange=()=>load();picker.onchange=()=>selectBatch(picker.value);el('[data-refresh]').onclick=()=>load(id);lmMilkOpPayrollPanel(host);lmMilkClassFinancePanel(host);await load();
+ month.onchange=()=>load();picker.onchange=()=>selectBatch(picker.value);el('[data-refresh]').onclick=()=>load(id);lmMilkOpPayrollPanel(host);lmMilkQuantityFinancePanel(host);lmMilkClassFinancePanel(host);await load();
 }
 (function(){
  const payroll=lmAnnualRaisePreview;lmAnnualRaisePreview=function(){payroll();lmMilkMount();};
@@ -9338,8 +9339,11 @@ function lmMilkOpMountNavigation(){
   button.innerHTML='<span class="hr-side-icon" aria-hidden="true">🏭</span><span class="nav-text" data-ar="تشغيل خط اللبن" data-en="Milk line operation"></span>';
   button.onclick=()=>showHRPage('milk-operation');nav.after(button);
  }
- button.querySelector('.nav-text').textContent=hrText('تشغيل خط اللبن','Milk line operation');
- const visible=portalIsAdmin()||lmMilkOpAllowed(lmPortalNavigationAccess);button.hidden=!visible;if(visible)button.style.removeProperty('display');else button.style.setProperty('display','none','important');
+ const op=portalIsAdmin()||lmMilkOpAllowed(lmPortalNavigationAccess),qty=portalIsAdmin()||lmMilkQtyAllowed(lmPortalNavigationAccess),label=button.querySelector('.nav-text');
+ label.dataset.ar=op&&qty?'بيانات تشغيل وإنتاج اللبن':qty?'كمية إنتاج اللبن':'تشغيل خط اللبن';
+ label.dataset.en=op&&qty?'Milk operation & production':qty?'Milk production quantity':'Milk line operation';
+ label.textContent=hrText(label.dataset.ar,label.dataset.en);
+ const visible=op||qty;button.hidden=!visible;if(visible)button.style.removeProperty('display');else button.style.setProperty('display','none','important');
  if(!document.getElementById('hr-milk-operation-view')){const view=document.createElement('section');view.id='hr-milk-operation-view';view.className='hidden';anchor.after(view);}
 }
 function lmMilkOpElement(tag,cls='',value=''){const el=document.createElement(tag);el.className=cls;el.textContent=value;return el;}
@@ -9395,8 +9399,8 @@ function lmMilkOpPayrollPanel(host){
  }
  month.onchange=()=>load();void load();
 }
-function lmMilkOperationPage(){
- const host=document.getElementById('hr-milk-operation-view');if(!host)return;const t=hrText,uid=portalAuth.currentUser?.uid;
+function lmMilkOperationPage(targetHost){
+ const host=targetHost||document.getElementById('hr-milk-operation-view');if(!host)return;const t=hrText,uid=portalAuth.currentUser?.uid;
  host.replaceChildren();const wrap=lmMilkOpElement('div','space-y-4'),header=lmMilkOpElement('div','flex flex-wrap items-center justify-between gap-3'),month=lmMilkOpElement('input','hr-feature-input'),caption=lmMilkOpElement('label','text-sm text-slate-300',t('شهر التشغيل الميلادي','Calendar operation month')),status=lmMilkOpElement('p','text-sm text-sky-300'),body=lmMilkOpElement('div','space-y-4');
  header.append(lmMilkOpElement('h1','text-2xl font-bold text-sky-200',t('تشغيل خط اللبن','Milk line operation')));month.type='month';month.value=essCairoDay(Date.now()).slice(0,7);caption.append(month);header.append(caption);wrap.append(header,status,body);host.append(wrap);
  let req=0,busy=false,dirty=false,data={},selected='',periods=[],cycle=month.value;
@@ -9681,4 +9685,132 @@ function lmMilkClassFinancePanel(host,adminPage=false){
 }
 function lmMilkFinanceStandalone(){
  const host=document.getElementById('hr-milk-finance-view');if(!host)return;host.replaceChildren();host.append(lmMilkOpElement('h1','text-2xl font-bold text-sky-200 mb-4',hrText('حافز اللبن المالي','Milk incentive finance')));const inner=lmMilkOpElement('div','glass-card rounded-xl p-3');host.append(inner);void lmMilkWorkspace(inner);
+}
+
+
+/* Milk production quantity — independent calendar-month declaration, no incentive formula. */
+const LM_MQ_ROOT='milk_quantity_months';
+const LM_MQ_UNITS=['kg','ton','liter'];
+function lmMilkQtyAllowed(access,action='view'){return lmPortalHasPermission(access,'milk-quantity',action);}
+function lmMilkQtyUnit(unit){return ({kg:hrText('كجم','kg'),ton:hrText('طن','ton'),liter:hrText('لتر','litre')})[unit]||'—';}
+function lmMilkQtyRecord(raw,unit,uid,previous,base,stamp){
+ const value=String(raw??'').trim();
+ if(!value||!/^\d+(?:\.\d+)?$/.test(value)||!Number.isFinite(Number(value))||Number(value)<0||Number(value)>1e12||!LM_MQ_UNITS.includes(unit))throw Error(hrText('أدخل كمية صحيحة غير سالبة واختر الوحدة','Enter a valid non-negative quantity and select a unit'));
+ return {quantity:Number(value),unit,actorUid:uid,updatedAt:stamp,previousVersion:previous||0,baseBatch:base||''};
+}
+function lmMilkQtyVerified(head,approval,draft){
+ if(!head||!approval||!draft||!Number.isFinite(draft.quantity)||draft.quantity<0||draft.quantity>1e12||!LM_MQ_UNITS.includes(draft.unit)||!Number.isFinite(draft.updatedAt)||approval.draftVersion!==draft.updatedAt||approval.at!==head.at||approval.actorUid!==head.actorUid||draft.baseBatch!==head.previousBatch)throw Error('INVALID_QUANTITY_REPORT');
+ return {batch:head.batch,quantity:draft.quantity,unit:draft.unit,at:head.at,actorUid:head.actorUid};
+}
+async function lmMilkQtyRequire(action='view'){
+ const uid=portalAuth.currentUser?.uid;if(!uid)throw Error('ACCESS_DENIED');
+ if(portalIsAdmin()){if(action!=='view')throw Error('ACCESS_DENIED');return {uid,role:'admin'};}
+ const access=await lmPortalRequirePermission('milk-quantity',action),live=(await db.ref('portal_access/'+uid).once('value')).val();
+ if(portalAuth.currentUser?.uid!==uid||access.uid!==uid||!lmMilkQtyAllowed(live,action))throw Error('ACCESS_DENIED');return access;
+}
+async function lmMilkQtyApproved(month){
+ lmMilkOpMonth(month);const ref=db.ref(LM_MQ_ROOT+'/'+month),val=async p=>(await ref.child(p).once('value')).val(),head=await val('head');
+ if(!head)return null;
+ if(!/^[A-Za-z0-9_-]{8,64}$/.test(head.batch))throw Error('INVALID_QUANTITY_REPORT');
+ const [approval,draft,after]=await Promise.all([val('approvals/'+head.batch),val('drafts/'+head.batch),val('head')]);
+ if(after?.batch!==head.batch||after?.at!==head.at)throw Error('QUANTITY_REPORT_CHANGED');
+ return lmMilkQtyVerified(head,approval,draft);
+}
+function lmMilkQtyReportView(model){
+ const t=hrText,card=lmMilkOpElement('div','glass-card rounded-xl p-4 space-y-2');
+ card.append(lmMilkOpElement('h3','font-bold text-sky-200',t('كمية إنتاج اللبن المعتمدة','Approved milk production quantity')));
+ if(!model){card.append(lmMilkOpElement('p','text-slate-300',t('لم يعتمد بيان كمية الإنتاج لهذا الشهر بعد','No approved production quantity for this month')));return card;}
+ card.append(lmMilkOpElement('p','text-2xl font-bold text-sky-200',String(model.quantity)+' '+lmMilkQtyUnit(model.unit)),lmMilkOpElement('p','text-emerald-300 text-sm',t('معتمد من المخازن — للعرض فقط','Approved by Warehouse — read only')),lmMilkOpElement('p','text-xs text-slate-400',t('الاعتماد: ','Approved: ')+new Date(model.at).toLocaleString(currentLang==='ar'?'ar-EG':'en-GB',{timeZone:'Africa/Cairo'})));
+ return card;
+}
+function lmMilkQuantityFinancePanel(host){
+ const t=hrText,uid=portalAuth.currentUser?.uid,box=lmMilkOpElement('section','glass-card rounded-xl p-3 mb-4 space-y-3'),toolbar=lmMilkOpElement('div','flex flex-wrap items-end gap-3'),month=lmMilkOpElement('input','hr-feature-input'),label=lmMilkOpElement('label','',t('شهر إنتاج اللبن الميلادي','Milk production calendar month')),status=lmMilkOpElement('p','text-sm text-sky-300'),body=lmMilkOpElement('div');
+ month.type='month';month.value=essCairoDay(Date.now()).slice(0,7);label.append(month);toolbar.append(label,lmMilkOpButton(t('تحديث الكمية','Refresh quantity'),()=>load()));box.append(toolbar,status,body);host.prepend(box);
+ let req=0;const alive=(v,m)=>box.isConnected&&['payroll','milk-finance'].includes(hrActivePage)&&portalAuth.currentUser?.uid===uid&&req===v&&month.value===m;
+ async function load(){
+  const m=month.value,v=++req;status.textContent=t('جارٍ التحميل...','Loading...');body.replaceChildren();
+  try{await lmMilkOpRequire('milk-finance');const model=await lmMilkQtyApproved(m);await lmMilkOpRequire('milk-finance');if(!alive(v,m))return;status.textContent='';body.append(lmMilkQtyReportView(model));}
+  catch(e){if(alive(v,m))status.textContent=t('تعذر قراءة الكمية: ','Quantity unavailable: ')+(e.code||e.message);}
+ }
+ month.onchange=()=>load();void load();
+}
+function lmMilkQuantityPage(host){
+ const t=hrText,uid=portalAuth.currentUser?.uid;host.replaceChildren();
+ const wrap=lmMilkOpElement('div','space-y-4'),toolbar=lmMilkOpElement('div','flex flex-wrap items-end justify-between gap-3'),month=lmMilkOpElement('input','hr-feature-input'),caption=lmMilkOpElement('label','',t('شهر الإنتاج الميلادي','Production calendar month')),status=lmMilkOpElement('p','text-sm text-sky-300'),body=lmMilkOpElement('div','space-y-3');
+ month.type='month';month.value=essCairoDay(Date.now()).slice(0,7);caption.append(month);toolbar.append(lmMilkOpElement('h1','text-2xl font-bold text-sky-200',t('كمية إنتاج اللبن','Milk production quantity')),caption);wrap.append(toolbar,status,body);host.append(wrap);
+ let req=0,busy=false,dirty=false,closed=false,correction=false,cycle=month.value,data={},selected='',raw='',unit='';
+ const alive=(v,m)=>wrap.isConnected&&hrActivePage==='milk-operation'&&portalAuth.currentUser?.uid===uid&&req===v&&cycle===m;
+ const can=action=>!closed&&!portalIsAdmin()&&lmMilkQtyAllowed(lmPortalNavigationAccess,action);
+ const say=(msg,err=false)=>{status.textContent=msg;status.className='text-sm '+(err?'text-red-300':'text-sky-300');};
+ const base=d=>d.head?.batch||'';
+ const value=async m=>(await db.ref(LM_MQ_ROOT+'/'+m).once('value')).val()||{};
+ const editable=()=>!closed&&(selected?can('edit'):can('create')&&(!data.head||can('edit')))&&(!data.head||correction||!!selected);
+ function setDraft(id){
+  selected=id;const d=data.drafts?.[id];correction=!!id&&!!data.head;raw=d?String(d.quantity):'';unit=d?.unit||'';dirty=false;
+ }
+ async function load(preferred=''){
+  const v=++req,m=cycle;body.replaceChildren();say(t('جارٍ قراءة بيان الكمية...','Loading quantity report...'));
+  try{
+   await lmMilkQtyRequire();const [live,isClosed]=await Promise.all([value(m),lmMilkClassMonthClosed(m)]);await lmMilkQtyRequire();if(!alive(v,m))return;
+   data=live;closed=isClosed;
+   const options=Object.keys(data.drafts||{}).filter(k=>!data.approvals?.[k]&&data.drafts[k].baseBatch===base(data)).sort().reverse();
+   setDraft(options.includes(preferred)?preferred:options[0]||'');say(closed?t('تم اعتماد كشف الحافز نهائيًا — البيان للعرض فقط','Final incentive sheet approved — read only'):'');draw();
+  }catch(e){if(alive(v,m))say(t('تعذر تحميل البيان: ','Quantity unavailable: ')+(e.code||e.message),true);}
+ }
+ async function guard(action,id,expected,previousHead){
+  const v=req,m=cycle,a=await lmMilkQtyRequire(action),[live,isClosed]=await Promise.all([value(m),lmMilkClassMonthClosed(m)]);
+  if(!alive(v,m)||a.uid!==uid||isClosed||base(live)!==previousHead||live.head?.at!==data.head?.at||live.approvals?.[id]||live.drafts?.[id]?.updatedAt!==expected)throw Error('QUANTITY_REPORT_CHANGED_OR_CLOSED');
+  if(action==='create'&&live.head)await lmMilkQtyRequire('edit');
+  await lmMilkQtyRequire(action);if(!alive(v,m))throw Error('VIEW_CHANGED');return {v,m,live};
+ }
+ function draw(){
+  body.replaceChildren();const head=data.head;
+  if(head){try{body.append(lmMilkQtyReportView(lmMilkQtyVerified(head,data.approvals?.[head.batch],data.drafts?.[head.batch])));}catch(e){say(e.message,true);return;}}
+  if(head&&!selected&&!correction){
+   if(can('create')&&can('edit')){
+    body.append(lmMilkOpButton(t('تصحيح بيان الكمية','Prepare quantity correction'),()=>{
+     const d=data.drafts[head.batch];correction=true;raw=String(d.quantity);unit=d.unit;dirty=true;draw();
+    }));
+   }
+   return;
+  }
+  const ed=editable(),panel=lmMilkOpElement('div','glass-card rounded-xl p-4 space-y-4'),fields=lmMilkOpElement('div','grid grid-cols-1 md:grid-cols-2 gap-4'),ql=lmMilkOpElement('label','',t('إجمالي كمية الإنتاج للشهر','Total monthly production quantity')),quantity=lmMilkOpElement('input','hr-feature-input block w-full'),ul=lmMilkOpElement('label','',t('وحدة القياس','Unit')),select=lmMilkOpElement('select','hr-feature-input block w-full');
+  panel.append(lmMilkOpElement('h2','font-bold text-sky-200',head?t('نسخة تصحيح كمية الإنتاج','Production quantity correction'):t('بيان كمية إنتاج الشهر','Monthly production report')));
+  quantity.type='number';quantity.min='0';quantity.step='any';quantity.placeholder='0';quantity.value=raw;quantity.disabled=!ed;
+  const blank=lmMilkOpElement('option','',t('اختر الوحدة','Select unit'));blank.value='';select.append(blank);
+  for(const u of LM_MQ_UNITS){const o=lmMilkOpElement('option','',lmMilkQtyUnit(u));o.value=u;select.append(o);}select.value=unit;select.disabled=!ed;
+  ql.append(quantity);ul.append(select);fields.append(ql,ul);
+  const actions=lmMilkOpElement('div','flex flex-wrap gap-2'),draftStatus=lmMilkOpElement('p','text-xs text-slate-400');panel.append(fields,draftStatus,actions);body.append(panel);
+  function paintStatus(){draftStatus.textContent=dirty?t('غير محفوظ','Unsaved'):selected?t('مسودة محفوظة','Saved draft'):t('لم يحفظ بيان بعد','No saved report yet');}
+  function run(label,fn,primary=false){const b=lmMilkOpButton(label,async()=>{if(busy)return;busy=true;const v=req,m=cycle,controls=[...wrap.querySelectorAll('button,input,select')].filter(x=>!x.disabled);controls.forEach(x=>x.disabled=true);try{await fn();}catch(e){if(alive(v,m))say(t('تعذر التنفيذ: ','Action failed: ')+(e.code||e.message),true);}finally{busy=false;controls.forEach(x=>x.disabled=false);}},primary);actions.append(b);return b;}
+  let approveButton=null;
+  function changed(){raw=quantity.value;unit=select.value;dirty=true;paintStatus();if(approveButton)approveButton.disabled=true;}
+  quantity.oninput=changed;select.onchange=changed;paintStatus();
+  if(ed)run(t('حفظ المسودة','Save quantity draft'),async()=>{
+   const id=selected,expected=data.drafts?.[id]?.updatedAt,previousHead=base(data),action=id?'edit':'create',record=lmMilkQtyRecord(quantity.value,select.value,uid,expected,previousHead,firebase.database.ServerValue.TIMESTAMP);
+   const g=await guard(action,id,expected,previousHead),key=id||db.ref(LM_MQ_ROOT+'/'+g.m+'/drafts').push().key;
+   if(!alive(g.v,g.m))throw Error('VIEW_CHANGED');await db.ref(LM_MQ_ROOT+'/'+g.m+'/drafts/'+key).set(record);await load(key);
+  },true);
+  if(selected&&can('approve')&&!data.approvals?.[selected]&&data.drafts?.[selected]?.baseBatch===base(data)){
+   approveButton=run(t('اعتماد وإرسال الكمية للأجور','Approve and send quantity to Payroll'),async()=>{
+    if(dirty)throw Error(t('احفظ التعديلات أولًا','Save changes first'));
+    const id=selected,expected=data.drafts[id].updatedAt,previousHead=base(data);
+    if(!await lmDialog(t('اعتماد كمية الإنتاج وإتاحتها للأجور؟','Approve production quantity for Payroll?'),true))return;
+    const g=await guard('approve',id,expected,previousHead),stamp=firebase.database.ServerValue.TIMESTAMP,path=LM_MQ_ROOT+'/'+g.m;
+    await db.ref().update({[path+'/approvals/'+id]:{actorUid:uid,at:stamp,draftVersion:expected},[path+'/head']:{batch:id,previousBatch:base(g.live),actorUid:uid,at:stamp}});await load();
+   },true);approveButton.disabled=dirty;
+  }
+  if(head&&correction&&!selected)actions.append(lmMilkOpButton(t('إلغاء التصحيح غير المحفوظ','Discard unsaved correction'),()=>{setDraft('');draw();}));
+ }
+ toolbar.append(lmMilkOpButton(t('تحديث','Refresh'),async()=>{if(!busy&&(!dirty||await lmDialog(t('تجاهل البيانات غير المحفوظة؟','Discard unsaved data?'),true)))await load(selected);}));
+ month.onchange=async()=>{const m=month.value;if(busy||!m||dirty&&!await lmDialog(t('تجاهل البيانات غير المحفوظة؟','Discard unsaved data?'),true)){month.value=cycle;return;}try{lmMilkOpMonth(m);}catch(e){month.value=cycle;return;}cycle=m;await load();};void load();
+}
+// Reuse the existing operation navigation; show only independently authorized sections.
+function lmMilkInputsPage(){
+ const host=document.getElementById('hr-milk-operation-view');if(!host)return;
+ const op=portalIsAdmin()||lmMilkOpAllowed(lmPortalNavigationAccess),qty=portalIsAdmin()||lmMilkQtyAllowed(lmPortalNavigationAccess);
+ host.replaceChildren();
+ if(op&&qty){const opHost=lmMilkOpElement('section','mb-5'),qtyHost=lmMilkOpElement('section','mt-5');host.append(opHost,qtyHost);lmMilkOperationPage(opHost);lmMilkQuantityPage(qtyHost);}
+ else if(op)lmMilkOperationPage(host);
+ else if(qty)lmMilkQuantityPage(host);
 }
