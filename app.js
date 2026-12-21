@@ -5975,7 +5975,7 @@ function lmOtRadarRows(){
  if(lmPayAttendanceLink.month!==lmPayrollState.month||!lmPayAttendanceLink.period)return [];
  return lmPayCycleEmployees(lmPayAttendanceLink.period).map(e=>{
   const code=String(getEmployeeCode(e)||'');
-  const input=lmPayEmployee(e);
+  const input=lmPayEmployee(e,true);
   const gross=lmPayNum(input.gross);
   const linked=lmPayAttendanceLink.byCode[code];
   const day=linked&&linked.verifiedDays>0?Math.max(0,Number(linked.day)||0):0;
@@ -5999,7 +5999,7 @@ function lmOtRadarRender(){
   lmPayEffectsTable(table,[t('الكود','Code'),t('الموظف','Employee'),t('القسم','Department'),t('الشامل','Gross'),t('نهاري (س)','Day h'),t('ليلي (س)','Night h'),t('الإضافي (ج.م)','OT EGP'),t('النسبة','Ratio'),t('الحالة','Status')],page.rows,r=>[r.code,r.name,r.department,lmPayMoney(r.gross),lmPayMoney(r.day),lmPayMoney(r.night),lmPayMoney(r.amount),r.ratio===null?'—':(r.ratio*100).toFixed(1)+'%',r.alert?'⚠ '+t('وصل للحد','At limit'):r.verified?t('أقل من الحد','Below limit'):t('لا توجد أيام مؤكدة','No verified days')]);lmPayEffectsPager(pager,page,view,draw);
  };
  toolbar.append(lmPayEffectsSearch(view,draw),dept,lmPayEffectsToggle(t('الواصلون للحد فقط','At threshold only'),view.alertOnly,v=>{view.alertOnly=v;view.page=1;draw();}),lmPayWorkspaceButton(t('تصدير معاينة الإضافي CSV','Export OT preview CSV'),lmOtRadarExport));
- host.replaceChildren(lmPayWorkspaceEl('p','lm-pw-notice',lmPayAttendanceLink.period.start+' → '+lmPayAttendanceLink.period.lastAttendanceDate+' · '+t('تنبيه رقابي عند 60% أو أكثر من الشامل — لا يغير المستحقات','Monitoring alert at 60% or more of gross — does not change entitlements')),toolbar,info,table,pager);draw();
+ host.replaceChildren(lmPayWorkspaceEl('p','lm-pw-notice',lmPayAttendanceLink.period.start+' → '+lmPayAttendanceLink.period.lastAttendanceDate+' · '+t('تنبيه رقابي على الإضافي الفعلي عند 60% أو أكثر من الشامل — المستحق المالي محدود بـ60% قبل الضريبة','Monitoring alert on measured overtime at 60% or more of gross — payroll entitlement capped at 60% before tax')),toolbar,info,table,pager);draw();
 }
 function lmOtRadarExport(){
  const rows=lmPayEffectsOvertimeRows();
@@ -6075,9 +6075,17 @@ function lmPayMonthPickerYear(year){
 }
 function lmPayMonthPickerSelect(value){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(value))return;const d=document.getElementById('lm-pay-month-dialog'),callback=d?.lmOnSelect;d?.close();if(callback){callback(value);return;}lmPayChangeMonth(value);const el=document.getElementById('lm-pay-month-picker');if(el)el.innerHTML=lmPayMonthPickerMarkup();}
 function lmPayChangeMonth(value){lmPayrollState.month=value;lmPayAttendanceLink.month=null;lmPayAttendanceLink.byCode={};lmPayAttendanceLink.period=null;lmPayAttendanceLink.raw880=[];lmPayAttendanceLink.raw109=[];lmPayRenderAttendancePreview();lmSafeCycleShow();lmPayRenderRows();lmOtRadarRender();lmDashboardOtUpdate();const el=document.getElementById('lm-pay-att-link-status');if(el)el.textContent=hrText('جارٍ تحديث مؤثرات الدورة تلقائيًا...','Updating cycle effects automatically...');lmPayAutoSchedule();}
-function lmPayEmployee(e){
+// Approved cash overtime is capped at 60% of gross BEFORE income tax.
+ // Keep the measured attendance overtime for control and audit; never carry the excess.
+function lmPayOvertimeCap(raw,gross){
+ const amount=Math.max(0,lmPayRound(lmPayNum(raw))),wage=Math.max(0,lmPayRound(lmPayNum(gross)));
+ const ceiling=Math.floor(Math.round(wage*100)*60/100)/100;
+ return {overtimeRaw:amount,overtime:Math.min(amount,ceiling)};
+}
+function lmPayEmployee(e,rawOvertime=false){
  const code=getEmployeeCode(e),base={gross:lmPayNum(lmPayField(e,['الراتب الشامل','المرتب الشامل','gross salary','gross_salary','total salary','الشامل','الاجر الشامل','الأجر الشامل','comprehensiveSalary','grossSalary'])),insurance:lmPayNum(lmPayField(e,['أجر الاشتراك التأميني','insuranceContributionWage','insuranceWage','insuredWage'])),phone:0,transport:0,glasses:0,bonus:0,meal:0,overtime:0,other:0,penalty:0,loan:0,medical:0,absence:0,lateness:0,included:1,insured:!!lmPayNum(lmPayField(e,['أجر الاشتراك التأميني','insuranceContributionWage','insuranceWage','insuredWage'])),secondary:false};
- return lmPayLinkedInput(e,{...base,...(lmPayrollState.overrides[code]||{})});
+ const input=lmPayLinkedInput(e,{...base,...(lmPayrollState.overrides[code]||{})});
+ return rawOvertime?input:{...input,...lmPayOvertimeCap(input.overtime,input.gross)};
 }
 function lmPayEdit(code,key,value){
  if(key==='penalty'&&lmPayAttendanceLink.month===lmPayrollState.month&&(lmPayAttendanceLink.disciplinary||[]).some(x=>x.code===String(code)&&x.days!==null)){lmPayRenderRows(true);return;}
@@ -7540,7 +7548,7 @@ async function lmProfileRead(section,code,read,detailsAllowed=false){
     try{const final=await read('payroll_cycle_final/'+month);
     if(!final||!(/^[A-Za-z0-9_-]{8,64}$/.test(final.batch||'')))return;
     const row=await read('payroll_cycle_drafts/'+month+'/'+final.batch+'/rows/'+code)||await read('payroll_cycle_sources/'+month+'/rows/'+code);
-    if(row&&row.input?.gross===published[month]?.gross&&row.calc?.net===published[month]?.net)details[month]=row;
+    if(row&&row.input?.gross===published[month]?.gross&&row.calc?.net===(published[month]?.netEntitlement??published[month]?.net))details[month]=row;
     }catch(e){if(e.message==='STALE_PROFILE')throw e;detailsUnavailable=true;}
    }));
   }
@@ -7560,7 +7568,7 @@ function lmProfileModel(section,emp,data){
    if(!data.published?.[month]||!lmProfileMonth(month))continue;
    const inputs=[['gross','الأجر الشامل','Gross wage'],['insurance','أجر الاشتراك','Insured wage'],['phone','بدل الاتصال','Phone'],['transport','بدل الانتقال','Transport'],['glasses','النظارة','Glasses'],['bonus','الحافز','Bonus'],['meal','الوجبة','Meal'],['overtime','الإضافي','Overtime'],['other','استحقاقات أخرى','Other earnings'],['penalty','الجزاء','Penalty'],['loan','قسط السلفة','Loan'],['medical','الطبي','Medical'],['absence','الغياب','Absence'],['lateness','التأخير','Lateness']];
    const calc=[['earning','إجمالي الاستحقاقات','Total earnings'],['deductions','إجمالي الاستقطاعات','Total deductions'],['insuranceEmployee','تأمينات الموظف','Employee insurance'],['employerInsurance','تأمينات صاحب العمل','Employer insurance'],['tax','الضريبة','Tax'],['martyrs','الشهداء','Martyrs'],['net','الصافي','Net']];
-   r.breakdowns[month]=[...inputs.map(([k,a,b])=>[t(a,b),lmProfileMoney(d.input?.[k])]),...calc.map(([k,a,b])=>[t(a,b),lmProfileMoney(d.calc?.[k])])];
+   r.breakdowns[month]=[...inputs.map(([k,a,b])=>[t(a,b),lmProfileMoney(d.input?.[k])]),...calc.map(([k,a,b])=>[t(a,b),lmProfileMoney(d.calc?.[k])]),...(Number.isFinite(data.published[month]?.deferredOvertime)?[[t('الإضافي المؤجل','Deferred overtime'),lmProfileMoney(data.published[month].deferredOvertime)],[t('الصافي المستحق للصرف','Net payable'),lmProfileMoney(data.published[month].net)]]:[])];
   }
   r.note=t('السجل من المرتبات المنشورة فقط. التفاصيل غير المسجلة في الدورة المعتمدة تظهر —، ولا تُعرض مسودات الحساب.','Published payroll only. Missing finalized details are shown as —; no working drafts.');
   if(data.detailsUnavailable)r.note+=' '+t('تعذر قراءة بعض التفاصيل المعتمدة.','Some finalized details could not be read.');
@@ -8282,8 +8290,8 @@ async function lmPayrollCyclePublishSource(month,{createOnly=false,canContinue=(
  if(!portalIsAdmin()||portalAuth.currentUser?.uid!==uid||!canContinue()||month!==lmPayrollState.month||l.month!==month||!l.cycleComplete||l.period?.id!==month||l.issues.length||lmPayReadiness().issues.length)throw Error('SOURCE_CHANGED');
  // New cycles use V2; a returned cycle retains its originally approved policy.
  if(correction&&(!allSources[month]?.config||allSources[month].publishedAt!==correction.sourceVersion))throw Error('PAYROLL_REVISION_CHANGED');
- const config=correction?{...allSources[month].config}:Object.fromEntries(['taxVersion','taxPhone','taxTransport','taxGlasses','insuranceMin','insuranceMax'].map(k=>[k,lmPayrollState[k]])),rows={};
- for(const e of roster.employees){const code=String(getEmployeeCode(e));if(!/^\d+$/.test(code)||rows[code])throw Error('INVALID_EMPLOYEE_CODE');rows[code]={...lmPayrollCycleRow(lmPayEmployee(e),config),name:String(getEmployeeName(e)||code)};}
+ const config={...(correction?allSources[month].config:Object.fromEntries(['taxVersion','taxPhone','taxTransport','taxGlasses','insuranceMin','insuranceMax'].map(k=>[k,lmPayrollState[k]]))),overtimeCapVersion:1},rows={};
+ for(const e of roster.employees){const code=String(getEmployeeCode(e));if(!/^\d+$/.test(code)||rows[code])throw Error('INVALID_EMPLOYEE_CODE');const input=lmPayEmployee(e,true),cap=lmPayOvertimeCap(input.overtime,input.gross);rows[code]={...lmPayrollCycleRow({...input,overtime:cap.overtime},config),overtimeRaw:cap.overtimeRaw,name:String(getEmployeeName(e)||code)};}
  const p=l.period,source={start:p.start,endExclusive:p.endExclusive,config,rows,publishedAt:firebase.database.ServerValue.TIMESTAMP,actorUid:uid},ref=db.ref('payroll_cycle_sources/'+month);
  if(Object.entries(allSources).some(([m,v])=>m<month&&lmPayCyclePending(v,allRequests[m])))throw Error(hrText('توجد دورة سابقة مرتجعة للموارد البشرية؛ يجب تصحيحها أولاً','An earlier cycle is awaiting HR correction; complete it first'));
  if(correction){
@@ -8340,9 +8348,43 @@ function lmPayCycleManualRow(source,code,original,values){
 function lmPayCycleSparseRow(source,code,row){
  const base=source.rows[code];return LM_PC_MANUAL&&Object.keys(LM_PC_MANUAL).some(k=>base.input[k]!==row.input[k])?row:null;
 }
-function lmPayCycleDraftPayload(source,entry,rows,uid,stamp){
- lmPayrollCycleRows(source,{rows});
- return {actorUid:uid,updatedAt:stamp,sourceVersion:source.publishedAt,previousVersion:entry?.updatedAt||0,...(Object.keys(rows).length?{rows}:{})};
+// Cash timing is separate from earned wages and the frozen tax calculation.
+function lmPayCycleCash(row,deferOvertime=false){
+ if(deferOvertime!==true&&deferOvertime!==false)throw Error('INVALID_OVERTIME_PAYMENT_MODE');
+ const netEntitlement=row.calc.net,deferredOvertime=deferOvertime?row.input.overtime:0;
+ const net=lmPayRound(netEntitlement-deferredOvertime);
+ if(![netEntitlement,deferredOvertime,net].every(Number.isFinite)||deferredOvertime<0||net<0)throw Error('INSUFFICIENT_NET_FOR_DEFERRED_OVERTIME');
+ return {net,netEntitlement,deferredOvertime};
+}
+function lmPayCycleVerifyCap(source){
+ if(source?.config?.overtimeCapVersion!==1)return;
+ for(const [code,row] of Object.entries(source.rows||{})){
+  if(!Number.isFinite(row.overtimeRaw)||row.overtimeRaw<0||lmPayOvertimeCap(row.overtimeRaw,row.input.gross).overtime!==row.input.overtime)throw Error('OVERTIME_CAP_MISMATCH — '+code);
+ }
+}
+function lmPayCycleCashRows(rows,deferOvertime=false){
+ for(const [code,row] of Object.entries(rows)){
+  try{lmPayCycleCash(row,deferOvertime);}catch(e){throw Error(e.message+' — '+code);}
+ }
+ return rows;
+}
+function lmPayCyclePublication(row,deferOvertime=false){
+ const cash=lmPayCycleCash(row,deferOvertime);
+ return {gross:row.input.gross,net:cash.net,...(deferOvertime?{netEntitlement:cash.netEntitlement,deferredOvertime:cash.deferredOvertime}:{})};
+}
+function lmPayCyclePublicationMatches(row,published,deferOvertime=false){
+ const expected=lmPayCyclePublication(row,deferOvertime);
+ return Object.entries(expected).every(([k,v])=>published?.[k]===v)&&(!deferOvertime?published?.deferredOvertime==null&&published?.netEntitlement==null:true);
+}
+function lmPayCycleRequireCapForNewApproval(source){
+ lmPayCycleVerifyCap(source);
+ if(source?.config?.overtimeCapVersion!==1)throw Error(hrText('المصدر السابق غير مثبت بسياسة حد الإضافي 60%؛ يلزم إرجاع المؤثرات للموارد البشرية وإعادة اعتمادها','Prior frozen source has no approved overtime cap policy; return inputs to HR and reapprove.'));
+}
+function lmPayCycleDraftPayload(source,entry,rows,uid,stamp,deferOvertime=entry?.deferOvertime===true){
+ lmPayCycleVerifyCap(source);
+ if(typeof deferOvertime!=='boolean')throw Error('INVALID_OVERTIME_PAYMENT_MODE');
+ lmPayCycleCashRows(lmPayrollCycleRows(source,{rows}),deferOvertime);
+ return {actorUid:uid,updatedAt:stamp,sourceVersion:source.publishedAt,previousVersion:entry?.updatedAt||0,deferOvertime,...(Object.keys(rows).length?{rows}:{})};
 }
 function lmPayCyclePage(rows,query,page,size){
  const q=String(query||'').trim().toLowerCase(),filtered=Object.entries(rows||{}).filter(([code,r])=>!q||String(code).toLowerCase()===q||String(r.name||'').toLowerCase().includes(q)).sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true}));
@@ -8377,24 +8419,27 @@ function lmPayApprovalTimeline(source,entry,submission,finance,directorReturn,fi
 }
 function lmPayFinalExportRows(source,draft,submission,finance,directorReturn,final,id,requests){
  if(!source||!draft||!final||final.batch!==id||lmPayCyclePending(source,requests)||draft.sourceVersion!==source.publishedAt||!submission||submission.draftVersion!==draft.updatedAt||finance?.decision!=='APPROVED'||directorReturn||!Number.isFinite(final.at)||final.at<=0)throw Error('FINAL_REVISION_NOT_VERIFIED');
- const rows=lmPayrollCycleRows(source,draft);
+ lmPayCycleVerifyCap(source);
+ const rows=lmPayCycleCashRows(lmPayrollCycleRows(source,draft),draft.deferOvertime===true);
  if(!Object.keys(rows).length)throw Error('EMPTY_FINAL_REGISTER');
  return rows;
 }
-function lmPayFinalRegisterCsv(month,id,final,rows){
+function lmPayFinalRegisterCsv(month,id,final,rows,deferOvertime=false){
+ lmPayCycleCashRows(rows,deferOvertime);
  const t=hrText,cols=[
  ['gross','الأجر الشامل','Gross'],['insurance','أجر الاشتراك التأميني','Insurance wage'],...Object.entries(LM_PC_MANUAL).map(([k,[ar,en]])=>[k,ar,en]).filter(([k])=>!['loan','medical'].includes(k)),
  ['overtime','الإضافي','Overtime'],['penalty','الجزاءات','Penalties'],['loan','السلف','Loans'],['medical','الخصم الطبي','Medical'],['absence','الغياب','Absence'],['lateness','التأخير','Lateness']
  ];
  const calc=[['earning','إجمالي الاستحقاقات','Earnings'],['insuranceEmployee','اشتراك الموظف','Employee insurance'],['employerInsurance','اشتراك الشركة','Employer insurance'],['tax','ضريبة الدخل','Income tax'],['martyrs','صندوق الشهداء','Martyrs fund'],['deductions','إجمالي الاستقطاعات','Deductions'],['net','صافي المرتب','Net pay']];
+ if(deferOvertime)calc.splice(calc.length-1,1,['netEntitlement','صافي الاستحقاق','Net entitlement'],['deferredOvertime','الإضافي المؤجل','Deferred overtime'],['net','الصافي المستحق للصرف','Net payable']);
  const lines=[[t('الكود','Code'),t('الموظف','Employee'),...cols.map(([,ar,en])=>t(ar,en)),...calc.map(([,ar,en])=>t(ar,en)),t('الدورة','Cycle'),t('مرجع النسخة','Revision'),t('تاريخ الاعتماد النهائي (UTC)','Final approval (UTC)'),t('الحالة','Status')]];
  const money=n=>{if(!Number.isFinite(n))throw Error('INVALID_FINAL_AMOUNT');return n.toFixed(2);};
- for(const [code,row] of Object.entries(rows).sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true})))lines.push([code,row.name,...cols.map(([k])=>money(row.input[k])),...calc.map(([k])=>money(row.calc[k])),month,id,new Date(final.at).toISOString(),t('معتمد نهائياً','FINAL_APPROVED')]);
+ for(const [code,row] of Object.entries(rows).sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true})))lines.push([code,row.name,...cols.map(([k])=>money(row.input[k])),...calc.map(([k])=>money(k==='net'||k==='netEntitlement'||k==='deferredOvertime'?lmPayCycleCash(row,deferOvertime)[k]:row.calc[k])),month,id,new Date(final.at).toISOString(),t('معتمد نهائياً','FINAL_APPROVED')]);
  const cell=v=>{let str=String(v??'');if(/^[\s]*[=+@-]/.test(str))str="'"+str;return '"'+str.replace(/"/g,'""')+'"';};
  return '\uFEFF'+lines.map(row=>row.map(cell).join(',')).join('\r\n');
 }
-function lmPayFinalRegisterDownload(month,id,final,rows){
- const blob=new Blob([lmPayFinalRegisterCsv(month,id,final,rows)],{type:'text/csv;charset=utf-8'}),a=document.createElement('a'),url=URL.createObjectURL(blob);
+function lmPayFinalRegisterDownload(month,id,final,rows,deferOvertime=false){
+ const blob=new Blob([lmPayFinalRegisterCsv(month,id,final,rows,deferOvertime)],{type:'text/csv;charset=utf-8'}),a=document.createElement('a'),url=URL.createObjectURL(blob);
  a.href=url;a.download='payroll_final_'+month+'_'+id+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
 async function lmPayrollCycleWorkspace(host,context=null){
@@ -8404,7 +8449,7 @@ async function lmPayrollCycleWorkspace(host,context=null){
  host.innerHTML='<div class="lm-sheet-toolbar"><label>'+t('دورة المرتبات','Payroll cycle')+'<input type="month" class="hr-feature-input" data-month></label><label>'+t('نسخة المراجعة','Revision')+'<select class="hr-feature-input" data-revision></select></label><button class="lm-pw-btn" data-refresh>'+t('تحديث','Refresh')+'</button></div><p data-message role="status" class="lm-pw-muted"></p><div data-body></div>';
  const month=host.querySelector('[data-month]'),rev=host.querySelector('[data-revision]'),msg=host.querySelector('[data-message]'),body=host.querySelector('[data-body]');
  month.value=initialMonth;if(context)month.parentElement.hidden=true;
- let source=null,activeSource=null,requests={},history={},returnSupported=false,drafts={},subs={},fin={},returns={},final=null,selected='',access=null,version=0,dirty=false,changes={},busy=false,page=1,size=25,query='',modal=null,loaded=false,loading=false;
+ let source=null,activeSource=null,requests={},history={},returnSupported=false,drafts={},subs={},fin={},returns={},final=null,selected='',access=null,version=0,dirty=false,changes={},deferOvertime=false,busy=false,page=1,size=25,query='',modal=null,loaded=false,loading=false;
  const tell=(s,err=false)=>{if(!alive())return;msg.textContent=s;msg.className=err?'text-red-300':'lm-pw-muted';};
  const can=a=>!portalIsAdmin()&&lmPayrollCycleAccess(lmPortalNavigationAccess,a);
  const path=(i,id='',cycle=month.value)=>LM_PC_ROOTS[i]+'/'+cycle+(id?'/'+id:'');
@@ -8459,7 +8504,7 @@ async function lmPayrollCycleWorkspace(host,context=null){
    const pending=lmPayCyclePending(activeSource,requests);
    const correctedBatch=activeSource?.correctedFrom?requests[String(activeSource.correctedFrom)]?.batch:'';
    selected=(final?.batch&&drafts[final.batch]?final.batch:pending?.batch&&drafts[pending.batch]?pending.batch:prefer&&drafts[prefer]?prefer:activeId||correctedBatch||ids[0])||'';
-   chooseSource();rev.value=selected;changes={...(drafts[selected]?.rows||{})};loaded=true;tell('');draw();
+   chooseSource();rev.value=selected;changes={...(drafts[selected]?.rows||{})};deferOvertime=drafts[selected]?.deferOvertime===true;loaded=true;tell('');draw();
   }catch(e){if(n===version&&alive()){source=null;drafts={};changes={};body.replaceChildren();tell(t('تعذر تحميل الدورة: ','Cannot load cycle: ')+(e.code||e.message),true);}}finally{if(n===version)loading=false;}
  }
  function draw(){
@@ -8499,13 +8544,13 @@ async function lmPayrollCycleWorkspace(host,context=null){
     if(rebased.removed.length&&!await lmPayrollCycleConfirm(t('موظفون خارج المصدر المصحح لديهم تعديلات مالية محفوظة في النسخة القديمة: ','Employees removed from corrected source had saved adjustments in the historical revision: ')+rebased.removed.join(', ')+' — '+t('متابعة دون إدراجهم؟','Continue without including them?')))return;
    }
    if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');
-   const payload=lmPayCycleDraftPayload(activeSource,null,rows,uid,stamp());
+   const payload=lmPayCycleDraftPayload(activeSource,null,rows,uid,stamp(),(st==='RETURNED'||canRebase)&&c.entry?.deferOvertime===true);
    if(c.returnSupported&&(st==='RETURNED'||canRebase))payload.priorBatch=c.id;
    await db.ref(path(1,id,c.cycle)).set(payload);await refresh(id);
   },true);
   if(edit)action(actions,t('حفظ المسودة','Save draft'),async()=>{
    if(!dirty){tell(t('لا توجد تعديلات غير محفوظة','No unsaved changes'));return;}
-   const c=await current('edit','DRAFT'),payload=lmPayCycleDraftPayload(source,c.entry,changes,uid,stamp());if(c.entry.priorBatch)payload.priorBatch=c.entry.priorBatch;
+   const c=await current('edit','DRAFT'),payload=lmPayCycleDraftPayload(source,c.entry,changes,uid,stamp(),deferOvertime);if(c.entry.priorBatch)payload.priorBatch=c.entry.priorBatch;
    if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');await db.ref(path(1,c.id,c.cycle)).set(payload);await refresh(c.id);
   },true);
   if(sheet&&selected&&st==='DRAFT'&&can('delete'))action(actions,t('حذف المسودة','Delete draft'),async()=>{
@@ -8515,7 +8560,7 @@ async function lmPayrollCycleWorkspace(host,context=null){
   if(approval&&selected&&st==='DRAFT'&&can('submit')&&can('edit'))action(actions,t('إرسال للحسابات','Submit to Finance'),async()=>{
    if(dirty)throw Error(t('احفظ المسودة أولاً من كشف المرتبات','Save the draft in the payroll register first'));
    if(!await lmPayrollCycleConfirm(t('إرسال النسخة وتجميدها للمراجعة؟','Submit and lock this revision?')))return;
-   const c=await current('submit','DRAFT');lmPayrollCycleRows(source,c.entry);if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');
+   const c=await current('submit','DRAFT');lmPayCycleVerifyCap(c.liveSource);lmPayCycleCashRows(lmPayrollCycleRows(c.liveSource,c.entry),c.entry.deferOvertime===true);if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');
    await db.ref(path(2,c.id,c.cycle)).set({actorUid:uid,at:stamp(),draftVersion:c.entry.updatedAt});await refresh(c.id);
   },true);
   async function decision(kind){
@@ -8523,7 +8568,7 @@ async function lmPayrollCycleWorkspace(host,context=null){
    const stageAction=st==='FINANCE'?'finance_approve':'final_approve';let note='';
    if(kind==='RETURNED'||kind==='INPUTS'){const answer=await fahdDialog(kind==='INPUTS'?t('إرجاع المؤثرات للموارد البشرية','Return inputs to HR'):t('إرجاع لمسؤول الأجور','Return to payroll'),t('اكتب سبب الإرجاع','Enter the return reason'),'confirm',[t('السبب','Reason')]);note=String(answer?.[0]||'').trim();if(!note)return;if(note.length>500)throw Error('NOTE_TOO_LONG');}
    else if(!await lmPayrollCycleConfirm(t('تأكيد اعتماد هذه النسخة بعد مراجعتها؟','Confirm approval of this reviewed revision?')))return;
-   const c=await current(stageAction,st);lmPayrollCycleRows(source,c.entry);if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');
+   const c=await current(stageAction,st);if(kind==='APPROVED'){lmPayCycleRequireCapForNewApproval(c.liveSource);lmPayCycleCashRows(lmPayrollCycleRows(c.liveSource,c.entry),c.entry.deferOvertime===true);}else lmPayrollCycleRows(c.liveSource,c.entry);if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');
    const actor={actorUid:uid,at:stamp()};
    if(kind==='INPUTS'){
     const later=await db.ref('payroll_cycle_sources').orderByKey().startAt(c.cycle).limitToFirst(2).once('value');
@@ -8546,13 +8591,13 @@ async function lmPayrollCycleWorkspace(host,context=null){
    const rows=lmPayFinalExportRows(c.liveSource,c.entry,c.liveSubs?.[c.id],c.liveFin?.[c.id],c.liveReturns?.[c.id],c.liveFinal,c.id,c.liveRequests);
    // Re-check permission and scope after asynchronous reads, before releasing the approved register.
    await checkView('finance_approve');if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');
-   lmPayFinalRegisterDownload(c.cycle,c.id,c.liveFinal,rows);
+   lmPayFinalRegisterDownload(c.cycle,c.id,c.liveFinal,rows,c.entry.deferOvertime===true);
    tell(t('تم إعداد ملف الكشف النهائي المعتمد.','Approved final register file prepared.'));
   },true);
   if(approval&&st==='FINAL'&&can('final_approve'))action(actions,t('نشر صافي وشامل الدورة','Publish approved gross and net'),async()=>{
    if(!await lmPayrollCycleConfirm(t('نشر مبالغ النسخة المعتمدة فقط دون إجراء تحويل بنكي؟','Publish approved amounts only, without bank transfer?')))return;
-   const c=await current('final_approve','FINAL'),rows=lmPayrollCycleRows(source,c.entry),published=await value('payroll_published')||{},updates={};
-   for(const [code,row] of Object.entries(rows)){const old=published[code]?.[c.cycle];if(old){if(old.gross!==row.input.gross||old.net!==row.calc.net)throw Error('EXISTING_PAYROLL_CONFLICT: '+code);continue;}updates['payroll_published/'+code+'/'+c.cycle]={gross:row.input.gross,net:row.calc.net,actorUid:uid,updatedAt:stamp()};}
+   const c=await current('final_approve','FINAL');lmPayCycleVerifyCap(c.liveSource);const defer=c.entry.deferOvertime===true,rows=lmPayCycleCashRows(lmPayrollCycleRows(c.liveSource,c.entry),defer),published=await value('payroll_published')||{},updates={};
+   for(const [code,row] of Object.entries(rows)){const old=published[code]?.[c.cycle];if(old){if(!lmPayCyclePublicationMatches(row,old,defer))throw Error('EXISTING_PAYROLL_CONFLICT: '+code);continue;}updates['payroll_published/'+code+'/'+c.cycle]={...lmPayCyclePublication(row,defer),actorUid:uid,updatedAt:stamp()};}
    if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');if(Object.keys(updates).length)await db.ref().update(updates);tell(t('تم نشر مبالغ الدورة المعتمدة.','Approved cycle amounts published.'));
   });
   if(context&&sheet&&context.panes.approval)actions.append(lmPayWorkspaceButton(t('الاعتمادات','Approvals'),()=>lmPayWorkspaceSelectTab(context,'approval')));
@@ -8560,10 +8605,23 @@ async function lmPayrollCycleWorkspace(host,context=null){
   if(approval&&st==='FINAL')body.append(lmPayWorkspaceEl('p','lm-pw-notice',t('الدورة معتمدة نهائيًا ومقفلة · تصدير الكشف المعتمد من صلاحية اعتماد الحسابات فقط.','Cycle finally approved and locked · final export requires Finance approval permission.')));
   if(approval&&final&&st!=='FINAL')body.append(lmPayWorkspaceEl('p','lm-pw-notice',t('نسخة أرشيفية — الكشف النهائي متاح فقط عند اختيار النسخة المعتمدة.','Historical revision — final export is available only for the approved revision.')));
   let rows;try{rows=lmPayrollCycleRows(source,{rows:changes});}catch(e){actions.replaceChildren();tell(e.message,true);return;}
+  if(selected){
+   const policy=lmPayWorkspaceEl('div','lm-sheet-toolbar'),label=lmPayWorkspaceEl('label','',t('صرف الإضافي — الدورة بالكامل','Overtime payment — entire cycle'));
+   if(edit){
+    const choice=lmPayWorkspaceEl('select','hr-feature-input');choice.dataset.overtimePayment='1';
+    for(const [value,caption] of [['with_salary',t('مع المرتب','With salary')],['deferred',t('تأجيل الإضافي','Defer overtime')]]){const o=lmPayWorkspaceEl('option','',caption);o.value=value;choice.append(o);}
+    choice.value=deferOvertime?'deferred':'with_salary';
+    choice.onchange=()=>{if(!active()||busy)return;const next=choice.value==='deferred';try{lmPayCycleCashRows(rows,next);}catch(e){choice.value=deferOvertime?'deferred':'with_salary';tell(t('الصافي لا يكفي لتأجيل الإضافي لبعض الموظفين: ','Insufficient net to defer overtime for some employees: ')+e.message,true);return;}deferOvertime=next;dirty=true;draw();tell(t('قرار صرف غير محفوظ — احفظ المسودة','Unsaved payment decision — save draft'));};
+    label.append(choice);
+   }else label.append(lmPayWorkspaceEl('strong','',deferOvertime?t('تأجيل الإضافي','Overtime deferred'):t('مع المرتب','With salary')));
+   policy.append(label,lmPayWorkspaceEl('span','lm-pw-muted',t('ضريبة الإضافي محسوبة في دورة الاستحقاق','Overtime tax remains in the earning cycle')));body.append(policy);
+  }
+  let paymentValid=true;try{lmPayCycleCashRows(rows,deferOvertime);}catch(e){paymentValid=false;body.append(lmPayWorkspaceEl('p','lm-pw-notice',t('لا يمكن اعتماد أو تصدير صافي سالب بعد التأجيل: ','Negative payable after deferral; approval/export blocked: ')+e.message));}
+  const cashView=r=>paymentValid?lmPayCycleCash(r,deferOvertime):{net:null,netEntitlement:r.calc.net,deferredOvertime:deferOvertime?r.input.overtime:0};
   if(edit)body.append(lmPayWorkspaceEl('p','lm-pw-muted',t('التعديل متاح للبنود اليدوية فقط؛ المؤثرات والأجر المعتمدان للعرض.','Only manual items can be edited; approved inputs and wages are read-only.')));
   const cards=lmPayWorkspaceEl('div','lm-sheet-kpis'),toolbar=lmPayWorkspaceEl('div','lm-sheet-toolbar'),search=lmPayWorkspaceEl('input','hr-feature-input'),table=lmPayWorkspaceEl('div','lm-dir-table'),pager=lmPayWorkspaceEl('div','lm-sheet-pagination');
   if(context&&approval){
-   for(const [label,val,net] of [[t('عدد الموظفين','Employees'),Object.keys(rows).length,false],[t('إجمالي الاستحقاقات','Earnings'),lmPayMoney(lmPayRound(Object.values(rows).reduce((n,r)=>n+r.calc.earning,0))),false],[t('إجمالي الاستقطاعات','Deductions'),lmPayMoney(lmPayRound(Object.values(rows).reduce((n,r)=>n+r.calc.deductions,0))),false],[t('إجمالي الصافي','Net pay'),lmPayMoney(lmPayRound(Object.values(rows).reduce((n,r)=>n+r.calc.net,0))),true]]){
+   for(const [label,val,net] of [[t('عدد الموظفين','Employees'),Object.keys(rows).length,false],[t('إجمالي الاستحقاقات','Earnings'),lmPayMoney(lmPayRound(Object.values(rows).reduce((n,r)=>n+r.calc.earning,0))),false],[t('إجمالي الاستقطاعات','Deductions'),lmPayMoney(lmPayRound(Object.values(rows).reduce((n,r)=>n+r.calc.deductions,0))),false],[t('صافي الاستحقاق','Net entitlement'),lmPayMoney(lmPayRound(Object.values(rows).reduce((n,r)=>n+r.calc.net,0))),!deferOvertime],...(deferOvertime?[[t('الإضافي المؤجل','Deferred overtime'),lmPayMoney(lmPayRound(Object.values(rows).reduce((n,r)=>n+r.input.overtime,0))),false],[t('الصافي المستحق للصرف','Net payable'),paymentValid?lmPayMoney(lmPayRound(Object.values(rows).reduce((n,r)=>n+cashView(r).net,0))):'—',true]]:[])]){
     const card=lmPayWorkspaceEl('article','lm-sheet-kpi'+(net?' lm-sheet-kpi-net':''));card.append(lmPayWorkspaceEl('span','',label),lmPayWorkspaceEl('strong','',String(val)));cards.append(card);
    }
    body.append(cards);return;
@@ -8572,11 +8630,11 @@ async function lmPayrollCycleWorkspace(host,context=null){
   function renderTable(){
    const v=lmPayCyclePage(rows,query,page,size);page=v.page;
    const sum=k=>lmPayRound(v.filtered.reduce((n,[,r])=>n+r.calc[k],0));
-   cards.replaceChildren(...[[t('عدد الموظفين','Employees'),v.count],[t('إجمالي الاستحقاقات','Earnings'),lmPayMoney(sum('earning'))],[t('إجمالي الاستقطاعات','Deductions'),lmPayMoney(sum('deductions'))],[t('إجمالي الصافي','Net pay'),lmPayMoney(sum('net'))]].map(([label,val],i)=>{const card=lmPayWorkspaceEl('article','lm-sheet-kpi'+(i===3?' lm-sheet-kpi-net':''));card.append(lmPayWorkspaceEl('span','',label),lmPayWorkspaceEl('strong','',String(val)));return card;}));
-   const headers=[t('الكود','Code'),t('الموظف','Employee'),t('الأجر الشامل','Gross'),t('الاستحقاقات','Earnings'),t('الاستقطاعات','Deductions'),t('صافي المرتب','Net pay'),t('التفاصيل','Details')],tbl=lmPayWorkspaceEl('table','lm-sheet-table'),thead=lmPayWorkspaceEl('thead'),tr=lmPayWorkspaceEl('tr'),tbody=lmPayWorkspaceEl('tbody');
+   cards.replaceChildren(...[[t('عدد الموظفين','Employees'),v.count],[t('إجمالي الاستحقاقات','Earnings'),lmPayMoney(sum('earning'))],[t('إجمالي الاستقطاعات','Deductions'),lmPayMoney(sum('deductions'))],[t('صافي الاستحقاق','Net entitlement'),lmPayMoney(sum('net'))],...(deferOvertime?[[t('الإضافي المؤجل','Deferred overtime'),lmPayMoney(lmPayRound(v.filtered.reduce((n,[,r])=>n+r.input.overtime,0)))],[t('الصافي المستحق للصرف','Net payable'),paymentValid?lmPayMoney(lmPayRound(v.filtered.reduce((n,[,r])=>n+cashView(r).net,0))):'—']]:[])].map(([label,val],i)=>{const card=lmPayWorkspaceEl('article','lm-sheet-kpi'+(i===3?' lm-sheet-kpi-net':''));card.append(lmPayWorkspaceEl('span','',label),lmPayWorkspaceEl('strong','',String(val)));return card;}));
+   const headers=[t('الكود','Code'),t('الموظف','Employee'),t('الأجر الشامل','Gross'),t('الاستحقاقات','Earnings'),t('الاستقطاعات','Deductions'),t('صافي الاستحقاق','Net entitlement'),...(deferOvertime?[t('الإضافي المؤجل','Deferred overtime'),t('الصافي المستحق للصرف','Net payable')]:[]),t('التفاصيل','Details')],tbl=lmPayWorkspaceEl('table','lm-sheet-table'),thead=lmPayWorkspaceEl('thead'),tr=lmPayWorkspaceEl('tr'),tbody=lmPayWorkspaceEl('tbody');
    for(const h of headers){const th=lmPayWorkspaceEl('th','',h);th.scope='col';tr.append(th);}thead.append(tr);tbl.append(thead,tbody);
-   for(const [code,r] of v.rows){const row=lmPayWorkspaceEl('tr');row.dataset.payCode=code;for(const [i,x] of [code,r.name,lmPayMoney(r.input.gross),lmPayMoney(r.calc.earning),lmPayMoney(r.calc.deductions),lmPayMoney(r.calc.net)].entries()){const td=lmPayWorkspaceEl('td',i===0?'lm-sheet-code':i===1?'lm-sheet-name':'lm-sheet-money'+(i===5?' lm-sheet-net':''),String(x));row.append(td);}const cell=lmPayWorkspaceEl('td'),b=lmPayWorkspaceEl('button','lm-sheet-detail-btn',edit?t('مراجعة / تعديل','Review / edit'):t('فتح التفاصيل','Open details'));b.type='button';b.onclick=()=>void details(code,r);cell.append(b);row.append(cell);tbody.append(row);}
-   if(!v.rows.length){const r=lmPayWorkspaceEl('tr'),td=lmPayWorkspaceEl('td','lm-sheet-empty',t('لا توجد نتائج مطابقة','No matching employees'));td.colSpan=7;r.append(td);tbody.append(r);}
+   for(const [code,r] of v.rows){const row=lmPayWorkspaceEl('tr');row.dataset.payCode=code;for(const [i,x] of [code,r.name,lmPayMoney(r.input.gross),lmPayMoney(r.calc.earning),lmPayMoney(r.calc.deductions),lmPayMoney(r.calc.net),...(deferOvertime?[lmPayMoney(r.input.overtime),lmPayMoney(cashView(r).net)]:[])].entries()){const td=lmPayWorkspaceEl('td',i===0?'lm-sheet-code':i===1?'lm-sheet-name':'lm-sheet-money'+(i===5?' lm-sheet-net':''),String(x));row.append(td);}const cell=lmPayWorkspaceEl('td'),b=lmPayWorkspaceEl('button','lm-sheet-detail-btn',edit?t('مراجعة / تعديل','Review / edit'):t('فتح التفاصيل','Open details'));b.type='button';b.onclick=()=>void details(code,r);cell.append(b);row.append(cell);tbody.append(row);}
+   if(!v.rows.length){const r=lmPayWorkspaceEl('tr'),td=lmPayWorkspaceEl('td','lm-sheet-empty',t('لا توجد نتائج مطابقة','No matching employees'));td.colSpan=headers.length;r.append(td);tbody.append(r);}
    table.replaceChildren(tbl);
    const label=lmPayWorkspaceEl('label','',t('عرض','Show')),select=lmPayWorkspaceEl('select','hr-feature-input');for(const n of [10,25,50]){const o=lmPayWorkspaceEl('option','',String(n));o.value=String(n);select.append(o);}select.value=String(size);select.onchange=()=>{size=Number(select.value);page=1;renderTable();};label.append(select);
    const bar=lmPayWorkspaceEl('div','lm-pw-actions'),prev=lmPayWorkspaceButton(t('السابق','Previous'),()=>{page--;renderTable();}),next=lmPayWorkspaceButton(t('التالي','Next'),()=>{page++;renderTable();});prev.disabled=page<=1;next.disabled=page>=v.pages;bar.append(prev,lmPayWorkspaceEl('span','lm-pw-muted',(v.count?v.offset+1:0)+'–'+(v.offset+v.rows.length)+' / '+v.count),next);pager.replaceChildren(label,bar);
@@ -8590,8 +8648,10 @@ async function lmPayrollCycleWorkspace(host,context=null){
    const kpis=lmPayWorkspaceEl('div','lm-sheet-detail-kpis'),tabs=lmPayWorkspaceEl('div','lm-pw-tabs'),grid=lmPayWorkspaceEl('div','lm-sheet-detail-grid'),foot=lmPayWorkspaceEl('div','lm-pw-actions'),status=lmPayWorkspaceEl('p','lm-pw-muted');
    let section='wage',draft=row,invalid=new Set(),values={};const buttons={};
    const valid=()=>active()&&dialog.isConnected&&v===version&&id===selected&&cycle===month.value;
-   const detailGroups=()=>lmPaySheetDetailGroups({input:draft.input,calc:lmPayCalc(draft.input,source.config)});
-   function totals(){kpis.replaceChildren(...[[t('الاستحقاقات','Earnings'),draft.calc.earning],[t('الاستقطاعات','Deductions'),draft.calc.deductions],[t('الصافي','Net pay'),draft.calc.net]].map(([l,n])=>{const c=lmPayWorkspaceEl('div','lm-sheet-kpi');c.append(lmPayWorkspaceEl('span','',l),lmPayWorkspaceEl('strong','',lmPayMoney(n)));return c;}));}
+   const detailGroups=()=>{const groups=lmPaySheetDetailGroups({input:draft.input,calc:lmPayCalc(draft.input,source.config)});const raw=source.rows[code]?.overtimeRaw;
+    if(Number.isFinite(raw)){const g=groups.find(x=>x.key==='earnings');g.fields.push({label:t('الإضافي قبل الحد الرقابي','Measured overtime before cap'),value:raw},{label:t('الفرق فوق الحد (للمراجعة الرقابية فقط)','Amount above cap (audit only)'),value:lmPayRound(raw-draft.input.overtime)});}
+    return groups;};
+   function totals(){kpis.replaceChildren(...[[t('الاستحقاقات','Earnings'),draft.calc.earning],[t('الاستقطاعات','Deductions'),draft.calc.deductions],[t('صافي الاستحقاق','Net entitlement'),draft.calc.net],...(deferOvertime?[[t('الإضافي المؤجل','Deferred overtime'),draft.input.overtime],[t('الصافي المستحق للصرف','Net payable'),draft.calc.net>=draft.input.overtime?lmPayRound(draft.calc.net-draft.input.overtime):null]]:[])].map(([l,n])=>{const c=lmPayWorkspaceEl('div','lm-sheet-kpi');c.append(lmPayWorkspaceEl('span','',l),lmPayWorkspaceEl('strong','',lmPayMoney(n)));return c;}));}
    function drawFields(){
     totals();const groups=detailGroups();grid.replaceChildren();
     for(const g of groups){if(!buttons[g.key]){const b=lmPayWorkspaceEl('button','lm-pw-tab',g.label);b.type='button';b.onclick=()=>{if(invalid.size)return;section=g.key;drawFields();};buttons[g.key]=b;tabs.append(b);}buttons[g.key].setAttribute('aria-selected',String(g.key===section));}
@@ -8616,7 +8676,7 @@ async function lmPayrollCycleWorkspace(host,context=null){
  async function allowReload(){return !dirty||await lmPayrollCycleConfirm(t('تجاهل التعديلات غير المحفوظة؟','Discard unsaved changes?'));}
  month.dataset.loaded=month.value;month.onchange=async()=>{if(busy||!await allowReload()){month.value=month.dataset.loaded;return;}month.dataset.loaded=month.value;await refresh();};
  host.querySelector('[data-refresh]').onclick=async()=>{if(!busy&&await allowReload())await refresh(selected);};
- rev.onchange=async()=>{if(busy||!await allowReload()){rev.value=selected;return;}closeModal();dirty=false;selected=rev.value;chooseSource();changes={...(drafts[selected]?.rows||{})};page=1;tell('');draw();};
+ rev.onchange=async()=>{if(busy||!await allowReload()){rev.value=selected;return;}closeModal();dirty=false;selected=rev.value;chooseSource();changes={...(drafts[selected]?.rows||{})};deferOvertime=drafts[selected]?.deferOvertime===true;page=1;tell('');draw();};
  if(context)context.cycleController={switchMode:()=>{closeModal();if(loaded)draw();else if(!loading)void refresh(selected);},loaded:()=>loaded,sourceVersion:()=>activeSource?.publishedAt??null,hasReturn:()=>!!lmPayCyclePending(activeSource,requests),dirty:()=>dirty,close:()=>{closeModal();version++;},reload:()=>refresh(selected)};
  await refresh();
 }
@@ -8850,7 +8910,7 @@ async function lmPayWorkspaceRead(s){
   if(all&&pay.status==='fulfilled'&&/^[A-Za-z0-9_-]{8,64}$/.test(finalId||'')){
    try{const [source,draft]=await Promise.all([value('payroll_cycle_sources/'+month),value('payroll_cycle_drafts/'+month+'/'+finalId)]);
     if(source&&draft){const published=lmPayWorkspacePublishedRows(pay.value,month),finalRows=lmPayrollCycleRows(source,draft);
-     if(published.length&&published.length===Object.keys(finalRows).length&&published.every(r=>finalRows[r.code]?.input.gross===r.gross&&finalRows[r.code]?.calc.net===r.net)){
+     if(published.length&&published.length===Object.keys(finalRows).length&&published.every(r=>finalRows[r.code]&&lmPayCyclePublicationMatches(finalRows[r.code],r,draft.deferOvertime===true))){
       const sum=Object.values(finalRows).reduce((n,r)=>n+r.input.overtime,0);if(Number.isFinite(sum))finalOvertime=sum;
      }
     }
@@ -8869,7 +8929,7 @@ function lmPayWorkspaceDrawPublished(s){
  const q=s.publishedQuery||'',section=lmPayWorkspacePanel(t('كشف المرتبات المنشورة','Published payroll register'));
  const search=lmPayWorkspaceEl('input','hr-feature-input');search.type='search';search.placeholder=t('بحث بالكود أو الاسم','Search code or name');search.value=q;section.append(search);
  const table=lmPayWorkspaceEl('div','');section.append(lmPayWorkspaceEl('p','lm-pw-muted',t('عرض المنشور فقط — لا تعديل ولا صرف','Published records only — no edit or payment')));if(s.readError)section.append(lmPayWorkspaceEl('p','lm-pw-notice',s.readError));section.append(table);
- const render=()=>{const query=search.value.trim().toLowerCase();s.publishedQuery=search.value;const rows=lmPayWorkspacePublishedRows(s.read?.pay,s.month).map(r=>[r.code,lmDirectorEmployeeName(r.code),lmPayMoney(r.gross),lmPayMoney(r.net)]).filter(r=>(r[0]+' '+r[1]).toLowerCase().includes(query));lmDirectorTable(table,[t('الكود','Code'),t('الموظف','Employee'),t('الشامل','Gross'),t('الصافي','Net')],rows);};
+ const render=()=>{const query=search.value.trim().toLowerCase();s.publishedQuery=search.value;const rows=lmPayWorkspacePublishedRows(s.read?.pay,s.month).map(r=>[r.code,lmDirectorEmployeeName(r.code),lmPayMoney(r.gross),lmPayMoney(r.net),lmPayMoney(r.deferredOvertime??0)]).filter(r=>(r[0]+' '+r[1]).toLowerCase().includes(query));lmDirectorTable(table,[t('الكود','Code'),t('الموظف','Employee'),t('الشامل','Gross'),t('الصافي المستحق للصرف','Net payable'),t('الإضافي المؤجل','Deferred overtime')],rows);};
  search.oninput=render;if(s.loading)table.textContent=t('جاري التحميل...','Loading...');else if(s.readError&&!s.read)table.textContent=s.readError;else render();host.replaceChildren(section);
 }
 // Use one controller instance and one draft state in both top-level tabs.
