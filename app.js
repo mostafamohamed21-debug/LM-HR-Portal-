@@ -8534,7 +8534,7 @@ async function lmPayrollCycleWorkspace(host,context=null){
   const sheet=mode()==='sheet'||!context,approval=mode()==='approval'||!context;
   const activeDraftExists=Object.values(drafts).some(d=>d.sourceVersion===activeSource.publishedAt);
   const canRebase=st==='INPUTS_CORRECTED'&&!activeDraftExists;
-  if(sheet&&can('create')&&!final&&!pending&&(!selected||st==='RETURNED'||canRebase))action(actions,st==='RETURNED'||canRebase?t('إنشاء نسخة تصحيح','Create corrected revision'):t('إنشاء مسودة جديدة','Create draft'),async()=>{
+  if((sheet||approval)&&can('create')&&!final&&!pending&&(!selected||st==='RETURNED'||canRebase))action(actions,st==='RETURNED'||canRebase?t('إنشاء نسخة تصحيح','Create corrected revision'):t('إنشاء مسودة جديدة','Create draft'),async()=>{
    if(dirty)throw Error(t('احفظ التعديلات الحالية أولاً','Save current changes first'));
    const c=await current('create',selected?st:null);if(c.liveFinal||!c.go())throw Error('PAYROLL_CYCLE_LOCKED');
    const id=db.ref(path(1,'',c.cycle)).push().key;
@@ -8557,15 +8557,16 @@ async function lmPayrollCycleWorkspace(host,context=null){
    if(!await lmPayrollCycleConfirm(t('حذف المسودة غير المرسلة؟','Delete this unsubmitted draft?')))return;
    const c=await current('delete','DRAFT');if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');await db.ref(path(1,c.id,c.cycle)).remove();await refresh();
   });
-  if(approval&&selected&&st==='DRAFT'&&can('submit')&&can('edit'))action(actions,t('إرسال للحسابات','Submit to Finance'),async()=>{
+  if((sheet||approval)&&selected&&st==='DRAFT'&&can('submit'))action(actions,t('اعتماد الكشف وإرساله للحسابات','Approve register and submit to Finance'),async()=>{
    if(dirty)throw Error(t('احفظ المسودة أولاً من كشف المرتبات','Save the draft in the payroll register first'));
-   if(!await lmPayrollCycleConfirm(t('إرسال النسخة وتجميدها للمراجعة؟','Submit and lock this revision?')))return;
+   if(!await lmPayrollCycleConfirm(t('اعتماد الكشف وإرساله لمديرة الحسابات؟ سيتم تثبيت النسخة للمراجعة دون اعتماد الصرف.','Approve the register and submit to Finance? This freezes the revision for review, not payment approval.')))return;
    const c=await current('submit','DRAFT');lmPayCycleVerifyCap(c.liveSource);lmPayCycleCashRows(lmPayrollCycleRows(c.liveSource,c.entry),c.entry.deferOvertime===true);if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');
    await db.ref(path(2,c.id,c.cycle)).set({actorUid:uid,at:stamp(),draftVersion:c.entry.updatedAt});await refresh(c.id);
   },true);
   async function decision(kind){
    if(dirty)throw Error(t('احفظ المسودة أولاً','Save draft first'));
-   const stageAction=st==='FINANCE'?'finance_approve':'final_approve';let note='';
+   const stageAction=st==='DRAFT'?'submit':st==='FINANCE'?'finance_approve':'final_approve';let note='';
+   if(st==='DRAFT'&&kind!=='INPUTS')throw Error('INVALID_PAYROLL_TRANSITION');
    if(kind==='RETURNED'||kind==='INPUTS'){const answer=await fahdDialog(kind==='INPUTS'?t('إرجاع المؤثرات للموارد البشرية','Return inputs to HR'):t('إرجاع لمسؤول الأجور','Return to payroll'),t('اكتب سبب الإرجاع','Enter the return reason'),'confirm',[t('السبب','Reason')]);note=String(answer?.[0]||'').trim();if(!note)return;if(note.length>500)throw Error('NOTE_TOO_LONG');}
    else if(!await lmPayrollCycleConfirm(t('تأكيد اعتماد هذه النسخة بعد مراجعتها؟','Confirm approval of this reviewed revision?')))return;
    const c=await current(stageAction,st);if(kind==='APPROVED'){lmPayCycleRequireCapForNewApproval(c.liveSource);lmPayCycleCashRows(lmPayrollCycleRows(c.liveSource,c.entry),c.entry.deferOvertime===true);}else lmPayrollCycleRows(c.liveSource,c.entry);if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');
@@ -8575,11 +8576,17 @@ async function lmPayrollCycleWorkspace(host,context=null){
     if(Object.keys(later.val()||{}).some(m=>m>c.cycle))throw Error(t('توجد دورة لاحقة معتمدة المؤثرات؛ يلزم مراجعة التسويات اللاحقة أولاً','A later input source is frozen; review downstream settlements first'));
     if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');
     if(!c.returnSupported)throw Error(t('يجب تحديث قواعد Firebase أولاً','Update Firebase rules first'));
-    await db.ref(LM_PC_INPUT_RETURNS+'/'+c.cycle+'/'+String(c.sourceVersion)).set({...actor,note,batch:c.id,sourceVersion:c.sourceVersion,draftVersion:c.entry.updatedAt,stage:st});
+    // PAYROLL is a return of a saved, unsubmitted draft. No fake finance submission.
+    const returnStage=st==='DRAFT'?'PAYROLL':st;
+    await db.ref(LM_PC_INPUT_RETURNS+'/'+c.cycle+'/'+String(c.sourceVersion)).set({...actor,note,batch:c.id,sourceVersion:c.sourceVersion,draftVersion:c.entry.updatedAt,stage:returnStage});
    }else if(stageAction==='finance_approve')await db.ref(path(3,c.id,c.cycle)).set({...actor,decision:kind,note});
    else if(kind==='RETURNED')await db.ref(path(4,c.id,c.cycle)).set({...actor,note});
    else await db.ref(path(5,'',c.cycle)).set({...actor,batch:c.id});
    await refresh(c.id);
+  }
+  if((sheet||approval)&&selected&&st==='DRAFT'&&can('submit')&&returnSupported){
+   const btn=action(actions,t('إرجاع المؤثرات للموارد البشرية','Return inputs to HR'),()=>decision('INPUTS'));
+   btn.className+=' lm-pw-return';
   }
   if(approval&&selected&&(can('finance_approve')&&st==='FINANCE'||can('final_approve')&&st==='DIRECTOR')){
    action(actions,st==='FINANCE'?t('اعتماد الحسابات','Finance approval'):t('الاعتماد النهائي وقفل الدورة','Final approval and cycle lock'),()=>decision('APPROVED'),true);
@@ -8711,7 +8718,7 @@ function lmPayWorkspaceCss(){if(document.getElementById('lm-pay-workspace-css'))
 #hr-payroll-view .lm-pw-title{font-size:clamp(21px,2vw,27px);font-weight:800;margin:0 0 5px}
 #hr-payroll-view .lm-pw-sub,#hr-payroll-view .lm-pw-muted{color:var(--pw-muted);font-size:12px;line-height:1.65}
 #hr-payroll-view .lm-pw-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-#hr-payroll-view .lm-pw-btn{font-family:inherit;font-size:13px;min-height:39px;padding:9px 14px;border:1px solid #355e78;border-radius:9px;background:#112438;color:#d5eafa;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+#hr-payroll-view .lm-pw-btn{font-family:inherit;font-size:13px;min-height:39px;padding:9px 14px;border:1px solid #355e78;border-radius:9px;background:#112438;color:#d5eafa;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}#hr-payroll-view .lm-pw-btn.lm-pw-return{color:#fca5a5;border-color:#b45353;background:#52232c55}#hr-payroll-view .lm-pw-btn.lm-pw-return:hover:not(:disabled){background:#71303e;color:#fee2e2}
 #hr-payroll-view .lm-pw-btn:hover,#hr-payroll-view .lm-pw-btn:focus-visible{border-color:#75c7f4;background:#1a3c53;outline:none}
 #hr-payroll-view .lm-pw-primary{background:#164663;border-color:#3e86aa;color:#aee7ff}
 #hr-payroll-view .lm-pw-tabs{display:flex;gap:8px;overflow:auto;max-width:100%;padding:5px 3px 13px;margin-bottom:15px;border-bottom:1px solid var(--pw-border)}
