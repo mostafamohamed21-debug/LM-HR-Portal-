@@ -9290,6 +9290,145 @@ function lmRenewalState(row,admin){
 function lmRenewalActionCount(rows,admin){return rows.filter(r=>r.period?.due&&(admin||!r.review)).length;}
 let lmRenewalSession=null;
 function lmRenewalCurrent(session){return !!session&&lmRenewalSession===session&&portalAuth.currentUser?.uid===session.uid&&(session.admin?portalIsAdmin():lmRenewalAllowed(lmPortalNavigationAccess))&&portalInitialized;}
+// Read/unread is personal, local UI state. It never approves or edits a business record.
+const LM_BELL_READ_PREFIX='lm_portal_bell_read_v1:';
+function lmBellReadKey(session){return LM_BELL_READ_PREFIX+session.uid;}
+function lmBellStoredReads(session){
+ try{const data=JSON.parse(localStorage.getItem(lmBellReadKey(session))||'[]');return new Set(Array.isArray(data)?data.filter(x=>typeof x==='string'):[]);}catch(e){return new Set();}
+}
+function lmBellReads(session){return session.bellReads||(session.bellReads=lmBellStoredReads(session));}
+function lmBellPayrollKey(row){return JSON.stringify(['payroll',row.month,row.sourceVersion]);}
+function lmBellItemKey(...parts){return JSON.stringify(parts);}
+function lmBellMarkRead(session,keys){
+ if(!lmRenewalCurrent(session))return;
+ const read=lmBellReads(session);
+ for(const key of lmBellStoredReads(session))read.add(key);
+ for(const key of keys)read.add(key);
+ // Store identifiers only, never names, reasons, or salary information.
+ try{localStorage.setItem(lmBellReadKey(session),JSON.stringify([...read]));}catch(e){}
+ lmRenewalBell();
+}
+function lmBellItems(session){
+ if(!lmRenewalCurrent(session))return [];
+ const t=hrText,items=[];
+ for(const row of lmPayReturnAlertRows(session)){
+  const stage={PAYROLL:t('مسؤول الأجور','Payroll specialist'),FINANCE:t('الحسابات','Finance'),DIRECTOR:t('المدير التجاري والفني','Commercial & Technical Director')}[row.stage];
+  items.push({key:lmBellPayrollKey(row),type:'payroll',icon:'↩',title:t('مؤثرات مرتجعة — ','Returned inputs — ')+lmPayWorkspaceMonthLabel(row.month),detail:stage+' · '+String(row.note||'—'),at:row.at,open:()=>lmPayReturnAlertOpen(session,row)});
+ }
+ for(const row of session.rows||[]){
+  if(!row.period?.due||(!session.admin&&row.review))continue;
+  const state=lmRenewalState(row,session.admin),time=Number(row.notice?.at||row.review?.at||0)||0;
+  const status={pending:t('بانتظار إقرار المدير','Awaiting manager decision'),renew:t('إقرار بالتجديد','Renewal confirmed'),nonrenew:t('إقرار بعدم التجديد','Non-renewal confirmed'),notice:t('الإخطار مسجل','Notice recorded')}[state]||t('تحتاج متابعة','Needs follow-up');
+  items.push({key:lmBellItemKey('renewal',String(row.code),row.period.end,state,time),type:'renewal',icon:'▣',title:t('تجديد عقد — ','Contract renewal — ')+(getEmployeeName(row.employee)||row.code),detail:status+' · '+t('انتهاء العقد: ','Ends: ')+row.period.end,at:time,open:()=>lmRenewalOpen(String(row.code))});
+ }
+ if(session.admin&&typeof essPilotReady==='function'&&essPilotReady()){
+  const employeeMap=new Map((typeof allEmployees!=='undefined'?allEmployees||[]:[]).map(e=>[String(getEmployeeCode(e)),e]));
+  for(const [path,ar,en] of essPaths){
+   for(const [code,requests] of Object.entries(lmEssBadgeValues[path]||{})){
+    if(!requests||typeof requests!=='object')continue;
+    for(const [id,req] of Object.entries(requests)){
+     if(!req||typeof req!=='object'||!lmPendingStatus(path,req))continue;
+     const status=String(req.verificationStatus??req.status??'').toUpperCase(),at=Number(req.timestamp||req.createdAt||0)||0;
+     const employee=employeeMap.get(String(code)),name=employee?getEmployeeName(employee):t('موظف ','Employee ')+code;
+     items.push({key:lmBellItemKey('ess',path,code,id,status,at),type:'ess',icon:'◷',title:t('طلب ','Request: ')+(t(ar,en)||path),detail:name+' · '+t('بانتظار المراجعة','Pending review'),at,open:()=>showHRPage(path==='attendance_requests'?'attendance':'notifications')});
+    }
+   }
+  }
+ }
+ // A stable key guards against duplicate counts and duplicate rows.
+ return [...new Map(items.map(item=>[item.key,item])).values()].sort((a,b)=>b.at-a.at||a.key.localeCompare(b.key));
+}
+function lmBellUnread(session,items=lmBellItems(session)){const read=lmBellReads(session);return items.filter(item=>!read.has(item.key));}
+function lmBellCss(){
+ if(document.getElementById('lm-bell-menu-css'))return;
+ const style=document.createElement('style');style.id='lm-bell-menu-css';
+ style.textContent=`
+ #lm-header-badge[hidden]{display:none!important}
+ .lm-bell-menu{position:fixed;z-index:10000;width:min(410px,calc(100vw - 24px));max-height:calc(100vh - 72px);display:flex;flex-direction:column;overflow:hidden;background:#101d2e;color:#e2e8f0;border:1px solid #305a74;border-radius:15px;box-shadow:0 20px 48px #0008;font-family:inherit}
+ .lm-bell-head{padding:14px 15px 10px;display:flex;gap:10px;align-items:center;justify-content:space-between}
+ .lm-bell-head strong{font-size:16px;color:#e5f4ff}
+ .lm-bell-clear{background:transparent;border:0;color:#7dd3fc;font:inherit;font-size:12px;cursor:pointer;padding:5px 0}
+ .lm-bell-clear:disabled{color:#607486;cursor:default}
+ .lm-bell-filter{display:flex;gap:8px;padding:0 15px 10px;border-bottom:1px solid #24384a}
+ .lm-bell-filter button{border:1px solid transparent;border-radius:8px;color:#9eb6ca;background:transparent;padding:6px 12px;font:inherit;font-size:12px;cursor:pointer}
+ .lm-bell-filter button[aria-pressed="true"]{background:#17425c;border-color:#387da0;color:#d7f2ff}
+ .lm-bell-list{overflow-y:auto;overscroll-behavior:contain;max-height:440px;min-height:0;padding:3px 0}
+ .lm-bell-item{display:flex;align-items:flex-start;gap:11px;width:100%;border:0;border-bottom:1px solid #20354a;background:transparent;color:inherit;text-align:start;font:inherit;padding:12px 15px;cursor:pointer}
+ .lm-bell-item[data-unread="true"]{background:#153149}
+ .lm-bell-item:hover,.lm-bell-item:focus-visible{background:#21445e;outline:none}
+ .lm-bell-ico{display:grid;place-items:center;border-radius:10px;width:33px;height:33px;flex:none;background:#1b3c53;color:#7dd3fc;font-size:18px}
+ .lm-bell-content{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px}
+ .lm-bell-content strong{font-size:13px;font-weight:650;overflow-wrap:anywhere}
+ .lm-bell-content span{font-size:12px;color:#a8bed0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+ .lm-bell-content small{font-size:11px;color:#7e9bb4}
+ .lm-bell-dot{width:8px;height:8px;border-radius:50%;background:#38bdf8;flex:none;margin-top:8px}
+ .lm-bell-dot[hidden]{display:none!important}
+ .lm-bell-empty{padding:24px 15px;text-align:center;color:#9eb6ca;font-size:13px}
+ .lm-bell-more{width:100%;padding:12px;background:#13283b;border:0;border-top:1px solid #294358;color:#8bdcff;font:inherit;font-size:13px;cursor:pointer}
+ `;
+ document.head.append(style);
+}
+function lmBellClose(session){
+ const m=session?.bellMenu;if(!m)return;
+ session.bellMenu=null;
+ document.removeEventListener('pointerdown',m.outside,true);document.removeEventListener('keydown',m.escape,true);
+ window.removeEventListener('resize',m.place);m.el.remove();
+ m.bell.setAttribute('aria-expanded','false');
+}
+function lmBellOpen(session){
+ if(!lmRenewalCurrent(session))return;
+ if(session.bellMenu){lmBellClose(session);return;}
+ const bell=document.querySelector('.lm-header-bell');if(!bell)return;
+ lmBellCss();const el=document.createElement('section');el.id='lm-bell-menu';el.className='lm-bell-menu';el.dir=currentLang==='ar'?'rtl':'ltr';el.setAttribute('role','region');el.setAttribute('aria-label',hrText('الإشعارات','Notifications'));
+ const m={el,bell,filter:'all'};session.bellMenu=m;
+ m.place=()=>{if(!lmRenewalCurrent(session)||session.bellMenu!==m)return;const r=bell.getBoundingClientRect(),top=Math.max(8,r.bottom+9),width=Math.min(410,window.innerWidth-24);el.style.width=width+'px';el.style.left=Math.max(12,Math.min(window.innerWidth-width-12,currentLang==='ar'?r.left:r.right-width))+'px';el.style.top=top+'px';el.style.maxHeight=Math.max(120,window.innerHeight-top-12)+'px';};
+ m.outside=e=>{if(!el.contains(e.target)&&!bell.contains(e.target))lmBellClose(session);};
+ m.escape=e=>{if(e.key==='Escape'){lmBellClose(session);bell.focus();}};
+ document.body.append(el);bell.setAttribute('aria-expanded','true');m.place();
+ document.addEventListener('pointerdown',m.outside,true);document.addEventListener('keydown',m.escape,true);window.addEventListener('resize',m.place);
+ lmBellDraw(session);
+}
+function lmBellDraw(session){
+ const m=session?.bellMenu;if(!m||!lmRenewalCurrent(session))return;
+ const t=hrText,el=m.el,items=lmBellItems(session),unread=lmBellUnread(session,items),read=lmBellReads(session);
+ const previousScroll=el.querySelector('.lm-bell-list')?.scrollTop||0;
+ el.replaceChildren();
+ const create=(tag,cls,text)=>{const e=document.createElement(tag);e.className=cls||'';if(text!=null)e.textContent=text;return e;};
+ const head=create('div','lm-bell-head'),title=create('strong','',t('الإشعارات','Notifications')),clear=create('button','lm-bell-clear',t('تحديد الكل كمقروء','Mark all as read'));
+ clear.type='button';clear.disabled=!unread.length;clear.onclick=()=>lmBellMarkRead(session,lmBellUnread(session).map(x=>x.key));head.append(title,clear);el.append(head);
+ const filter=create('div','lm-bell-filter');
+ for(const [key,label] of [['all',t('الكل','All')],['unread',t('غير المقروءة','Unread')+' ('+unread.length+')']]){
+  const b=create('button','',label);b.type='button';b.setAttribute('aria-pressed',String(m.filter===key));b.onclick=()=>{m.filter=key;lmBellDraw(session);};filter.append(b);
+ }el.append(filter);
+ const list=create('div','lm-bell-list'),shown=m.filter==='unread'?unread:items;
+ const error=!!session.error||lmPayReturnAlertsError(session)||(session.admin&&typeof essPilotReady==='function'&&essPilotReady()&&typeof lmEssBadgeErrors!=='undefined'&&lmEssBadgeErrors.size);
+ if(error)list.append(create('p','lm-bell-empty',t('تعذر تحميل بعض الإشعارات — حاول التحديث','Some notifications could not be loaded — refresh')));
+ if(!shown.length)list.append(create('p','lm-bell-empty',m.filter==='unread'?t('لا توجد إشعارات غير مقروءة','No unread notifications'):t('لا توجد إشعارات حالية','No current notifications')));
+ for(const item of shown){
+  const unreadItem=!read.has(item.key),b=create('button','lm-bell-item');b.type='button';b.dataset.unread=String(unreadItem);
+  const icon=create('span','lm-bell-ico',item.icon);icon.setAttribute('aria-hidden','true');
+  const content=create('span','lm-bell-content'),h=create('strong','',item.title),desc=create('span','',item.detail);
+  const at=Number.isFinite(item.at)&&item.at>0&&Number.isFinite(new Date(item.at).getTime())?new Date(item.at).toLocaleString(currentLang==='ar'?'ar-EG':'en-GB',{timeZone:'Africa/Cairo',dateStyle:'short',timeStyle:'short'}):'';
+  content.append(h,desc,create('small','',(unreadItem?t('غير مقروء','Unread'):t('مقروء','Read'))+(at?' · '+at:'')));
+  const dot=create('span','lm-bell-dot');dot.hidden=!unreadItem;dot.setAttribute('aria-hidden','true');
+  b.append(icon,content,dot);b.onclick=()=>{
+   if(!lmRenewalCurrent(session))return;
+   const live=lmBellItems(session).find(x=>x.key===item.key);if(!live){lmRenewalBell();return;}
+   lmBellClose(session);lmBellMarkRead(session,[live.key]);live.open();
+  };list.append(b);
+ }el.append(list);list.scrollTop=previousScroll;
+ const more=create('button','lm-bell-more',t('عرض كل الإشعارات','View all notifications'));more.type='button';more.onclick=()=>{lmBellClose(session);if(!lmRenewalCurrent(session))return;session.admin?showHRPage('notifications'):lmRenewalOpen();};el.append(more);
+}
+function lmBellStart(session){
+ const bell=document.querySelector('.lm-header-bell');if(!bell)return;
+ lmBellCss();lmBellReads(session);bell.setAttribute('aria-expanded','false');bell.setAttribute('aria-haspopup','true');bell.setAttribute('aria-controls','lm-bell-menu');bell.onclick=()=>lmBellOpen(session);
+ session.bellStorage=e=>{if(lmRenewalCurrent(session)&&e.key===lmBellReadKey(session)){session.bellReads=lmBellStoredReads(session);lmRenewalBell();}};
+ window.addEventListener('storage',session.bellStorage);
+}
+function lmBellStop(session){
+ if(!session)return;lmBellClose(session);
+ if(session.bellStorage)window.removeEventListener('storage',session.bellStorage);
+}
 // HR payroll notifications are derived from the existing immutable return records.
 // Only read small cycle state leaves, never the payroll register itself.
 function lmPayReturnAlertRows(session){
@@ -9325,7 +9464,7 @@ function lmPayReturnAlertsStart(session){
   const fresh=lmPayReturnAlertRows(session).filter(r=>!a.seen.has(r.key));
   for(const r of fresh)a.seen.add(r.key);
   lmRenewalBell();lmPayReturnAlertsMount(session);
-  if(fresh.length&&typeof showToast==='function')showToast(hrText('مؤثرات مرتجعة للموارد البشرية — راجع جرس الإشعارات','Payroll inputs returned to HR — check notifications'));
+  if(fresh.some(r=>!lmBellReads(session).has(lmBellPayrollKey(r)))&&typeof showToast==='function')showToast(hrText('مؤثرات مرتجعة للموارد البشرية — راجع جرس الإشعارات','Payroll inputs returned to HR — check notifications'));
  };
  function watch(entry,path,field){
   const ref=db.ref(path),cb=snap=>{
@@ -9390,12 +9529,12 @@ function lmPayReturnAlertsMount(session){
   const stage={PAYROLL:t('مسؤول الأجور','Payroll specialist'),FINANCE:t('الحسابات','Finance'),DIRECTOR:t('المدير التجاري والفني','Commercial & Technical Director')}[row.stage];
   detail.textContent=stage+' · '+new Date(row.at).toLocaleString(currentLang==='ar'?'ar-EG':'en-GB',{timeZone:'Africa/Cairo',dateStyle:'short',timeStyle:'short'});
   const reason=document.createElement('p');reason.className='text-sm my-2';reason.style.whiteSpace='pre-wrap';reason.textContent=t('سبب الإرجاع: ','Return reason: ')+String(row.note||'—');
-  const btn=document.createElement('button');btn.type='button';btn.className='portal-ghost-btn';btn.textContent=t('فتح المؤثرات المرتجعة','Open returned inputs');btn.onclick=()=>void lmPayReturnAlertOpen(session,row);
+  const btn=document.createElement('button');btn.type='button';btn.className='portal-ghost-btn';btn.textContent=t('فتح المؤثرات المرتجعة','Open returned inputs');btn.onclick=()=>{lmBellMarkRead(session,[lmBellPayrollKey(row)]);void lmPayReturnAlertOpen(session,row);};
   item.append(title,detail,reason,btn);panel.append(item);
  }
 }
 function lmRenewalStop(){
- const prior=lmRenewalSession;lmRenewalSession=null;if(prior?.timer)clearInterval(prior.timer);lmPayReturnAlertsStop(prior);
+ const prior=lmRenewalSession;lmRenewalSession=null;if(prior?.timer)clearInterval(prior.timer);lmPayReturnAlertsStop(prior);lmBellStop(prior);
  const modal=document.getElementById('lm-renewal-dialog');if(modal?.open)modal.close();else modal?.remove();
  document.querySelectorAll('[data-lm-renewal-panel],[data-lm-pay-return-alerts]').forEach(e=>e.remove());
  const bell=document.querySelector('.lm-header-bell');if(bell)bell.onclick=()=>showHRPage('notifications');
@@ -9404,7 +9543,7 @@ function lmRenewalStart(){
  lmRenewalStop();if(!portalAuth.currentUser||(!portalIsAdmin()&&!lmRenewalAllowed(lmPortalNavigationAccess)))return;
  const session={uid:portalAuth.currentUser.uid,admin:portalIsAdmin(),rows:[],missing:[],error:'',loading:true,promise:null};
  lmRenewalSession=session;
- const bell=document.querySelector('.lm-header-bell');if(bell)bell.onclick=()=>session.admin?showHRPage('notifications'):lmRenewalOpen();
+ lmBellStart(session);
  lmRenewalMountVisible();lmPayReturnAlertsStart(session);lmRenewalRefresh();
  session.timer=setInterval(()=>{if(lmRenewalCurrent(session)&&!document.hidden)lmRenewalRefresh();},60000);
 }
@@ -9462,12 +9601,9 @@ function lmRenewalRefresh(force=false){
 function lmRenewalBell(){
  const s=lmRenewalSession;if(!lmRenewalCurrent(s))return;
  const badge=document.getElementById('lm-header-badge');if(!badge)return;
- let ess=0;if(s.admin&&typeof essPilotReady==='function'&&essPilotReady()){
-  for(const [path] of essPaths)for(const requests of Object.values(lmEssBadgeValues[path]||{}))if(requests&&typeof requests==='object')for(const req of Object.values(requests))if(req&&typeof req==='object'&&lmPendingStatus(path,req))ess++;
- }
- const count=lmRenewalActionCount(s.rows,s.admin)+ess+lmPayReturnAlertRows(s).length,error=!!s.error||lmPayReturnAlertsError(s);
+ const count=lmBellUnread(s).length,error=!!s.error||lmPayReturnAlertsError(s)||(s.admin&&typeof essPilotReady==='function'&&essPilotReady()&&typeof lmEssBadgeErrors!=='undefined'&&lmEssBadgeErrors.size);
  badge.style.removeProperty('display');badge.hidden=!count&&!error;
- badge.textContent=error&&!count?'!':count>99?'99+':String(count);
+ badge.textContent=error&&!count?'!':count>99?'99+':String(count);lmBellDraw(s);
 }
 function lmRenewalMountVisible(){
  const s=lmRenewalSession;if(!lmRenewalCurrent(s))return;
@@ -9488,16 +9624,17 @@ function lmRenewalPaint(){
  lmRenewalBell();lmRenewalMountVisible();
  const dialog=document.getElementById('lm-renewal-dialog');if(dialog?.open&&!dialog.dataset.busy)lmRenewalDraw(dialog,s);
 }
-function lmRenewalOpen(){
+function lmRenewalOpen(focusCode=''){
  const s=lmRenewalSession;if(!lmRenewalCurrent(s))return;
  let d=document.getElementById('lm-renewal-dialog');if(d?.open)return;
  d=document.createElement('dialog');d.id='lm-renewal-dialog';d.className='hr-panel lm-dir-panel';d.dir=currentLang==='ar'?'rtl':'ltr';d.style.cssText='position:fixed!important;inset:0!important;margin:auto!important;width:min(1120px,96vw)!important;max-height:88vh;overflow:auto;background:#102033;color:#e2e8f0;padding:24px;border:1px solid #36718a;border-radius:16px';
+ if(typeof focusCode==='string'&&/^\d+$/.test(focusCode))d.dataset.focusCode=focusCode;
  d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal();lmRenewalDraw(d,s);lmRenewalRefresh(s.admin);
 }
 function lmRenewalButton(label,handler){const b=document.createElement('button');b.type='button';b.className='portal-ghost-btn';b.textContent=label;b.onclick=handler;return b;}
 function lmRenewalDraw(d,s){
  if(!lmRenewalCurrent(s)||!d.isConnected)return;
- const oldSearch=d.querySelector('[data-renewal-search]')?.value||'',oldFilter=d.querySelector('[data-renewal-filter]')?.value||'due';
+ const oldSearch=d.querySelector('[data-renewal-search]')?.value||d.dataset.focusCode||'',oldFilter=d.querySelector('[data-renewal-filter]')?.value||'due';delete d.dataset.focusCode;
  d.replaceChildren();const title=document.createElement('div');title.className='flex justify-between items-center gap-3 mb-4';const h=document.createElement('h2');h.className='text-xl font-bold text-sky-300';h.textContent=hrText('إشعارات تجديد العقود','Contract renewal notifications');title.append(h,lmRenewalButton(hrText('إغلاق','Close'),()=>d.close()));d.append(title);
  const controls=document.createElement('div');controls.className='flex flex-wrap items-center gap-3 mb-4';
  const search=document.createElement('input');search.type='search';search.className='hr-feature-input';search.placeholder=hrText('بحث بالكود أو الاسم','Search by code or name');search.dataset.renewalSearch='';search.value=oldSearch;
