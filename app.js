@@ -4296,7 +4296,7 @@ function lmAttMode(mode){lmAttWorkspace.mode=mode==='report'?'report':'today';co
 function lmAttSafe(v){return escapeHtml(String(v??''));}
 function lmAttDate(r){return String(r.date||r.clientDate||r.timestamp||'').slice(0,10);}
 function lmAttStamp(r){if(r.origin==='manual')return Date.parse(String(r.timestamp||''))||0;const n=Number(r.createdAt||r.approvedAt||0);return n||Date.parse(String(r.timestamp||r.clientDate||''))||0;}
-function lmAttSource(r){return r.origin==='ess'?'ESS GPS':r.origin==='device'?'ZKTeco'+(r.device?' #'+r.device:''):r.origin==='manual'?hrText('يدوي','Manual'):r.origin==='schedule'?hrText('جدول الورديات','Shift plan'):r.origin==='exception'?hrText('استثناء وردية','Shift exception'):hrText('غير محدد','Unknown');}
+function lmAttSource(r){return r.origin==='ess'?'ESS GPS':r.origin==='device'?'ZKTeco'+(r.device?' #'+r.device:''):r.origin==='manual'?(lmGateIsApprovedPunch(r)?hrText('بوابة الأمن — معتمدة','Security gate — approved'):hrText('يدوي','Manual')):r.origin==='schedule'?hrText('جدول الورديات','Shift plan'):r.origin==='exception'?hrText('استثناء وردية','Shift exception'):hrText('غير محدد','Unknown');}
 const LM_ZK_BRIDGE='http://127.0.0.1:4371';
 async function lmAuditWorkstation(){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),1500);
@@ -4523,7 +4523,7 @@ function lmAttWorkspaceLayout(){
  for(const id of ['lm-zk-from','lm-zk-to']){const el=document.getElementById(id);if(el&&!el.value)el.value=today;}
  lmZkPopulate();lmZkCheckHealth();
  let ws=d.querySelector('#lm-att-workspace');
- if(!ws){ws=document.createElement('section');ws.id='lm-att-workspace';ws.className='hr-panel mb-5';ws.innerHTML=`<div class="flex flex-wrap justify-between items-center gap-3 mb-4"><div><h2 class="font-bold text-sky-300 text-lg" id="lm-att-mode-title">${hrText('حركات اليوم','Today punches')}</h2><p class="text-xs text-slate-400">${hrText('السجلات الأصلية؛ المعالجة النهائية للورديات لاحقًا','Original records; shift pairing pending')}</p></div><div class="flex gap-2"><button class="portal-ghost-btn" onclick="lmAttMode('today')">${hrText('اليوم','Today')}</button><button class="portal-ghost-btn" onclick="lmAttMode('report')">${hrText('كل السجلات','All records')}</button></div></div><div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4" id="lm-att-kpis"></div><div id="lm-att-filters" style="display:none" class="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4"><label>${hrText('الإدارة','Department')}<select id="lm-att-dept" class="hr-feature-input w-full" onchange="lmAttFilter()"></select></label><label>${hrText('كود الموظف','Employee code')}<input id="lm-att-code" class="hr-feature-input w-full" oninput="lmAttDebouncedFilter()"></label><label>${hrText('من تاريخ','From')}<input id="lm-att-from" type="date" class="hr-feature-input w-full" onchange="lmAttDebouncedFilter()"></label><label>${hrText('إلى تاريخ','To')}<input id="lm-att-to" type="date" class="hr-feature-input w-full" onchange="lmAttDebouncedFilter()"></label><label>${hrText('المصدر','Source')}<select id="lm-att-source" class="hr-feature-input w-full" onchange="lmAttFilter()"><option value="all">${hrText('الكل','All')}</option><option value="device">ZKTeco</option><option value="ess">ESS</option><option value="manual">${hrText('يدوي','Manual')}</option></select></label><div class="flex items-end gap-2"><button type="button" class="portal-action-btn" onclick="lmAttFilter()">${hrText('تطبيق الفلتر','Apply filters')}</button><button type="button" class="portal-ghost-btn" onclick="lmAttResetFilters()">${hrText('مسح','Reset')}</button></div></div><section id="lm-att-hours-summary" class="rounded-xl border border-sky-500/20 p-4 mb-4" aria-live="polite"></section><span id="lm-att-count" class="text-xs text-slate-400"></span><div id="lm-att-table" aria-live="polite" class="overflow-x-auto text-sm text-slate-300 mt-3">${hrText('جاري التحميل','Loading')}</div>`;toolbar.after(ws);}
+ if(!ws){ws=document.createElement('section');ws.id='lm-att-workspace';ws.className='hr-panel mb-5';ws.innerHTML=`<div class="flex flex-wrap justify-between items-center gap-3 mb-4"><div><h2 class="font-bold text-sky-300 text-lg" id="lm-att-mode-title">${hrText('حركات اليوم','Today punches')}</h2><p class="text-xs text-slate-400">${hrText('السجلات الأصلية؛ المعالجة النهائية للورديات لاحقًا','Original records; shift pairing pending')}</p></div><div class="flex gap-2"><button class="portal-ghost-btn" onclick="lmAttMode('today')">${hrText('اليوم','Today')}</button><button class="portal-ghost-btn" onclick="lmAttMode('report')">${hrText('كل السجلات','All records')}</button></div></div><div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4" id="lm-att-kpis"></div><div id="lm-att-filters" style="display:none" class="grid grid-cols-1 md:grid-cols-4 gap-3 mb-4"><label>${hrText('الإدارة','Department')}<select id="lm-att-dept" class="hr-feature-input w-full" onchange="lmAttFilter()"></select></label><label>${hrText('كود الموظف','Employee code')}<input id="lm-att-code" class="hr-feature-input w-full" oninput="lmAttDebouncedFilter()"></label><label>${hrText('من تاريخ','From')}<input id="lm-att-from" type="date" class="hr-feature-input w-full" onchange="lmAttDebouncedFilter()"></label><label>${hrText('إلى تاريخ','To')}<input id="lm-att-to" type="date" class="hr-feature-input w-full" onchange="lmAttDebouncedFilter()"></label><label>${hrText('المصدر','Source')}<select id="lm-att-source" class="hr-feature-input w-full" onchange="lmAttFilter()"><option value="all">${hrText('الكل','All')}</option><option value="device">ZKTeco</option><option value="ess">ESS</option><option value="manual">${hrText('يدوي','Manual')}</option><option value="gate">${hrText('بوابة الأمن — معتمدة','Security gate — approved')}</option></select></label><div class="flex items-end gap-2"><button type="button" class="portal-action-btn" onclick="lmAttFilter()">${hrText('تطبيق الفلتر','Apply filters')}</button><button type="button" class="portal-ghost-btn" onclick="lmAttResetFilters()">${hrText('مسح','Reset')}</button></div></div><section id="lm-att-hours-summary" class="rounded-xl border border-sky-500/20 p-4 mb-4" aria-live="polite"></section><span id="lm-att-count" class="text-xs text-slate-400"></span><div id="lm-att-table" aria-live="polite" class="overflow-x-auto text-sm text-slate-300 mt-3">${hrText('جاري التحميل','Loading')}</div>`;toolbar.after(ws);}
  if(!document.getElementById('lm-gps-review-section')){
  const approval=document.createElement('section');approval.id='lm-gps-review-section';approval.className='glass-card rounded-2xl p-5 mb-5';approval.hidden=true;
  approval.innerHTML=`<div class="flex flex-wrap items-center justify-between gap-3 mb-3"><h2 class="font-bold text-sky-300">${hrText('مراجعة واعتماد بصمات GPS','GPS punch review & approval')}</h2><button type="button" class="portal-ghost-btn px-3 py-2 rounded-xl" onclick="lmGpsRender()">${hrText('تحديث','Refresh')}</button></div><div id="lm-gps-review" aria-live="polite">${hrText('جاري تحميل البصمات...','Loading punches...')}</div>`;
@@ -4723,7 +4723,7 @@ async function lmAttLoad(){
   const lr=results[jobs.findIndex(x=>x[1]==='leaves')];if(lr?.status==='fulfilled'){const overlay=lmApprovedLeaveOverlay(lmAttWorkspace.shiftPlans,lmAttWorkspace.shiftExceptions,lr.value.val());lmAttWorkspace.shiftPlans=overlay.plans;lmAttWorkspace.shiftExceptions=overlay.exceptions;}
  }catch(e){errors.push(e.message||'read failed')}
  const seenPunches=new Set();
- const uniqueRows=rows.filter(r=>{if(lmPunchExcluded(r,lmAttWorkspace.exclusions||{}))return false;if(r.origin!=='device')return true;const key=String(r.code)+'|'+String(r.timestamp||r.date+' '+r.time);if(seenPunches.has(key))return false;seenPunches.add(key);return true;});
+ const uniqueRows=lmGateDedupEvidence(rows,lmAttWorkspace.exclusions||{}).filter(r=>{if(lmPunchExcluded(r,lmAttWorkspace.exclusions||{}))return false;if(r.origin!=='device')return true;const key=String(r.code)+'|'+String(r.timestamp||r.date+' '+r.time);if(seenPunches.has(key))return false;seenPunches.add(key);return true;});
  lmAttRebuildCalendar(uniqueRows);
  if(!errors.length&&portalIsAdmin()){
   try{
@@ -4810,7 +4810,7 @@ function lmAttClassify(){
 }function lmAttPunchLabel(r){if(r.origin==='exception')return lmAttExceptionLabel(r.exceptionKind);if(r.origin==='schedule')return hrText('يوم مجدول بلا بصمة','Scheduled day — no punch');const v=r.reportPunch||'';return v==='IN'?hrText('حضور','Check-in'):v==='OUT'?hrText('انصراف','Check-out'):v==='INTERMEDIATE'?hrText('بصمة وسطية','Intermediate'):r.reportPairStatus==='SINGLE_PUNCH'?hrText('بصمة واحدة — مراجعة','Single punch — review'):r.reportPairStatus==='REVIEW_REQUIRED'?hrText('تحتاج مراجعة','Review required'):hrText('غير محدد','Unclassified');}
 function lmAttExceptionLabel(kind){const labels={CANCEL:['إلغاء يوم عمل','Cancelled workday'],CANCEL_REST:['استدعاء من الراحة','Rest-day recall'],REST:['راحة استثنائية','Exceptional rest'],RECALL:['استدعاء للعمل','Recall to work']};const v=labels[kind];return v?hrText(v[0],v[1]):hrText('إجراء خاص','Exception');}
 function lmAttEmployeeName(r){return lmBilingualName(r.code,r.name||'');}
-function lmAttFiltered(){const code=document.getElementById('lm-att-code')?.value.trim()||'',from=document.getElementById('lm-att-from')?.value||'',to=document.getElementById('lm-att-to')?.value||'',src=document.getElementById('lm-att-source')?.value||'all',dept=document.getElementById('lm-att-dept')?.value||'';const selected=lmV5DeptGroups().find(d=>d.key===dept);return lmAttWorkspace.rows.filter(r=>{const date=r.reportWorkday||lmAttDate(r);if(lmAttWorkspace.mode==='today'&&date!==new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()) )return false;return (!selected||selected.codes.has(String(r.code||'')))&&lmPayAttendanceCodeMatches(String(r.code||''),code)&&(!from||(date&&date>=from))&&(!to||(date&&date<=to))&&(src==='all'||r.origin===src)});}
+function lmAttFiltered(){const code=document.getElementById('lm-att-code')?.value.trim()||'',from=document.getElementById('lm-att-from')?.value||'',to=document.getElementById('lm-att-to')?.value||'',src=document.getElementById('lm-att-source')?.value||'all',dept=document.getElementById('lm-att-dept')?.value||'';const selected=lmV5DeptGroups().find(d=>d.key===dept);return lmAttWorkspace.rows.filter(r=>{const date=r.reportWorkday||lmAttDate(r);if(lmAttWorkspace.mode==='today'&&date!==new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()) )return false;return (!selected||selected.codes.has(String(r.code||'')))&&lmPayAttendanceCodeMatches(String(r.code||''),code)&&(!from||(date&&date>=from))&&(!to||(date&&date<=to))&&(src==='all'||(src==='gate'?lmGateIsApprovedPunch(r):src==='manual'?r.origin==='manual'&&!lmGateIsApprovedPunch(r):r.origin===src))});}
 function lmAttMapLink(r){
  const loc=r&&r.location;
  if(!loc||loc.lat===null||loc.lng===null||loc.lat===undefined||loc.lng===undefined)return '—';
@@ -5010,7 +5010,7 @@ function lmAttRenderHours(rows){
  (computed.length?'<div class="overflow-x-auto"><table class="hr-feature-table w-full"><thead><tr>'+[hrText('الكود','Code'),hrText('التاريخ','Date'),hrText('الوردية','Shift'),hrText('ساعات الحضور','Presence hours'),hrText('إضافي نهاري','Day OT'),hrText('إضافي ليلي','Night OT'),hrText('إضافي راحة','Rest OT'),hrText('الإجمالي × المعامل','Weighted total'),hrText('الحالة','Status')].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+computed.slice(0,500).map(x=>'<tr><td>'+lmAttSafe(x.code)+'</td><td>'+lmAttSafe(x.date)+'</td><td>'+lmAttSafe(x.shift||'—')+'</td><td>'+(x.hours===null?'—':x.hours.toFixed(2))+'</td><td>'+(x.dayOt===null?'—':x.dayOt.toFixed(2))+'</td><td>'+(x.nightOt===null?'—':x.nightOt.toFixed(2))+'</td><td>'+(x.restOt===null?'—':x.restOt.toFixed(2))+'</td><td>'+weighted(x)+'</td><td>'+lmAttSafe(x.status||x.reason||'CALCULATED_NOT_POSTED')+'</td></tr>').join('')+'</tbody></table></div>':'<p class="text-sm text-slate-400">'+hrText('لا توجد بصمات أو أيام مجدولة مطابقة','No matching punches or scheduled days')+'</p>');
 }function lmAttFilter(){const el=document.getElementById('lm-att-table');if(!el)return;const rows=lmAttFiltered();lmAttRenderHours(rows);const kpi=document.getElementById('lm-att-kpis'),count=document.getElementById('lm-att-count');const cards=[[hrText('السجلات المعروضة','Records'),rows.length],[hrText('بصمات ESS','ESS punches'),rows.filter(r=>r.origin==='ess').length],[hrText('بصمات الأجهزة','Device punches'),rows.filter(r=>r.origin==='device').length],[hrText('بانتظار المراجعة','Pending review'),rows.filter(r=>r.status==='PENDING_REVIEW'||r.status==='HELD').length]];if(kpi)kpi.innerHTML=cards.map(([label,n])=>`<div class="rounded-xl border border-sky-500/20 bg-slate-900/40 p-3"><p class="text-xs text-slate-400">${label}</p><strong class="text-2xl text-sky-200">${n}</strong></div>`).join('');if(count)count.textContent=rows.length+' '+hrText('سجل مطابق للفلاتر','matching records')+(count.dataset.managerPublished!==undefined?' · '+hrText('تم نشر سجلات المديرين: ','Manager records published: ')+count.dataset.managerPublished:'');el.innerHTML=rows.length?`<table class="hr-feature-table w-full"><thead><tr>${[hrText('الكود','Code'),hrText('اسم الموظف','Employee name'),hrText('التاريخ','Date'),hrText('الوقت','Time'),hrText('الحركة','Punch'),hrText('المصدر','Source'),hrText('الحالة','Status'),hrText('الموقع','Location'),hrText('إجراء الوردية','Shift exception')].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,500).map(r=>`<tr><td>${lmAttSafe(r.code)}</td><td>${lmAttSafe(lmAttEmployeeName(r))}</td><td>${lmAttSafe(lmAttDate(r))}</td><td>${lmAttSafe(lmAttTime(r))}</td><td>${lmAttSafe(lmAttPunchLabel(r))}</td><td>${lmAttSafe(lmAttSource(r))}</td><td>${lmAttSafe(r.status)}</td><td>${lmAttMapLink(r)}</td><td>${lmAttSafe(r.origin==='exception'?lmAttExceptionLabel(r.exceptionKind)+(r.exceptionReason?' — '+r.exceptionReason:''):(lmAttWorkspace.shiftExceptions||{})[lmV5ShiftKey(r.code,r.reportWorkday||lmAttDate(r))]?lmAttExceptionLabel(lmAttWorkspace.shiftExceptions[lmV5ShiftKey(r.code,r.reportWorkday||lmAttDate(r))].kind):'—')}</td></tr>`).join('')}</tbody></table>${rows.length>500?'<p class="text-xs mt-2">'+hrText('يتم عرض أول 500 سجل، ويشمل التصدير جميع السجلات المطابقة.','Showing first 500 records; export includes all filtered records.')+'</p>':''}`:`<p class="text-slate-400 p-4">${hrText('لا توجد سجلات مطابقة','No matching records')}</p>`;}
 function lmAttTime(r){const direct=String(r.time??r.clientTime??'').trim();if(direct)return direct;const stamp=String(r.timestamp??'').trim();const match=stamp.match(/(?:T|\s)(\d{1,2}:\d{2}(?::\d{2})?)/);return match?match[1]:'';}
-function lmAttExport(){const rows=lmAttFiltered();if(!rows.length)return;const cols=['code','employee_name','date','time','punch','pair_status','workday','exception_kind','exception_reason','origin','device','status','id','punch_id','device_id'];const esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const csv='\uFEFF'+[cols.join(','),...rows.map(r=>cols.map(k=>esc(k==='date'?lmAttDate(r):k==='time'?lmAttTime(r):k==='employee_name'?lmAttEmployeeName(r):k==='punch'?lmAttPunchLabel(r):k==='pair_status'?r.reportPairStatus:k==='workday'?r.reportWorkday:k==='punch_id'?(r.id||''):k==='device_id'?(r.device||''):r[k])).join(','))].join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='attendance_filtered.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function lmAttExport(){const rows=lmAttFiltered();if(!rows.length)return;const cols=['code','employee_name','date','time','punch','pair_status','workday','exception_kind','exception_reason','origin','device','status','id','punch_id','device_id'];const esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const csv='\uFEFF'+[cols.join(','),...rows.map(r=>cols.map(k=>esc(k==='date'?lmAttDate(r):k==='time'?lmAttTime(r):k==='employee_name'?lmAttEmployeeName(r):k==='punch'?lmAttPunchLabel(r):k==='pair_status'?r.reportPairStatus:k==='workday'?r.reportWorkday:k==='punch_id'?(r.id||''):k==='device_id'?(r.device||''):k==='origin'&&lmGateIsApprovedPunch(r)?'security_gate_approved':r[k])).join(','))].join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='attendance_filtered.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
 // V5.4: refresh dynamic attendance controls on a language switch, retaining entered filters.
 function lmV54RefreshAttendanceLanguage(){
@@ -5684,7 +5684,7 @@ async function lmPayLinkAttendance({reopenSanctions=null}={}){
   }));
   Object.entries(manual).forEach(([id,r])=>{if(r&&r.code&&r.date&&r.time)rows.push({id,code:String(r.code),date:r.date,time:r.time,timestamp:r.date+'T'+(r.time.length===5?r.time+':00':r.time),punch:r.punchType,origin:'manual',status:'MANUAL'});});
   const seen=new Set();
-  const deduped=rows.filter(r=>{if(lmPunchExcluded(r,exclusions))return false;if(r.origin!=='device')return true;const key=r.code+'|'+String(r.timestamp||r.date+' '+r.time);if(seen.has(key))return false;seen.add(key);return true;});
+  const deduped=lmGateDedupEvidence(rows,exclusions).filter(r=>{if(lmPunchExcluded(r,exclusions))return false;if(r.origin!=='device')return true;const key=r.code+'|'+String(r.timestamp||r.date+' '+r.time);if(seen.has(key))return false;seen.add(key);return true;});
   const eligible=lmPayCycleEmployees(period),windows=new Map(eligible.map(e=>[String(getEmployeeCode(e)),lmPayServiceWindow(e,period)]));
   const validCodes=new Set(windows.keys());
   // Classification must use exactly the same rules as the attendance screen.
@@ -5899,7 +5899,7 @@ async function lmDashboardAttendanceLoad(){
  for(const [id,r] of Object.entries(manual))if(r?.code&&r.date&&r.time)rows.push({id,code:String(r.code),date:r.date,time:r.time,timestamp:r.date+'T'+(r.time.length===5?r.time+':00':r.time),punch:r.punchType,status:'MANUAL',origin:'manual'});
  rows.push(...lmUnifiedEssPunchRows(ess));
  const windows=new Map(lmPayCycleEmployees(period).map(e=>[String(getEmployeeCode(e)),lmPayServiceWindow(e,period)]));
- const unique=rows.filter(r=>{if(!windows.has(r.code)||lmPunchExcluded(r,exclusions))return false;if(r.origin!=='device')return true;const k=r.code+'|'+r.timestamp;if(seen.has(k))return false;seen.add(k);return true;});
+ const unique=lmGateDedupEvidence(rows,exclusions).filter(r=>{if(!windows.has(r.code)||lmPunchExcluded(r,exclusions))return false;if(r.origin!=='device')return true;const k=r.code+'|'+r.timestamp;if(seen.has(k))return false;seen.add(k);return true;});
  const old=[lmAttWorkspace.rows,lmAttWorkspace.shiftPlans,lmAttWorkspace.shiftExceptions];let daily,extensions;
  try{lmAttWorkspace.rows=unique;lmAttWorkspace.shiftPlans=plans;lmAttWorkspace.shiftExceptions=exceptions;lmAttClassify();daily=lmAttWorkHourRows(lmAttWorkspace.rows,holidays);extensions=lmAttExtensionPreview(lmAttWorkspace.rows,plans,exceptions);}
  finally{[lmAttWorkspace.rows,lmAttWorkspace.shiftPlans,lmAttWorkspace.shiftExceptions]=old;}
@@ -10006,7 +10006,7 @@ function lmMilkCalcDaily(data,codes){
   rows.push({id:batchId+':'+i,code:String(r.code||''),date:String(r.timestamp||'').slice(0,10),timestamp:r.timestamp,punch:r.type,status:'IMPORTED',origin:/zkteco|device|finger|zk|[1-4]/.test(source)?'device':'unknown'});
  }
  for(const [id,r] of Object.entries(manual||{}))if(r&&r.code&&r.date&&r.time)rows.push({id,code:String(r.code),date:r.date,time:r.time,timestamp:r.date+'T'+(r.time.length===5?r.time+':00':r.time),punch:r.punchType,origin:'manual',status:'MANUAL'});
- const seen=new Set(),unique=rows.filter(r=>{
+ const seen=new Set(),unique=lmGateDedupEvidence(rows,exclusions).filter(r=>{
   if(!codes.has(String(r.code))||lmPunchExcluded(r,exclusions))return false;if(r.origin!=='device')return true;
   const key=String(r.code)+'|'+String(r.timestamp||r.date+' '+r.time);if(seen.has(key))return false;seen.add(key);return true;
  });
@@ -10125,6 +10125,113 @@ async function lmMilkWorkspace(host){
 }
 
 
+/* Gate movements are access-control evidence, not automatically payable punches.
+   HR approves selected events using the existing immutable manual-punch ledger.
+   This keeps all attendance/payroll/milk calculations and database grants unchanged. */
+const LM_GATE_DUPLICATE_MS=5*60*1000;
+function lmGatePunchId(code,id){return /^\d{1,12}$/.test(String(code))&&/^[A-Za-z0-9_-]{8,100}$/.test(String(id))?'gate_'+code+'_'+id:'';}
+function lmGateIsApprovedPunch(r){return r?.origin==='manual'&&/^gate_\d{1,12}_[A-Za-z0-9_-]{8,100}$/.test(String(r.id||''));}
+function lmGateWallTime(at){
+ if(typeof at!=='number'||!Number.isFinite(at)||at<0||at>Date.now()+60000)return null;
+ try{const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(at),get=k=>parts.find(p=>p.type===k)?.value;return {date:get('year')+'-'+get('month')+'-'+get('day'),time:get('hour')+':'+get('minute')+':'+get('second')};}catch(e){return null;}
+}
+function lmGateEvent(code,id,event){
+ const key=lmGatePunchId(code,id),wall=lmGateWallTime(event?.at);
+ if(!key||!wall||!['in','out'].includes(event?.action)||!/^\d{1,12}$/.test(String(event.actorCode||''))||typeof event.actorUid!=='string'||!event.actorUid)return null;
+ return {code:String(code),id:String(id),key,...wall,at:event.at,punchType:event.action==='in'?'IN':'OUT',actorCode:String(event.actorCode)};
+}
+function lmGateEvidenceStamp(row){const date=lmAttDate(row),time=lmAttTime(row);return /^\d{4}-\d{2}-\d{2}$/.test(date)&&/^\d{2}:\d{2}(:\d{2})?$/.test(time)?Date.parse(date+'T'+(time.length===5?time+':00':time)+'Z'):NaN;}
+function lmGateTrustedPunch(row,exclusions){return !!row&&(['device','manual'].includes(row.origin)||row.origin==='ess'&&row.status==='APPROVED')&&!lmPunchExcluded(row,exclusions||{})&&Number.isFinite(lmGateEvidenceStamp(row));}
+function lmGateEvidenceIndex(rows,exclusions={}){
+ const index=new Map();for(const r of rows||[]){if(!lmGateTrustedPunch(r,exclusions))continue;const code=String(r.code);if(!index.has(code))index.set(code,[]);index.get(code).push({row:r,stamp:lmGateEvidenceStamp(r)});}for(const group of index.values())group.sort((a,b)=>a.stamp-b.stamp);return index;
+}
+function lmGateNear(index,code,stamp,omit='',ignoreGate=false){
+ return (index.get(String(code))||[]).find(x=>x.row.id!==omit&&(!ignoreGate||!lmGateIsApprovedPunch(x.row))&&Math.abs(x.stamp-stamp)<=LM_GATE_DUPLICATE_MS)||null;
+}
+function lmGateDuplicateMap(index){
+ const duplicates=new Map();
+ for(const [code,group] of index){const kept=[];for(const x of group.filter(x=>lmGateIsApprovedPunch(x.row)).sort((a,b)=>a.stamp-b.stamp||String(a.row.id).localeCompare(String(b.row.id)))){const match=lmGateNear(index,code,x.stamp,x.row.id,true)||kept.find(y=>Math.abs(y.stamp-x.stamp)<=LM_GATE_DUPLICATE_MS);if(match)duplicates.set(String(x.row.id),match);else kept.push(x);}}
+ return duplicates;
+}
+function lmGateDedupEvidence(rows,exclusions={}){
+ // Preserve every non-gate row exactly. A subsequently imported verified punch
+ // close to an approved gate punch takes precedence, preventing duplicate wages.
+ if(!rows.some(lmGateIsApprovedPunch))return rows;
+ const duplicates=lmGateDuplicateMap(lmGateEvidenceIndex(rows,exclusions));return rows.filter(r=>!lmGateIsApprovedPunch(r)||!duplicates.has(String(r.id)));
+}
+function lmGateReviewRows(imports,manual,ess){
+ const rows=lmUnifiedEssPunchRows(ess);
+ for(const [batchId,batch] of Object.entries(lmClockEffectiveImports(imports)))for(const [i,r] of Object.entries(batch?.records||{})){
+  if(!r||typeof r!=='object'||!/zkteco|device|finger|zk|[1-4]/.test(String(r.source||'').toLowerCase()))continue;
+  rows.push({id:batchId+':'+i,code:String(r.code||''),date:String(r.timestamp||'').slice(0,10),timestamp:r.timestamp,punch:r.type,status:'IMPORTED',origin:'device'});
+ }
+ for(const [id,r] of Object.entries(manual||{}))if(r?.code&&r.date&&r.time)rows.push({id,code:String(r.code),date:r.date,time:r.time,punch:r.punchType,origin:'manual',status:'MANUAL'});
+ return rows;
+}
+function lmGateReviewState(event,manual,exclusions,index,duplicates=null){
+ const own={id:event.key,code:event.code,date:event.date,time:event.time,origin:'manual'},stamp=lmGateEvidenceStamp(own);
+ if(manual[event.key]){if(lmPunchExcluded(own,exclusions))return {key:'excluded'};const match=(duplicates||lmGateDuplicateMap(index)).get(event.key);return match?{key:'superseded',match}:{key:'approved'};}
+ if(lmPunchExcluded(own,exclusions))return {key:'excluded'};
+ const match=lmGateNear(index,event.code,stamp,event.key);return match?{key:'matched',match}:{key:'pending'};
+}
+function lmGateReviewGuard(){return portalIsAdmin()&&portalAuth.currentUser?.uid===PORTAL_ADMIN_UID&&hrActivePage==='attendance';}
+async function lmGateReadEvidence(){
+ const paths=['hr_imports/attendance','manual_attendance_punches','attendance_requests','attendance_punch_exclusions'];
+ const [imports,manual,ess,exclusions]=(await Promise.all(paths.map(p=>db.ref(p).once('value')))).map(s=>s.val()||{});
+ return {manual,exclusions,index:lmGateEvidenceIndex(lmGateReviewRows(imports,manual,ess),exclusions)};
+}
+async function lmGateApproveEvent(event,note,alive){
+ if(!lmGateReviewGuard()||!alive())throw Error('ACCESS_DENIED');
+ const uid=portalAuth.currentUser.uid,[snap,person,evidence]=await Promise.all([db.ref('security_movements/'+event.code+'/events/'+event.id).once('value'),db.ref(PORTAL_EMPLOYEE_COLLECTION+'/'+event.code).once('value'),lmGateReadEvidence()]);
+ const live=lmGateEvent(event.code,event.id,snap.val());
+ if(!live||live.at!==event.at||live.punchType!==event.punchType||!person.exists())throw Error(hrText('تغيرت الحركة أو بيانات الموظف','Gate event or employee changed'));
+ const service=lmPayServiceWindow(person.val(),{start:live.date,lastAttendanceDate:live.date});
+ if(!service||service.missingHire)throw Error(hrText('راجع تاريخ التعيين / انتهاء الخدمة أولاً','Review employment dates first'));
+ const state=lmGateReviewState(live,evidence.manual,evidence.exclusions,evidence.index);if(state.key!=='pending')throw Error(hrText('الحركة مرتبطة أو لها بصمة مطابقة؛ أعد التحديث','Already linked or matched; refresh'));
+ const wallStamp=lmGateEvidenceStamp(live),around=(evidence.index.get(live.code)||[]).filter(x=>Math.abs(x.stamp-wallStamp)<=26*3600000);
+ if(live.punchType==='OUT'&&!around.some(x=>x.stamp<wallStamp))throw Error(hrText('اعتمد أو راجع بصمة الحضور السابقة أولاً؛ لا يمكن اعتماد انصراف منفرد','Review or approve a prior attendance punch first; standalone checkout cannot be approved'));
+ const context=around.slice(-10).map(x=>lmAttDate(x.row)+' '+lmAttTime(x.row)+' — '+lmAttSource(x.row)).join('\n');
+ if(!await lmDialog(hrText('اعتماد هذه الحركة كبصمة حضور وانصراف بالسجل الموحد؟','Approve this gate movement as attendance evidence?')+'\n'+live.code+' | '+live.date+' '+live.time+' | '+live.punchType+'\n'+hrText('البصمات المحيطة (±26 ساعة):','Nearby verified punches (±26 hours):')+'\n'+(context||'—')+'\n'+hrText('لن يتم تعديل أي كشف مالي معتمد.','No approved financial register will be modified.'),true))return false;
+ if(!lmGateReviewGuard()||!alive()||portalAuth.currentUser?.uid!==uid)throw Error('ACCESS_DENIED');
+ // Recheck after confirmation to reject concurrent imports and approvals.
+ const [again,emp,latest,ip]=await Promise.all([db.ref('security_movements/'+live.code+'/events/'+live.id).once('value'),db.ref(PORTAL_EMPLOYEE_COLLECTION+'/'+live.code).once('value'),lmGateReadEvidence(),lmAuditWorkstation()]);
+ const verified=lmGateEvent(live.code,live.id,again.val()),window=emp.exists()?lmPayServiceWindow(emp.val(),{start:live.date,lastAttendanceDate:live.date}):null;
+ if(!verified||verified.at!==live.at||verified.punchType!==live.punchType||verified.actorCode!==live.actorCode||!window||window.missingHire||lmGateReviewState(live,latest.manual,latest.exclusions,latest.index).key!=='pending')throw Error(hrText('تغيرت البيانات أثناء المراجعة؛ أعد التحديث','Evidence changed during review; refresh'));
+ if(live.punchType==='OUT'&&!(latest.index.get(live.code)||[]).some(x=>x.stamp<wallStamp&&wallStamp-x.stamp<=26*3600000))throw Error(hrText('بصمة الحضور السابقة لم تعد متاحة','Prior check-in is no longer available'));
+ if(!lmGateReviewGuard()||!alive()||portalAuth.currentUser?.uid!==uid)throw Error('ACCESS_DENIED');
+ const reason='SECURITY_GATE | '+live.code+'/'+live.id+' | operator '+live.actorCode+' | '+String(note||'').trim().slice(0,350);
+ // Deterministic ID and existing create-only Firebase rule prevent re-import.
+ await db.ref('manual_attendance_punches/'+live.key).set({code:live.code,date:live.date,time:live.time,punchType:live.punchType,reason,source:'MANUAL_ADMIN',actorCode:PORTAL_ADMIN_CODE,actorUid:uid,workstationIP:ip,createdAt:firebase.database.ServerValue.TIMESTAMP});
+ lmAttReadCache=null;lmPayAutoSchedule();return true;
+}
+function lmGateReviewPanel(host){
+ if(!lmGateReviewGuard()||!host?.isConnected)return;
+ const t=hrText,E=lmMilkOpElement,panel=E('section','hr-panel space-y-4'),bar=E('div','flex flex-wrap items-end gap-3'),from=E('input','hr-feature-input'),to=E('input','hr-feature-input'),search=E('input','hr-feature-input'),category=E('select','hr-feature-input'),note=E('input','hr-feature-input'),status=E('p','text-sm'),body=E('div','overflow-x-auto'),pager=E('div','flex flex-wrap justify-center items-center gap-3');
+ const label=(ar,en,field)=>{const l=E('label','block text-sm',t(ar,en));l.append(field);return l;};
+ from.type=to.type='date';to.value=essCairoDay(Date.now());from.value=lmV5ShiftAdd(to.value,-6);search.type='search';search.placeholder=t('كود أو اسم الموظف','Employee code or name');note.placeholder=t('ملاحظة الاعتماد (اختيارية)','Approval note (optional)');note.maxLength=350;
+ const labels={pending:t('تحتاج مراجعة','Needs review'),matched:t('بصمة مطابقة / قريبة','Matched / nearby punch'),approved:t('معتمدة من البوابة','Approved from gate'),superseded:t('مغطاة ببصمة أخرى','Matched to another verified punch'),excluded:t('مستبعدة','Excluded')};
+ for(const [key,text] of [['all',t('كل الحركات','All movements')],...Object.entries(labels)]){const o=E('option','',text);o.value=key;category.append(o);}category.value='all';
+ const refresh=lmMilkOpButton(t('تحديث','Refresh'),()=>void load());bar.append(label('من تاريخ','From',from),label('إلى تاريخ','To',to),label('بحث','Search',search),label('الحالة','Status',category),refresh);
+ panel.append(E('h2','font-bold text-sky-300',t('تقرير ومراجعة حركات بوابة الأمن','Security gate report and review')),E('p','text-xs text-slate-400',t('الحركات خلال 5 دقائق من بصمة معتمدة لا تضاف مرة أخرى. اعتمد فقط الحركة اللازمة لاستكمال الحضور.','Movements within five minutes of a verified punch are not added again. Approve only the necessary attendance movement.')),bar,label('سبب / ملاحظة الاعتماد','Approval note',note),status,body,pager);host.replaceChildren(panel);
+ let events=[],evidence=null,employees={},page=1,request=0,busy=false;const uid=portalAuth.currentUser.uid,alive=()=>lmGateReviewGuard()&&portalAuth.currentUser?.uid===uid&&panel.isConnected;
+ const tell=(v,error=false)=>{status.textContent=v;status.className='text-sm '+(error?'text-red-300':'text-sky-300');};
+ const name=c=>employees[c]?(getEmployeeName(employees[c])||c):c;
+ const controls=()=>[...panel.querySelectorAll('input,select,button')];
+ async function load(){
+  if(!alive()||busy)return;const seq=++request;events=[];evidence=null;body.replaceChildren();pager.replaceChildren();tell(t('جارٍ قراءة الحركات والبصمات الأصلية...','Reading gate movements and attendance evidence...'));
+  try{const [gate,employee,data]=await Promise.all([db.ref('security_movements').once('value'),db.ref(PORTAL_EMPLOYEE_COLLECTION).once('value'),lmGateReadEvidence()]);if(!alive()||seq!==request)return;employees=employee.val()||{};evidence=data;let invalid=0;for(const [code,record] of Object.entries(gate.val()||{}))for(const [id,raw] of Object.entries(record?.events||{})){const event=lmGateEvent(code,id,raw);if(event)events.push(event);else invalid++;}events.sort((a,b)=>a.at-b.at||a.key.localeCompare(b.key));page=1;draw();if(invalid)tell(status.textContent+' | '+t('حركات غير صالحة مستبعدة: ','Invalid movements excluded: ')+invalid,true);}catch(e){if(alive()&&seq===request)tell(t('تعذر تحميل تقرير البوابة: ','Failed to load gate report: ')+(e.code||e.message),true);}
+ }
+ async function approve(event){if(busy||!alive())return;busy=true;const current=controls();current.forEach(x=>x.disabled=true);let saved=false;try{saved=await lmGateApproveEvent(event,note.value,alive);if(saved&&alive()){await lmAttAfterShiftSave();}}catch(e){if(alive())tell(t('تعذر الاعتماد: ','Approval failed: ')+(e.code||e.message),true);}finally{busy=false;current.forEach(x=>x.disabled=false);}if(saved&&alive()){await load();tell(t('تم اعتماد الحركة. راجع سجل الحضور وأعد تجهيز مؤثرات أو بيانات حافز اللبن عند الحاجة؛ الكشوف المعتمدة لم تتغير.','Movement approved. Review attendance and regenerate payroll inputs or milk evidence if needed; approved registers remain unchanged.'));}}
+ function draw(){
+  if(!alive()||!evidence)return;body.replaceChildren();pager.replaceChildren();const q=search.value.trim().toLowerCase();if(!from.value||!to.value||from.value>to.value){tell(t('حدد فترة صحيحة','Select a valid period'),true);return;}
+  const duplicates=lmGateDuplicateMap(evidence.index);const rows=events.filter(e=>e.date>=from.value&&e.date<=to.value&&(!q||(e.code+' '+name(e.code)).toLowerCase().includes(q))).map(e=>({e,state:lmGateReviewState(e,evidence.manual,evidence.exclusions,evidence.index,duplicates)}));const filtered=rows.filter(r=>category.value==='all'||r.state.key===category.value),pages=Math.max(1,Math.ceil(filtered.length/25));page=Math.min(page,pages);tell(t('الحركات: ','Movements: ')+rows.length+' | '+t('تحتاج مراجعة: ','Needs review: ')+rows.filter(r=>r.state.key==='pending').length+' | '+t('مرتبطة: ','Linked: ')+rows.filter(r=>['approved','superseded','matched'].includes(r.state.key)).length);
+  const table=E('table','hr-feature-table w-full'),head=table.createTHead().insertRow();for(const h of [t('الكود','Code'),t('الموظف','Employee'),t('التاريخ','Date'),t('الوقت','Time'),t('الحركة','Movement'),t('مسجل الحركة','Operator'),t('الحالة','Status'),t('الإجراء','Action')]){const th=E('th','',h);head.append(th);}const tb=table.createTBody();
+  for(const {e,state} of filtered.slice((page-1)*25,page*25)){const row=tb.insertRow(),value=[e.code,name(e.code),e.date,e.time,e.punchType==='IN'?t('دخول','In'):t('خروج','Out'),e.actorCode,labels[state.key]];for(const v of value)row.insertCell().textContent=v;const stateCell=row.cells[6];if(state.match)stateCell.append(E('p','text-xs text-slate-400',lmAttDate(state.match.row)+' '+lmAttTime(state.match.row)+' — '+lmAttSource(state.match.row)));const action=row.insertCell();if(state.key==='pending'&&employees[e.code])action.append(lmMilkOpButton(t('اعتماد الحركة','Approve movement'),()=>approve(e),true));else action.textContent='—';}
+  if(filtered.length)body.append(table);else body.append(E('p','text-slate-400',t('لا توجد حركات مطابقة','No matching movements')));const prev=lmMilkOpButton(t('السابق','Previous'),()=>{page--;draw();}),next=lmMilkOpButton(t('التالي','Next'),()=>{page++;draw();});prev.disabled=page===1;next.disabled=page===pages;pager.append(prev,E('span','',page+' / '+pages),next);
+ }
+ for(const field of [from,to,category])field.onchange=()=>{page=1;draw();};search.oninput=()=>{page=1;draw();};void load();
+}
+
 /* Shared portal tabs — presentation only. Existing controls and handlers stay mounted.
    Sidebar and payroll/employee navigation keep their existing access guards. */
 let lmUnifiedTabSerial=0;
@@ -10219,7 +10326,7 @@ function lmUnifiedPageMount(page,preferred){
   if(grid&&cards.length>1){tabs=lmUnifiedTabMount(root,cards.map(card=>({key:'report-'+card.dataset.lmReportGroup,label:card.querySelector('h2,h3')?.textContent?.trim()||card.querySelector('.font-bold')?.textContent?.trim()||t('التقرير','Report'),nodes:[card]})),{anchor:grid,initial:preferred});if(!grid.children.length)grid.remove();}
  }else if(page==='attendance'&&portalIsAdmin()){
   const ws=root.querySelector('#lm-att-workspace'),review=root.querySelector('#lm-gps-review-section'),toggle=root.querySelector('#lm-gps-review-toggle');
-  if(ws&&review){review.hidden=false;if(toggle)toggle.hidden=true;tabs=lmUnifiedTabMount(root,[{key:'records',label:t('سجلات الحضور','Attendance records'),nodes:[ws]},{key:'gps',label:t('مراجعة بصمات التطبيق','App punch review'),nodes:[review],onSelect:()=>lmGpsRender()}],{anchor:ws});if(tabs)root._lmAttendanceTabs=tabs;}
+  if(ws&&review){review.hidden=false;if(toggle)toggle.hidden=true;tabs=lmUnifiedTabMount(root,[{key:'records',label:t('سجلات الحضور','Attendance records'),nodes:[ws]},{key:'gps',label:t('مراجعة بصمات التطبيق','App punch review'),nodes:[review],onSelect:()=>lmGpsRender()},{key:'gate',label:t('حركات بوابة الأمن','Security gate movements'),mount:p=>lmGateReviewPanel(p)}],{anchor:ws});if(tabs)root._lmAttendanceTabs=tabs;}
  }else if(page==='appraisal'&&portalIsAdmin()){
   const detail=root.querySelector('details'),card=detail?.closest('section.hr-panel'),toolbar=detail?.parentElement;
   if(card&&toolbar){const content=[...card.children].filter(x=>x===toolbar||x.id==='lm-appraisal-evidence-status'||x.id==='lm-appraisal-evidence'||x.id==='lm8-appraisal-count'||x.querySelector('#lm8-appraisal-search'));if(content.length){detail.remove();tabs=lmUnifiedTabMount(card,[{key:'evidence',label:t('مؤشرات التقييم','Appraisal evidence'),nodes:content},{key:'criteria',label:t('معايير وأوزان التقييم','Criteria and weights'),nodes:[detail]}],{level:'sub',anchor:toolbar});}}
