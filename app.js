@@ -3804,7 +3804,7 @@ function lm24Actions(card,close,onSave,saveLabel){const actions=lm24El('div','lm
    Approved request IDs are the immutable keys; no duplicate debit on refresh/approval.
    No financial transfer, payroll, or employee balance writes. */
 let lmPilotLeaves={};
-function lmLeaveDays(r){const a=Date.parse(String(r.startDate||'')+'T00:00:00Z'),b=Date.parse(String(r.endDate||'')+'T00:00:00Z');return Number.isFinite(a)&&Number.isFinite(b)&&b>=a?Math.round((b-a)/86400000)+1:0;}
+function lmLeaveDays(r){if(r?.securityAllocation){return Object.values(r.securityAllocation).reduce((n,m)=>n+lmSecurityBlockCount(m),0);}const a=Date.parse(String(r.startDate||'')+'T00:00:00Z'),b=Date.parse(String(r.endDate||'')+'T00:00:00Z');return Number.isFinite(a)&&Number.isFinite(b)&&b>=a?Math.round((b-a)/86400000)+1:0;}
 function lmLeaveUsed(code,cutoff){return Object.values(lmPilotLeaves[String(code)]||{}).reduce((sum,r)=>sum+(r&&r.status==='Approved'&&r.type!=='unpaid'&&(!cutoff||String(r.startDate||'')<=cutoff)?lmLeaveDays(r):0),0);}
 function lmLeaveEndSnapshot(emp,endDate,reason){const opening=lm3Num(lmBField(emp,['رصيد الاجازات','رصيد الإجازات','annual leave balance']));const code=String(getEmployeeCode(emp));const hire=LM13.date(lm3Hire(emp));let earned2027=0,annual=null;
  if(endDate>='2027-01-01'&&hire){const a=LM13.annual(emp,hire,Number(endDate.slice(0,4)));if(a.verified&&a.days!==null){annual=a.days;const y=Number(endDate.slice(0,4));if(y===2027)earned2027=Math.round(a.days*Number(endDate.slice(5,7))/12*10000)/10000;}}
@@ -4650,6 +4650,8 @@ function lmApprovedLeaveOverlay(plans,exceptions,leaves){
  if(r?.status!=='Approved'||!lmV5ShiftDay(r.startDate)||!lmV5ShiftDay(r.endDate)||r.startDate>r.endDate)continue;
  for(let day=r.startDate;day<=r.endDate;day=lmV5ShiftAdd(day,1)){
  const key=lmV5ShiftKey(code,day),base=p[key];
+ // Security retains its rotation; the shared settlement engine applies approved blocks.
+ if(lmSecurityPlan(base)){if(lmSecurityKind(base,day)==='WORK'&&lmSecurityLeaveMask(r,day)===7&&r.type!=='unpaid')p[key]={...base,kind:'LEAVE'};continue;}
  p[key]={...(base||{code,date:day,shift:'A',pattern:'short',defaulted:true}),kind:'LEAVE',cancelled:false};
  if(e[key]?.kind==='CANCEL')delete e[key];
  }
@@ -4695,9 +4697,11 @@ async function lmAttLoad(){
  const cacheUid=portalAuth.currentUser?.uid;let cacheSignature=null;
  const add=(r)=>{if(r&&typeof r==='object')rows.push(r)};
  try{
-  const jobs=[['attendance_requests','ess'],['hr_imports/attendance','imports'],['shift_plans','plans'],['shift_exceptions','exceptions'],['manual_attendance_punches','manual'],['attendance_punch_exclusions','exclusions'],['leave_requests','leaves'],['mission_requests','missions'],['administrative_decisions','holidays']];
+  const jobs=[['attendance_requests','ess'],['hr_imports/attendance','imports'],['shift_plans','plans'],['shift_exceptions','exceptions'],['manual_attendance_punches','manual'],['attendance_punch_exclusions','exclusions'],['leave_requests','leaves'],['permission_requests','permissions'],['attendance_policies','policies'],['mission_requests','missions'],['administrative_decisions','holidays']];
   const results=await Promise.allSettled(jobs.map(([path])=>db.ref(path).once('value')));
   lmAttWorkspace.missions=results[jobs.findIndex(x=>x[1]==='missions')]?.value?.val()||{};
+  lmAttWorkspace.securityInputs={};for(const kind of ['leaves','permissions','policies']){const result=results[jobs.findIndex(x=>x[1]===kind)];if(result?.status==='fulfilled')lmAttWorkspace.securityInputs[kind]=result.value.val()||{};}
+  lmAttWorkspace.securityInputs.ready=['leaves','permissions','policies','plans','exceptions','holidays'].every(kind=>results[jobs.findIndex(x=>x[1]===kind)]?.status==='fulfilled');
   const holidayResult=results[jobs.length-1];lmAttTemporaryHours=[];if(holidayResult.status==='fulfilled'){const records=holidayResult.value.val()||{};lmAttHolidayRanges=lmHolidayRanges(records);lmAttTemporaryHours=lmTemporaryHoursRules(records,essCairoDay(Date.now()));}
   if(cacheUid&&results.every(res=>res.status==='fulfilled')){
    cacheSignature=JSON.stringify(results.map(res=>res.value.val()));
@@ -4759,24 +4763,6 @@ function lmAttSharedEvidence(rows){
 function lmAttClassify(){
  const plans=lmAttWorkspace.shiftPlans||{},groups=new Map();
  const dayBefore=d=>{const dt=new Date(d+'T12:00:00Z');if(!Number.isFinite(dt.getTime()))return '';dt.setUTCDate(dt.getUTCDate()-1);return dt.toISOString().slice(0,10);};
- const securityDays=new Map(),securityPairs=new Map();
- const isSecurity=p=>String(p?.shift||'').toUpperCase()==='D'&&String(p?.pattern||'').toLowerCase()==='security'&&!p.cancelled&&p.kind!=='LEAVE';
- for(const r of lmAttWorkspace.rows){
-  if(!['device','manual'].includes(r.origin)&&!(r.origin==='ess'&&r.status==='APPROVED'))continue;
-  const code=String(r.code||'').trim(),date=lmAttDate(r),p=plans[lmV5ShiftKey(code,date)];
-  if(!isSecurity(p)||(lmAttWorkspace.shiftExceptions||{})[lmV5ShiftKey(code,date)])continue;
-  const stamp=Date.parse(date+'T'+lmAttTime(r));if(!Number.isFinite(stamp))continue;
-  const key=code+'|'+date;if(!securityDays.has(key))securityDays.set(key,new Set());securityDays.get(key).add(stamp);
- }
- // Only unambiguous adjacent single-timestamp days; never consume a punch twice.
- for(const [key,times] of securityDays){
-  const [code,date]=key.split('|'),prev=dayBefore(date),next=lmV5ShiftAdd(date,1),nextKey=code+'|'+next;
-  const following=securityDays.get(nextKey);
-  if(times.size!==1||following?.size!==1||securityDays.has(code+'|'+prev)||securityDays.has(code+'|'+lmV5ShiftAdd(next,1)))continue;
-  const first=[...times][0],last=[...following][0];
-  if(last<=first||last-first>26*3600000)continue;
-  securityPairs.set(key,date);securityPairs.set(nextKey,date);
- }
  for(const r of lmAttWorkspace.rows){
   r.reportPunch='';r.reportWorkday=lmAttDate(r);r.reportPairStatus='';
   if(r.origin==='exception'){r.reportPairStatus='EXCEPTION';continue;}
@@ -4791,10 +4777,10 @@ function lmAttClassify(){
   const securityPrevious=previousShift==='D'&&previousPattern==='security'&&!previousPlan.cancelled;
   const securityCurrent=String(currentPlan?.shift||'').toUpperCase()==='D'&&String(currentPlan?.pattern||'').toLowerCase()==='security';
   // A saved rotation anchor determines the work slot, including legacy plan kinds.
-  const securityWork=p=>p?.rotationAnchor?lmSecurityRotation(p.rotationAnchor,p.date).kind==='WORK':p?.kind==='WORK';
-  if(securityPrevious&&securityWork(previousPlan)&&(!securityCurrent||!securityWork(currentPlan))&&Number(time.slice(0,2))<12)workday=previous;
+  const securityWork=p=>lmSecurityKind(p,p?.date)==='WORK';
+  const previousRecall=['RECALL','CANCEL_REST'].includes((lmAttWorkspace.shiftExceptions||{})[lmV5ShiftKey(code,previous)]?.kind);
+  if(securityPrevious&&(securityWork(previousPlan)||previousRecall)&&(!securityCurrent||!securityWork(currentPlan)||(previousRecall&&String(r.punch||'').toUpperCase()==='OUT'))&&Number(time.slice(0,2))<12&&!(String(r.punch||'').toUpperCase()==='IN'&&time>='09:00'))workday=previous;
   else if(!securityPrevious&&overnight&&Number(time.slice(0,2))<12)workday=previous;
-  if(securityPairs.has(code+'|'+date))workday=securityPairs.get(code+'|'+date);
   r.reportWorkday=workday;
   const key=code+'|'+workday;if(!groups.has(key))groups.set(key,[]);groups.get(key).push({r,stamp});
  }
@@ -5102,14 +5088,17 @@ function lmAdminLeaveOpen(){
  if(!portalIsAdmin())return;
  document.getElementById('lm-admin-leave')?.remove();
  const el=document.createElement('div');el.id='lm-admin-leave';el.style.cssText='position:fixed;inset:0;z-index:99999;background:#020617cc;display:grid;place-items:center;padding:16px';
- el.innerHTML=`<form class="hr-panel" style="width:min(540px,95vw);max-height:90vh;overflow:auto;padding:24px;background:#101d35;color:#e2e8f0" dir="${currentLang==='ar'?'rtl':'ltr'}"><h2 class="font-bold mb-4">${hrText('تسجيل طلب إجازة نيابة عن موظف','Register leave on behalf of employee')}</h2><label>${hrText('كود الموظف','Employee code')}<input required name="code" class="hr-feature-input w-full" inputmode="numeric"></label><p id="lm-admin-leave-name" class="mb-3"></p><label>${hrText('نوع الإجازة','Leave type')}<select name="type" class="hr-feature-input w-full">${['annual','emergency','sick','unpaid','maternity'].map(t=>'<option value="'+t+'">'+hrEscape(lmBilingualLeaveType(t))+'</option>').join('')}</select></label><div class="grid grid-cols-2 gap-2"><label>${hrText('من','From')}<input required type="date" name="start" class="hr-feature-input w-full"></label><label>${hrText('إلى','To')}<input required type="date" name="end" class="hr-feature-input w-full"></label></div><label>${hrText('سبب التسجيل والملاحظات','Registration reason and notes')}<textarea required minlength="8" maxlength="500" name="notes" class="hr-feature-input w-full"></textarea></label><p role="status" class="my-2"></p><button type="submit" class="portal-action-btn">${hrText('تسجيل الطلب','Register request')}</button> <button type="button" class="portal-ghost-btn" data-close>${hrText('إلغاء','Cancel')}</button></form>`;
+ el.innerHTML=`<form class="hr-panel" style="width:min(540px,95vw);max-height:90vh;overflow:auto;padding:24px;background:#101d35;color:#e2e8f0" dir="${currentLang==='ar'?'rtl':'ltr'}"><h2 class="font-bold mb-4">${hrText('تسجيل طلب إجازة نيابة عن موظف','Register leave on behalf of employee')}</h2><label>${hrText('كود الموظف','Employee code')}<input required name="code" class="hr-feature-input w-full" inputmode="numeric"></label><p id="lm-admin-leave-name" class="mb-3"></p><label>${hrText('نوع الإجازة','Leave type')}<select name="type" class="hr-feature-input w-full">${['annual','emergency','sick','unpaid','maternity'].map(t=>'<option value="'+t+'">'+hrEscape(lmBilingualLeaveType(t))+'</option>').join('')}</select></label><div class="grid grid-cols-2 gap-2"><label>${hrText('من','From')}<input required type="date" name="start" class="hr-feature-input w-full"></label><label>${hrText('إلى','To')}<input required type="date" name="end" class="hr-feature-input w-full"></label></div><fieldset data-security-blocks hidden class="my-3 rounded-lg border border-sky-500/30 p-3"><legend>${hrText('أجزاء وردية الأمن D','Security shift D blocks')}</legend><p class="text-xs">${hrText('كل جزء 8 ساعات = يوم من الرصيد. للفترة متعددة الأيام تُحسب ورديات العمل فقط.','Each 8-hour block uses one leave day. Multi-day requests count scheduled duties only.')}</p>${['09:00–17:00','17:00–01:00','01:00–09:00'].map((v,i)=>'<label class="block"><input type="checkbox" name="securityBlock" value="'+(1<<i)+'" checked> '+v+'</label>').join('')}</fieldset><label>${hrText('سبب التسجيل والملاحظات','Registration reason and notes')}<textarea required minlength="8" maxlength="500" name="notes" class="hr-feature-input w-full"></textarea></label><p role="status" class="my-2"></p><button type="submit" class="portal-action-btn">${hrText('تسجيل الطلب','Register request')}</button> <button type="button" class="portal-ghost-btn" data-close>${hrText('إلغاء','Cancel')}</button></form>`;
  document.body.append(el);const form=el.querySelector('form'),field=form.elements.namedItem('code'),msg=form.querySelector('[role=status]'),btn=form.querySelector('[type=submit]');
  const employee=()=> (allEmployees||[]).find(e=>getEmployeeCode(e)===field.value.trim());
- field.oninput=()=>{const e=employee();el.querySelector('#lm-admin-leave-name').textContent=e?getEmployeeName(e):hrText('الموظف غير موجود','Employee not found');};
+ let leaveLookup=0,leaveLookupError=false;const blockBox=form.querySelector('[data-security-blocks]');
+ const refreshBlocks=async()=>{const serial=++leaveLookup,e=employee(),start=form.elements.start.value,end=form.elements.end.value;leaveLookupError=false;blockBox.hidden=true;for(const b of blockBox.querySelectorAll('input'))b.checked=true;btn.disabled=true;try{if(!e||!lmV5ShiftDay(start)||start!==end)return;const snap=await db.ref('shift_plans/'+lmV5ShiftKey(field.value.trim(),start)).once('value');if(serial!==leaveLookup)return;blockBox.hidden=!lmSecurityPlan(snap.val())||lmSecurityKind(snap.val(),start)!=='WORK';}catch(err){if(serial===leaveLookup){leaveLookupError=true;msg.textContent=err.code||err.message;}}finally{if(serial===leaveLookup)btn.disabled=false;}};
+ field.oninput=()=>{const e=employee();el.querySelector('#lm-admin-leave-name').textContent=e?getEmployeeName(e):hrText('الموظف غير موجود','Employee not found');refreshBlocks();};form.elements.start.onchange=refreshBlocks;form.elements.end.onchange=refreshBlocks;
  form.querySelector('[data-close]').onclick=()=>el.remove();
- form.onsubmit=async ev=>{ev.preventDefault();if(!portalIsAdmin()||btn.disabled)return;const e=employee(),f=new FormData(form),code=field.value.trim(),startDate=String(f.get('start')),endDate=String(f.get('end')),type=String(f.get('type')),notes=String(f.get('notes')).trim();
+ form.onsubmit=async ev=>{ev.preventDefault();if(!portalIsAdmin()||btn.disabled||leaveLookupError)return;const e=employee(),f=new FormData(form),code=field.value.trim(),startDate=String(f.get('start')),endDate=String(f.get('end')),type=String(f.get('type')),notes=String(f.get('notes')).trim();
  if(!e||!lmV5ShiftDay(startDate)||!lmV5ShiftDay(endDate)||startDate>endDate||notes.length<8||!['annual','emergency','sick','unpaid','maternity'].includes(type)){msg.textContent=hrText('راجع الموظف والتواريخ والسبب','Check employee, dates and reason');return;}
- btn.disabled=true;try{const uid=portalAuth.currentUser.uid,now=firebase.database.ServerValue.TIMESTAMP;await db.ref('leave_requests/'+code).push({code,name:getEmployeeName(e),type,startDate,endDate,notes,status:'Pending',source:'PORTAL_HR',createdBy:uid,createdByCode:String(currentUserData?.code||''),createdWorkstationIP:await lmAuditWorkstation(),createdAt:now,timestamp:now});el.remove();await lmDialog(hrText('تم تسجيل الطلب دون خصم الرصيد؛ ينتظر الاعتماد','Request registered without deduction; pending approval'));}catch(err){msg.textContent=err.code||err.message;btn.disabled=false;}};
+ const mask=blockBox.hidden?7:f.getAll('securityBlock').reduce((n,v)=>n|Number(v),0);if(!mask){msg.textContent=hrText('اختر جزءًا واحدًا على الأقل','Select at least one block');return;}
+ btn.disabled=true;try{const uid=portalAuth.currentUser.uid,now=firebase.database.ServerValue.TIMESTAMP;const draft={code,type,startDate,endDate,...(!blockBox.hidden?{securityBlocks:mask}:{})};if(!blockBox.hidden)await lmLeaveConflictCheck(code,draft,null);await db.ref('leave_requests/'+code).push({code,name:getEmployeeName(e),type,startDate,endDate,notes,status:'Pending',source:'PORTAL_HR',...(!blockBox.hidden?{securityBlocks:mask}:{}),createdBy:uid,createdByCode:String(currentUserData?.code||''),createdWorkstationIP:await lmAuditWorkstation(),createdAt:now,timestamp:now});el.remove();await lmDialog(hrText('تم تسجيل الطلب دون خصم الرصيد؛ ينتظر الاعتماد','Request registered without deduction; pending approval'));}catch(err){msg.textContent=err.code||err.message;btn.disabled=false;}};
 }
 function lmReportsCenter(){
  const root=document.getElementById('hr-reports-view');if(!root)return;
@@ -5169,14 +5158,16 @@ async function lmScopedRequestSnapshot(path,module){
 let lmManagerLeaveReviewCache={},lmManagerLeaveReviewRef=null,lmManagerLeaveReviewCb=null;
 function lmLeaveReqWatch(){if(lmManagerLeaveReviewRef&&lmManagerLeaveReviewCb)lmManagerLeaveReviewRef.off('value',lmManagerLeaveReviewCb);lmManagerLeaveReviewCache={};if(portalIsAdmin()){lmManagerLeaveReviewRef=db.ref('portal_manager_leave_reviews');lmManagerLeaveReviewCb=snap=>{lmManagerLeaveReviewCache=snap.val()||{};lmLeaveReqDraw();};lmManagerLeaveReviewRef.on('value',lmManagerLeaveReviewCb,e=>{lmManagerLeaveReviewCache={};console.warn('Manager leave reviews',e.code||e.message);lmLeaveReqDraw();});}if(lmLeaveReqRef&&lmLeaveReqCb)lmLeaveReqRef.off('value',lmLeaveReqCb);lmLeaveReqRef=db.ref('leave_requests');lmLeaveReqCb=snap=>{lmLeaveReqError='';lmLeaveReqRows=[];lmPilotLeaves=snap.val()||{};if(typeof lm3Apply==='function'&&document.getElementById('lm3-table-body'))lm3Apply();Object.entries(lmPilotLeaves).forEach(([code,items])=>Object.entries(items||{}).forEach(([id,r])=>{if(r&&typeof r==='object')lmLeaveReqRows.push({code,id,r})}));lmLeaveReqRows.sort((a,b)=>Number(b.r.timestamp||b.r.createdAt||0)-Number(a.r.timestamp||a.r.createdAt||0));lmLeaveReqDraw()};if(portalIsAdmin())lmLeaveReqRef.on('value',lmLeaveReqCb,e=>{lmLeaveReqError=e.code||e.message||'Read error';lmLeaveReqDraw()});else{lmLeaveReqRows=[];lmPilotLeaves={};lmScopedRequestSnapshot('leave_requests','leave').then(lmLeaveReqCb).catch(e=>{lmLeaveReqError=e.code||e.message||'Read error';lmLeaveReqDraw()});}}
 function lmLeaveReqFiltered(){const q=(document.getElementById('lm-leave-q')?.value||'').trim().toLowerCase(),st=document.getElementById('lm-leave-status')?.value||'';return lmLeaveReqRows.filter(({code,r})=>(!q||lmBilingualSearch(code,r).includes(q))&&(!st||r.status===st));}
-function lmLeaveReqDraw(){const el=document.getElementById('lm-leave-rows');if(!el)return;if(lmLeaveReqError){el.textContent='Firebase: '+lmLeaveReqError;return;}const rows=lmLeaveReqFiltered();if(!rows.length){el.textContent=hrText('لا توجد طلبات مطابقة','No matching requests');return;}const cols=[hrText('الكود','Code'),hrText('الاسم','Name'),hrText('النوع','Type'),hrText('من','From'),hrText('إلى','To'),hrText('الأيام التقويمية','Calendar days'),hrText('ملاحظات','Notes'),hrText('المصدر','Source'),hrText('الحالة','Status'),hrText('القرار','Action')];el.innerHTML='<table class="hr-feature-table w-full"><thead><tr>'+cols.map(c=>'<th>'+hrEscape(c)+'</th>').join('')+'</tr></thead><tbody>'+rows.slice(0,500).map(({code,id,r})=>{const start=Date.parse(r.startDate+'T00:00:00Z'),end=Date.parse(r.endDate+'T00:00:00Z'),days=Number.isFinite(start)&&Number.isFinite(end)&&end>=start?Math.round((end-start)/86400000)+1:'—';const actions=portalIsAdmin()&&r.status==='Pending'?'<button class="portal-action-btn" data-leave-action="Approved" data-code="'+hrEscape(code)+'" data-id="'+hrEscape(id)+'">'+hrText('اعتماد','Approve')+'</button> <button class="portal-ghost-btn" data-leave-action="Rejected" data-code="'+hrEscape(code)+'" data-id="'+hrEscape(id)+'">'+hrText('رفض','Reject')+'</button>':'—';return '<tr>'+[code,lmBilingualName(code,r.name),lmBilingualLeaveType(r.type),r.startDate||'—',r.endDate||'—',days,r.notes||'—',r.source==='PORTAL_HR'?hrText('البورتال — HR','Portal — HR'):hrText('ESS / سابق','ESS / legacy'),(r.status==='Pending'&&lmManagerLeaveReviewCache[code]?.[id]?lmBilingualStatus(r.status)+' — '+(lmManagerLeaveReviewCache[code][id].decision==='Approved'?hrText('موافقة المدير','Manager approved'):hrText('رفض المدير','Manager rejected')):lmBilingualStatus(r.status))].map(v=>'<td>'+hrEscape(v)+'</td>').join('')+'<td>'+actions+'</td></tr>'}).join('')+'</tbody></table>';}
+function lmLeaveReqDraw(){const el=document.getElementById('lm-leave-rows');if(!el)return;if(lmLeaveReqError){el.textContent='Firebase: '+lmLeaveReqError;return;}const rows=lmLeaveReqFiltered();if(!rows.length){el.textContent=hrText('لا توجد طلبات مطابقة','No matching requests');return;}const cols=[hrText('الكود','Code'),hrText('الاسم','Name'),hrText('النوع','Type'),hrText('من','From'),hrText('إلى','To'),hrText('عدد الأيام / أجزاء الأمن','Days / security blocks'),hrText('ملاحظات','Notes'),hrText('المصدر','Source'),hrText('الحالة','Status'),hrText('القرار','Action')];el.innerHTML='<table class="hr-feature-table w-full"><thead><tr>'+cols.map(c=>'<th>'+hrEscape(c)+'</th>').join('')+'</tr></thead><tbody>'+rows.slice(0,500).map(({code,id,r})=>{const start=Date.parse(r.startDate+'T00:00:00Z'),end=Date.parse(r.endDate+'T00:00:00Z'),days=Number.isFinite(start)&&Number.isFinite(end)&&end>=start?Math.round((end-start)/86400000)+1:'—';const actions=portalIsAdmin()&&r.status==='Pending'?'<button class="portal-action-btn" data-leave-action="Approved" data-code="'+hrEscape(code)+'" data-id="'+hrEscape(id)+'">'+hrText('اعتماد','Approve')+'</button> <button class="portal-ghost-btn" data-leave-action="Rejected" data-code="'+hrEscape(code)+'" data-id="'+hrEscape(id)+'">'+hrText('رفض','Reject')+'</button>':'—';return '<tr>'+[code,lmBilingualName(code,r.name),lmBilingualLeaveType(r.type),r.startDate||'—',r.endDate||'—',r.securityAllocation?lmLeaveDays(r):r.securityBlocks?lmSecurityBlockCount(r.securityBlocks):days,r.notes||'—',r.source==='PORTAL_HR'?hrText('البورتال — HR','Portal — HR'):hrText('ESS / سابق','ESS / legacy'),(r.status==='Pending'&&lmManagerLeaveReviewCache[code]?.[id]?lmBilingualStatus(r.status)+' — '+(lmManagerLeaveReviewCache[code][id].decision==='Approved'?hrText('موافقة المدير','Manager approved'):hrText('رفض المدير','Manager rejected')):lmBilingualStatus(r.status))].map(v=>'<td>'+hrEscape(v)+'</td>').join('')+'<td>'+actions+'</td></tr>'}).join('')+'</tbody></table>';}
 // Pilot conflict guard: reject the entire conflicting request; never silently shorten it.
 async function lmLeaveConflictCheck(code,request,id){
  const [p,e,l]=await Promise.all([db.ref('shift_plans').once('value'),db.ref('shift_exceptions').once('value'),db.ref('leave_requests/'+code).once('value')]);
  const plans=p.val()||{},exceptions=e.val()||{},leaves=l.val()||{};
  const start=String(request.startDate||''),end=String(request.endDate||'');
  if(!lmV5ShiftDay(start)||!lmV5ShiftDay(end)||start>end)throw Error(hrText('فترة الإجازة غير صحيحة','Invalid leave dates'));
+ const allocation=lmSecurityLeaveAllocation(code,request,plans,exceptions,leaves,id);
  const conflicts=[],replacements=[];
+ if(allocation)return {replacements,allocation};
  for(let day=start;day<=end;day=lmV5ShiftAdd(day,1)){
   const key=lmV5ShiftKey(code,day),plan=plans[key],ex=exceptions[key];
   const rest=['A','B'].includes(String(plan?.shift||'A'))&&[5,6].includes(new Date(day+'T12:00:00Z').getUTCDay());
@@ -5187,14 +5178,14 @@ async function lmLeaveConflictCheck(code,request,id){
   else if(cancel)replacements.push({key,day,plan,ex});
  }
  if(conflicts.length)throw Error(hrText('تعارض مع جدول أو إجازة معتمدة؛ لم يتم الخصم. راجع الأيام: ','Schedule or approved leave conflict; no deduction. Review dates: ' )+conflicts.join(', '));
- return replacements;
+ return {replacements,allocation:null};
 }
 async function lmShiftLeaveGuard(rows){
  const leaves=(await db.ref('leave_requests').once('value')).val()||{};
  const conflicts=rows.filter(r=>Object.values(leaves[String(r.code)]||{}).some(v=>v?.status==='Approved'&&v.startDate<=r.date&&v.endDate>=r.date));
  if(conflicts.length)throw Error(hrText('توجد إجازات معتمدة؛ لم يتم تعديل الجدول: ','Approved leave exists; schedule unchanged: ')+conflicts.map(r=>r.code+' / '+r.date).join(', '));
 }
-async function lmLeaveReqDecide(code,id,status){if(!portalIsAdmin()||!/^[0-9]+$/.test(code)||!/^[\w-]+$/.test(id)||!['Approved','Rejected'].includes(status))return;const ref=db.ref('leave_requests/'+code+'/'+id);try{const snap=await ref.once('value');if(snap.val()?.status!=='Pending')throw Error(hrText('الطلب لم يعد معلقًا','Request is no longer pending'));await lmDirectorHRGate('leave_requests',code,id,snap.val(),status);if(!await lmDialog(status==='Approved'?hrText('تأكيد اعتماد الإجازة وخصم أيامها من الرصيد المحسوب؟','Approve leave and update the calculated remaining balance?'):hrText('تأكيد رفض الإجازة؟','Reject leave?'),true))return;const replacements=status==='Approved'?await lmLeaveConflictCheck(code,snap.val(),id):[];
+async function lmLeaveReqDecide(code,id,status){if(!portalIsAdmin()||!/^[0-9]+$/.test(code)||!/^[\w-]+$/.test(id)||!['Approved','Rejected'].includes(status))return;const ref=db.ref('leave_requests/'+code+'/'+id);try{const snap=await ref.once('value');if(snap.val()?.status!=='Pending')throw Error(hrText('الطلب لم يعد معلقًا','Request is no longer pending'));await lmDirectorHRGate('leave_requests',code,id,snap.val(),status);if(!await lmDialog(status==='Approved'?hrText('تأكيد اعتماد الإجازة وخصم أيامها من الرصيد المحسوب؟','Approve leave and update the calculated remaining balance?'):hrText('تأكيد رفض الإجازة؟','Reject leave?'),true))return;const {replacements,allocation}=status==='Approved'?await lmLeaveConflictCheck(code,snap.val(),id):{replacements:[],allocation:null};if(allocation&&!await lmDialog(hrText('أيام الإجازة من الرصيد: ','Leave days from balance: ')+Object.values(allocation).reduce((n,m)=>n+lmSecurityBlockCount(m),0),true))return;
  const updates={},now=firebase.database.ServerValue.TIMESTAMP,uid=portalAuth.currentUser.uid;
  if(replacements.length){
   if(!await lmDialog(hrText('إزالة الإلغاء واعتماد الإجازة للأيام: ','Replace cancellation with approved leave on: ')+replacements.map(x=>x.day).join(', '),true))return;
@@ -5209,6 +5200,7 @@ async function lmLeaveReqDecide(code,id,status){if(!portalIsAdmin()||!/^[0-9]+$/
   }
  }
  const path='leave_requests/'+code+'/'+id;
+ if(allocation)updates[path+'/securityAllocation']=allocation;
  updates[path+'/status']=status;updates[path+'/reviewedAt']=now;updates[path+'/reviewedBy']=uid;updates[path+'/reviewedWorkstationIP']=await lmAuditWorkstation();
  await lmAuditAttachIP(updates);await db.ref().update(updates);lmAttReadCache=null;try{await db.ref('notifications/'+code).push({title:status==='Approved'?'تم اعتماد طلب الإجازة':'تم رفض طلب الإجازة',body:String(snap.val().startDate||'')+' — '+String(snap.val().endDate||''),createdAt:firebase.database.ServerValue.TIMESTAMP,senderUid:PORTAL_ADMIN_UID});await lmDialog(hrText('تم حفظ القرار وإرسال الإشعار','Decision saved and notification sent'));}catch(e){await lmDialog(hrText('تم حفظ القرار لكن تعذر إرسال الإشعار: ','Decision saved, notification failed: ')+(e.code||e.message));}}catch(e){await lmDialog(hrText('تعذر حفظ القرار: ','Could not save decision: ')+(e.code||e.message));}}
 document.addEventListener('click',e=>{const b=e.target.closest?.('[data-leave-action]');if(b)lmLeaveReqDecide(b.dataset.code,b.dataset.id,b.dataset.leaveAction)});
@@ -5736,8 +5728,11 @@ async function lmPayLinkAttendance({reopenSanctions=null}={}){
   const permissionEvidence=new Map(),permissionDays=new Map();
   for(const row of scoped){if(!['device','manual'].includes(row.origin)&&!(row.origin==='ess'&&row.status==='APPROVED'))continue;const stamp=Date.parse(lmAttDate(row)+'T'+lmAttTime(row));if(!Number.isFinite(stamp))continue;const key=String(row.code)+'|'+row.reportWorkday;if(!permissionDays.has(key))permissionDays.set(key,[]);permissionDays.get(key).push(stamp);}
   const decisionSnap=await db.ref('administrative_decisions').once('value');
-  const decisionRecords=decisionSnap.val()||{},holidayRanges=lmHolidayRanges(decisionRecords),temporaryRules=lmTemporaryHoursRules(decisionRecords,today);
+  const decisionRecords=decisionSnap.val()||{},holidayRanges=lmHolidayRanges(decisionRecords),temporaryRules=lmTemporaryHoursRules(decisionRecords,today),securityByCode=new Map();
+  const securityCodes=new Set(Object.values(rawPlans).filter(lmSecurityPlan).map(p=>String(p.code))),securityRows=new Map();for(const row of scoped){const c=String(row.code);if(!securityCodes.has(c))continue;if(!securityRows.has(c))securityRows.set(c,[]);securityRows.get(c).push(row);}const securityThrough=lmSecurityClosedThrough();
+  for(const [code,w] of windows){if(!securityCodes.has(code))continue;const days=lmSecurityBuildDays(code,w.start,w.last,rawPlans,rawExceptions,securityRows.get(code)||[],leaves,holidayRanges,securityThrough);if(days.length){securityByCode.set(code,days);lmSecurityPermissionEvidence(code,days,permissionEvidence);}}
   for(const d of daily){const key=d.code+'|'+d.date,plan=plans[lmV5ShiftKey(d.code,d.date)],times=permissionDays.get(key)||[];
+   if(lmSecurityPlan(plan))continue;
    const reason=d.date>=today?'DAY_NOT_CLOSED':!['CALCULATED_A','CALCULATED_B','CALCULATED_C'].includes(d.status)||!['short','long','night'].includes(d.pattern)||(d.shift==='A'&&d.pattern==='night')||(!plan&&d.shift!=='A')?'ATTENDANCE_OR_SHIFT_REVIEW':plan&&plan.kind!=='WORK'?'NOT_WORK_DAY':plan?.extension||exceptions[lmV5ShiftKey(d.code,d.date)]?'SHIFT_EXCEPTION':lmIsHoliday(d.date,holidayRanges)||temporaryRules.some(v=>v.from<=d.date&&d.date<=v.to)?'ADMINISTRATIVE_DECISION':new Set(times).size<2?'MISSING_PUNCHES':'';
    if(reason){for(const p of permissionInventory)if(p.code===d.code&&p.date===d.date&&p.status==='Approved')p.review=reason;continue;}
    const night=d.pattern==='night',endDate=night?lmV5ShiftAdd(d.date,1):d.date;
@@ -5746,6 +5741,7 @@ async function lmPayLinkAttendance({reopenSanctions=null}={}){
    permissionEvidence.set(key+'|early_leave',Math.max(0,Math.floor((end-Math.max(...times))/60000)));
   }
   lmPayAttendanceLink.permissions=lmPayPermissionUsage(permissionInventory.filter(p=>!lmAttendanceExempt(policies,p.code,p.date)),permissionEvidence).concat(permissionInventory.filter(p=>lmAttendanceExempt(policies,p.code,p.date)).map(p=>({...p,consumed:0,covered:0,excess:0,unauthorized:0,review:'MANAGER_EXEMPT'})));
+  for(const [code,days] of securityByCode){const v=byCode[code],x=lmSecuritySettlementPreview(days,0,lmPayAttendanceLink.permissions.filter(p=>p.code===code));v.security=x;v.rest+=x.weighted/2;v.weighted+=x.weighted;v.verifiedDays+=days.filter(d=>d.closed&&d.verified).length;v.review.push(...x.flags.map(f=>code+':'+f));if(x.blocking.length)issues.push('SECURITY_SETTLEMENT_REVIEW: '+code);}
   const appraisalRows={};
   for(const [code,w] of windows){
    const v={attended:0,unpunched:0,minutes:null,sanctions:0,sick:0,leave:0};
@@ -5807,9 +5803,10 @@ function lmPayOpenEmployeeReview(code){
  const flags=new Map();for(const flag of v.review){const date=String(flag).match(/\d{4}-\d{2}-\d{2}/)?.[0]||'—';if(!flags.has(date))flags.set(date,[]);flags.get(date).push(String(flag).replace(/^.*?\d{4}-\d{2}-\d{2}:\s*/,''));}
  const daily=new Map((link.daily||[]).filter(x=>String(x.code)===code).map(x=>[x.date,x]));
  const permissions=(link.permissions||[]).filter(x=>x.code===code);
- const dates=[...new Set([...flags.keys(),...daily.keys(),...permissions.map(x=>x.date)])].sort();
- const rows=dates.map(date=>{const x=daily.get(date);const notes=(flags.get(date)||[]).map(n=>n==='UNRESOLVED_ATTENDANCE'?hrText('حضور يحتاج مراجعة','Attendance needs review'):n);const p=permissions.filter(y=>y.date===date).map(y=>(y.type==='late_arrival'?hrText('تأخير','Late arrival'):y.type==='early_leave'?hrText('انصراف مبكر','Early leave'):y.type)+' / '+(y.minutes??'—')+' '+hrText('دقيقة','min')+' / '+lmBilingualStatus(y.status)+((y.consumed==null||y.review==='PRIOR_PERMISSION_REVIEW'||y.review==='MANAGER_EXEMPT')?' / '+({MANAGER_EXEMPT:hrText('معفى من حد الأذونات','Exempt from permission limit'),PRIOR_PERMISSION_REVIEW:hrText('إذن سابق يحتاج مراجعة','Earlier permission needs review'),NO_VERIFIED_ATTENDANCE:hrText('لا توجد بصمات مؤكدة','No verified attendance'),ATTENDANCE_OR_SHIFT_REVIEW:hrText('مراجعة الحضور أو الوردية','Attendance or shift review'),DAY_NOT_CLOSED:hrText('اليوم لم ينته','Day not closed'),NOT_WORK_DAY:hrText('ليس يوم عمل','Not a work day'),SHIFT_EXCEPTION:hrText('استثناء وردية','Shift exception'),ADMINISTRATIVE_DECISION:hrText('قرار إداري','Administrative decision'),MISSING_PUNCHES:hrText('بصمات ناقصة','Missing punches')}[y.review]||y.review):''));const credit=lmPayPermissionDayPreview(x?.hours,permissions.filter(y=>y.date===date));return '<tr>'+[date,x?.shift,x?.hours,credit?.creditedHours?.toFixed(2),x?.dayOt,x?.nightOt,notes.join(' | ')||x?.reason||'—',p.join(' | ')||'—',...['consumed','remaining','excess','unauthorized'].map(k=>permissions.filter(y=>y.date===date).map(y=>y[k]??'—').join(' / ')||'—')].map(y=>'<td style="padding:8px 10px;white-space:'+(y===date?'nowrap':'normal')+'">'+esc(y)+'</td>').join('')+'</tr>';}).join('');
- d.innerHTML='<div class="flex justify-between items-center mb-3"><strong>'+esc(code)+' — '+esc(emp?getEmployeeName(emp):'')+'</strong><button type="button" class="portal-ghost-btn" data-close>✕</button></div><p>'+hrText('معاينة قبل استثناءات المديرين — الساعات المحتسبة لا تعدل المرتب أو الإضافي بعد','Preview before manager exemptions — credited hours do not yet change payroll or overtime')+'</p><div style="max-height:65vh;overflow:auto;scrollbar-width:thin"><table class="hr-feature-table w-full text-xs"><thead style="position:sticky;top:0;background:#101d35;z-index:1"><tr>'+[hrText('التاريخ','Date'),hrText('الوردية','Shift'),hrText('الساعات الفعلية','Actual hours'),hrText('الساعات المحتسبة (معاينة)','Credited hours (preview)'),hrText('نهاري','Day OT'),hrText('ليلي','Night OT'),hrText('الملاحظات','Notes'),hrText('الأذونات','Permissions'),hrText('المستهلك (د)','Used (min)'),hrText('المتبقي (د)','Remaining (min)'),hrText('التجاوز (د)','Excess (min)'),hrText('غير مصرح (د)','Unauthorized (min)')].map(y=>'<th>'+esc(y)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+ const securityDays=new Map((v.security?.details||[]).map(x=>[x.date,x]));
+ const dates=[...new Set([...flags.keys(),...daily.keys(),...securityDays.keys(),...permissions.map(x=>x.date)])].sort();
+ const rows=dates.map(date=>{const x=daily.get(date);const notes=(flags.get(date)||[]).map(n=>n==='UNRESOLVED_ATTENDANCE'?hrText('حضور يحتاج مراجعة','Attendance needs review'):n);const p=permissions.filter(y=>y.date===date).map(y=>(y.type==='late_arrival'?hrText('تأخير','Late arrival'):y.type==='early_leave'?hrText('انصراف مبكر','Early leave'):y.type)+' / '+(y.minutes??'—')+' '+hrText('دقيقة','min')+' / '+lmBilingualStatus(y.status)+((y.consumed==null||y.review==='PRIOR_PERMISSION_REVIEW'||y.review==='MANAGER_EXEMPT')?' / '+({MANAGER_EXEMPT:hrText('معفى من حد الأذونات','Exempt from permission limit'),PRIOR_PERMISSION_REVIEW:hrText('إذن سابق يحتاج مراجعة','Earlier permission needs review'),NO_VERIFIED_ATTENDANCE:hrText('لا توجد بصمات مؤكدة','No verified attendance'),ATTENDANCE_OR_SHIFT_REVIEW:hrText('مراجعة الحضور أو الوردية','Attendance or shift review'),DAY_NOT_CLOSED:hrText('اليوم لم ينته','Day not closed'),NOT_WORK_DAY:hrText('ليس يوم عمل','Not a work day'),SHIFT_EXCEPTION:hrText('استثناء وردية','Shift exception'),ADMINISTRATIVE_DECISION:hrText('قرار إداري','Administrative decision'),MISSING_PUNCHES:hrText('بصمات ناقصة','Missing punches')}[y.review]||y.review):''));const sd=securityDays.get(date),credit=lmPayPermissionDayPreview(x?.hours,permissions.filter(y=>y.date===date));return '<tr>'+[date,sd?'D':x?.shift,sd?(sd.actual/60).toFixed(2):x?.hours,sd?(sd.credited/60).toFixed(2):credit?.creditedHours?.toFixed(2),x?.dayOt,x?.nightOt,notes.join(' | ')||x?.reason||'—',p.join(' | ')||'—',...['consumed','remaining','excess','unauthorized'].map(k=>permissions.filter(y=>y.date===date).map(y=>y[k]??'—').join(' / ')||'—')].map(y=>'<td style="padding:8px 10px;white-space:'+(y===date?'nowrap':'normal')+'">'+esc(y)+'</td>').join('')+'</tr>';}).join('');
+ d.innerHTML='<div class="flex justify-between items-center mb-3"><strong>'+esc(code)+' — '+esc(emp?getEmployeeName(emp):'')+'</strong><button type="button" class="portal-ghost-btn" data-close>✕</button></div>'+(v.security?'<div class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">'+lmSecuritySummaryFields({...v.security,amount:lmPayRound(v.security.weighted*(emp?lmPayNum(lmPayEmployee(emp).gross):0)/240)},emp?lmPayNum(lmPayEmployee(emp).gross):0).map(([label,n])=>'<div><small>'+esc(label)+'</small><div>'+esc(n==null?'—':Number(n).toFixed(2))+'</div></div>').join('')+'</div>':'<p>'+hrText('معاينة قبل استثناءات المديرين — الساعات المحتسبة لا تعدل المرتب أو الإضافي بعد','Preview before manager exemptions — credited hours do not yet change payroll or overtime')+'</p>')+'<div style="max-height:55vh;overflow:auto;scrollbar-width:thin"><table class="hr-feature-table w-full text-xs"><thead style="position:sticky;top:0;background:#101d35;z-index:1"><tr>'+[hrText('التاريخ','Date'),hrText('الوردية','Shift'),hrText('الساعات الفعلية','Actual hours'),hrText('الساعات المحتسبة (معاينة)','Credited hours (preview)'),hrText('نهاري','Day OT'),hrText('ليلي','Night OT'),hrText('الملاحظات','Notes'),hrText('الأذونات','Permissions'),hrText('المستهلك (د)','Used (min)'),hrText('المتبقي (د)','Remaining (min)'),hrText('التجاوز (د)','Excess (min)'),hrText('غير مصرح (د)','Unauthorized (min)')].map(y=>'<th>'+esc(y)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
  d.querySelector('[data-close]').onclick=()=>d.close();d.addEventListener('close',()=>d.remove());document.body.append(d);d.showModal();
 }
 function lmPayRenderAttendancePreview(){
@@ -5834,7 +5831,7 @@ function lmPayRenderAttendancePreview(){
  toolbar.append(lmPayEffectsSearch(view,draw),lmPayEffectsToggle(t('تحتاج مراجعة فقط','Needs review only'),view.reviewOnly,v=>{view.reviewOnly=v;view.page=1;draw();}));
  const note=lmPayWorkspaceEl('p','lm-pw-notice',link.period.start+' → '+link.period.lastAttendanceDate+' · '+(link.cycleComplete?t('الدورة مكتملة','Cycle complete'):t('الدورة مفتوحة — القيم مؤقتة','Cycle open — provisional values'))+' · '+t('معاينة قبل اعتماد المؤثرات','Preview before input approval'));
  target.replaceChildren(note,toolbar,info,table,pager);
- if(link.issues?.length){const errors=lmPayWorkspaceEl('p','text-amber-300 text-xs',link.issues.join(' | '));target.append(errors);}
+ if(link.issues?.length){const errors=lmPayWorkspaceEl('p','text-amber-300 text-xs',link.issues.map(x=>String(x).replace('SECURITY_SETTLEMENT_REVIEW: ',t('راجع تسوية وردية الأمن للموظف: ','Review security settlement for employee: '))).join(' | '));target.append(errors);}
  draw();lmPayRenderPermissionsPreview();
 }
 function lmPayRenderPermissionsPreview(){
@@ -6615,6 +6612,7 @@ function lmLeaveCloseFullReport(){
    for(const code of codes)for(let ms=start;ms<=end;ms+=86400000){const date=new Date(ms).toISOString().slice(0,10),key=code+'|'+date;if(!groups.has(key)){const placeholder={id:'display-only:'+key,code,date,time:'',origin:'display-only',status:'NO_PUNCH',reportWorkday:date};groups.set(key,[placeholder]);emptyDays.push(placeholder);}}
   }
   const shiftRows=new Map(lmAttWorkHourRows(rows.concat(emptyDays),lmAttHolidayRanges).map(r=>[r.code+'|'+r.date,r]));
+  const securityClosed=lmSecurityClosedThrough(),securityInputs=lmAttWorkspace.securityInputs||{};
   const th=[hrText('الكود','Code'),hrText('الموظف','Employee'),hrText('التاريخ','Date'),hrText('الوردية','Shift'),hrText('الحضور','In'),hrText('الانصراف','Out'),hrText('المدة الفعلية','Elapsed'),hrText('إضافي خام','Raw OT'),hrText('نهاري × 1.35','Day × 1.35'),hrText('ليلي × 1.70','Night × 1.70'),hrText('إضافي بالمعامل','Weighted OT'),hrText('الحالة','Status'),hrText('إجراء الوردية','Shift action'),hrText('سبب الإجراء','Action reason'),hrText('الموقع','Location')];
   const extensionPreview=lmAttExtensionPreview(lmAttWorkspace.rows,lmAttWorkspace.shiftPlans||{},lmAttWorkspace.shiftExceptions||{});
    const orderedGroups=[...groups].sort((a,b)=>b[0].localeCompare(a[0]));
@@ -6649,6 +6647,7 @@ function lmLeaveCloseFullReport(){
    const map=items.map(x=>lmAttMapLink(x)).find(x=>x!=='—')||'—';
    const plan=(lmAttWorkspace.shiftPlans||{})[lmV5ShiftKey(items[0].code,day)];
    const values=[items[0].code,lmAttEmployeeName(items[0]),day,(shift?.shift||plan?.shift)==='D'?'Security':(shift?.shift||plan?.shift||'—'),first?lmAttTime(first.r):'—',complete?lmAttTime(last.r):'—',elapsed,shift?.ot==null?'—':shift.ot.toFixed(2),shift?.dayOt==null?'—':(Math.round(shift.dayOt*135)/100).toFixed(2),shift?.nightOt==null?'—':(Math.round(shift.nightOt*170)/100).toFixed(2),shift?.ot==null?'—':(Math.round(((shift.dayOt||0)*1.35+(shift.nightOt||0)*1.70+(shift.restOt||0)*2)*100)/100).toFixed(2),state,actionLabel,actionReason||'—'];
+   if(lmSecurityPlan(dayPlan)&&securityInputs.ready){const sd=lmSecurityDay(String(items[0].code),day,dayPlan,exception,items,securityInputs.leaves?.[String(items[0].code)],lmIsHoliday(day,lmAttHolidayRanges),day<=securityClosed);values[3]=hrText('الأمن D','Security D');if(sd.closed){const min=Math.round(sd.actual);values[6]=sd.errors.length?'—':String(Math.floor(min/60)).padStart(2,'0')+':'+String(min%60).padStart(2,'0');values[11]=sd.errors.length?hrText('تحتاج مراجعة','Needs review')+' — '+sd.errors.join(' / '):sd.leave?hrText('إجازة معتمدة: ','Approved leave: ')+(sd.leave/60)+hrText(' ساعة',' h')+(sd.actual?' / '+hrText('حضور جزئي','Partial attendance'):''):sd.kind==='WORK'&&!sd.actual&&!sd.cancelled?hrText('لا توجد بصمات — تأكيد الغياب','No punches — confirm absence'):sd.verified?hrText('حضور مؤكد','Verified attendance'):values[11];}}
    if(!preview&&extension){values[11]=hrText('استمرار — يحتاج مراجعة شروط البصمات أو الجدول','Extension — punch or schedule review required');}
    if(preview){const clock=ms=>new Date(ms).toTimeString().slice(0,8),mins=Math.floor((preview.workedMs??(preview.last-preview.first))/60000);values[3]=preview.shift;values[4]=clock(preview.first);values[5]=clock(preview.last);values[6]=String(Math.floor(mins/60)).padStart(2,'0')+':'+String(mins%60).padStart(2,'0');const parts=lmAttExtensionHolidayParts(preview,day,lmAttHolidayRanges);values[7]=parts.ot.toFixed(2);values[8]=(parts.dayOt*1.35).toFixed(2);values[9]=(parts.nightOt*1.70).toFixed(2);values[10]=(parts.dayOt*1.35+parts.nightOt*1.70+parts.restOt*2).toFixed(2);values[11]=preview.base?hrText('وردية أصلية — معاينة','Base shift — preview'):hrText('استمرار عمل — معاينة غير مرحلة','Extension — unposted preview');if(parts.holiday)values[11]=preview.base?hrText('وردية أصلية بإجازة رسمية ×2','Base shift on official holiday ×2'):hrText('استمرار عمل بإجازة رسمية ×2','Extension on official holiday ×2');values[12]=preview.base?'—':hrText('بداية استمرار محسوبة — وردية ','Calculated extension start — shift ')+preview.extension.date;values[13]=preview.base?'—':preview.extension.reason;}
    return '<tr>'+values.map(v=>'<td>'+lmAttSafe(v)+'</td>').join('')+'<td>'+map+'</td></tr>';
@@ -7114,6 +7113,7 @@ function lmAttFifoPreview(code,from,to,groups,holidays=null){
  for(let date=from;date<=to;date=lmV5ShiftAdd(date,1)){
   const key=lmV5ShiftKey(code,date),p=plans[key],ex=exceptions[key],d=daily.get(date);
   const shift=String(p?.shift||d?.shift||'A').toUpperCase(),id=code+':'+date;
+  if(lmSecurityPlan(p))continue;
   const weekly=['A','B'].includes(shift)&&[5,6].includes(new Date(date+'T12:00:00Z').getUTCDay());
   if(d?.reason==='MISSION_ATTENDANCE_REVIEW'){records.push({id,date,shift,status:'PENDING_REVIEW'});continue;}
   const ext=extensions.get(code+'|'+date);
@@ -7140,42 +7140,127 @@ function lmAttFifoPreview(code,from,to,groups,holidays=null){
  }
  return LactoShiftEngine.calculate({shift:'B',period:{start:from,endExclusive:lmV5ShiftAdd(to,1)},records});
 }
-/* Security settlement: independent, read-only preview. */
-function lmSecuritySettlementPreview(days,gross){
- const x={days:0,reference:0,scheduled:0,completed:0,leave:0,cancelled:0,review:0,recall:0,actual:0};
- for(const d of days){
-  x.days++;if(![5,6].includes(new Date(d.date+'T12:00:00Z').getUTCDay())&&!d.holiday)x.reference+=8;
-  if(d.recall){if(d.status==='REST_RECALL_OVERTIME'&&d.hours!=null)x.recall+=d.hours;else x.review++;continue;}
-  if(d.kind==='REST'&&!d.cancelled)continue;
-  x.scheduled++;
-  if(d.cancelled){x.cancelled++;continue;}
-  if(d.kind==='LEAVE'){x.leave++;continue;}
-  if(d.status==='CALCULATED_D'&&d.hours!=null){x.completed++;x.actual+=d.hours;}else x.review++;
- }
- x.credited=(x.completed+x.leave)*24;
- x.raw=x.credited-x.reference+x.recall;
- x.weighted=Math.max(0,x.raw)*2;
- x.amount=Math.round(x.weighted*Math.max(0,Number(gross)||0)/240*100)/100;
- return x;
+/* Security duty settlement — the same pure engine for attendance and payroll.
+   Minutes are wall-clock scheduled minutes to preserve the 24h duty / 8h block policy.
+   Existing ordinary FIFO, financial deductions, tax and overtime cap are untouched. */
+function lmSecurityPlan(p){return p?.shift==='D'&&p?.pattern==='security';}
+function lmSecurityKind(p,date){if(!lmSecurityPlan(p))return null;if(p.rotationAnchor){try{return lmSecurityRotation(p.rotationAnchor,date).kind;}catch{return null;}}return p.kind==='LEAVE'?'WORK':p.kind;}
+function lmSecurityBlockCount(mask){return Number.isInteger(mask)&&mask>=1&&mask<=7?((mask&1)?1:0)+((mask&2)?1:0)+((mask&4)?1:0):0;}
+function lmSecurityLeaveMask(r,date){
+ if(r?.status!=='Approved'||!lmV5ShiftDay(r.startDate)||!lmV5ShiftDay(r.endDate)||r.startDate>date||r.endDate<date)return 0;
+ if(r.securityAllocation)return r.securityAllocation[date]||0;
+ return r.securityBlocks||7; // Legacy full-day approvals; only scheduled duty days are credited.
 }
-function lmAttSettlementCards(code,from,to,groups){
- const plans=lmAttWorkspace.shiftPlans||{},exceptions=lmAttWorkspace.shiftExceptions||{};
- const source=lmAttWorkspace.rows.filter(r=>String(r.code)===code);
- const daily=new Map(lmAttWorkHourRows(source,lmAttHolidayRanges).map(r=>[r.date,r]));
- const security=[];let ordinary=false;
- for(let date=from;date<=to;date=lmV5ShiftAdd(date,1)){
-  const key=lmV5ShiftKey(code,date),p=plans[key],ex=exceptions[key],d=daily.get(date);
-  if(p?.shift!=='D'||p?.pattern!=='security'){ordinary=true;continue;}
-  const kind=p.kind==='LEAVE'?'LEAVE':p.rotationAnchor?lmSecurityRotation(p.rotationAnchor,date).kind:p.kind;
-  security.push({date,kind,holiday:lmIsHoliday(date,lmAttHolidayRanges),cancelled:!!p.cancelled||ex?.kind==='CANCEL',recall:['RECALL','CANCEL_REST'].includes(ex?.kind),status:d?.status,hours:d?.hours});
+function lmSecurityLeaveAllocation(code,r,plans,exceptions,leaves,id){
+ const days=[];for(let d=r.startDate;d<=r.endDate;d=lmV5ShiftAdd(d,1))days.push(d);
+ if(!days.some(d=>lmSecurityPlan(plans[lmV5ShiftKey(code,d)]))){if(r.securityBlocks)throw Error('SECURITY_PLAN_REQUIRED');return null;}
+ if(days.some(d=>!lmSecurityPlan(plans[lmV5ShiftKey(code,d)])))throw Error(hrText('قسّم الطلب عند تغيير الوردية أو نقص الجدول','Split leave across shift changes or missing schedules'));
+ const mask=r.securityBlocks??7;if(!lmSecurityBlockCount(mask)||(r.securityBlocks&&days.length!==1))throw Error('INVALID_SECURITY_BLOCKS');
+ const allocation={};
+ for(const date of days){const key=lmV5ShiftKey(code,date),p=plans[key],ex=exceptions[key],kind=lmSecurityKind(p,date);
+  if(kind==='REST'&&!ex)continue;
+  if(kind!=='WORK'||p.cancelled||ex||p.extension)throw Error(hrText('راجع جدول الأمن / الاستثناء: ','Review security schedule / exception: ')+date);
+  if(Object.entries(leaves||{}).some(([k,v])=>k!==id&&(lmSecurityLeaveMask(v,date)&mask)))throw Error(hrText('يتداخل مع إجازة معتمدة: ','Overlaps approved leave: ')+date);
+  allocation[date]=mask;
  }
- let html=ordinary?lmAttFifoCard(code,from,to,groups):'';
+ if(!Object.keys(allocation).length)throw Error(hrText('الفترة لا تشمل وردية عمل للأمن','No security duty in this period'));
+ return allocation;
+}
+function lmSecurityMinute(date,time){const m=String(time).match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);if(!m||Number(m[1])>23||Number(m[2])>59||Number(m[3]||0)>59)return NaN;return Date.parse(date+'T'+m[1].padStart(2,'0')+':'+m[2]+':'+(m[3]||'00')+'Z')/60000;}
+function lmSecurityDay(code,date,plan,ex,rows,leaves,holiday,closed){
+ const kind=lmSecurityKind(plan,date),recall=kind==='REST'&&['RECALL','CANCEL_REST'].includes(ex?.kind),cancelled=!!plan.cancelled||['CANCEL','REST'].includes(ex?.kind);
+ const start=lmSecurityMinute(date,'09:00'),end=start+1440,errors=[],notes=[];
+ const d={date,kind,recall,cancelled,holiday,closed,actual:0,leave:0,permission:0,late:0,early:0,errors,notes,verified:false};
+ if(!['WORK','REST'].includes(kind)){errors.push('INVALID_SECURITY_SCHEDULE');return d;}
+ if(plan.extension)errors.push('SECURITY_EXTENSION_REVIEW');
+ if(!closed){notes.push('DAY_NOT_CLOSED');return d;}
+ const valid=rows.filter(r=>['device','manual'].includes(r.origin)||(r.origin==='ess'&&r.status==='APPROVED'));
+ if(rows.some(r=>r.origin==='ess'&&!['APPROVED','REJECTED'].includes(r.status)))errors.push('PENDING_ATTENDANCE');
+ const points=new Map();
+ for(const r of valid){const m=lmSecurityMinute(lmAttDate(r),lmAttTime(r));if(!Number.isFinite(m)){errors.push('INVALID_PUNCH');continue;}const type=String(r.punch||'').toUpperCase();const known=['IN','OUT'].includes(type)?type:'';if(points.has(m)&&known&&points.get(m)&&known!==points.get(m))errors.push('CONFLICTING_PUNCH');if(!points.has(m)||known)points.set(m,known);}
+ const sorted=[...points].sort((a,b)=>a[0]-b[0]);
+ let mask=0;for(const r of Object.values(leaves||{})){const m=lmSecurityLeaveMask(r,date);if(m&&r.type==='unpaid'&&kind==='WORK'){errors.push('UNPAID_SECURITY_LEAVE_REVIEW');continue;}if(m&&!lmSecurityBlockCount(m))errors.push('INVALID_LEAVE_BLOCK');if(mask&m)errors.push('OVERLAPPING_LEAVE');mask|=m;}
+ if(kind==='REST'&&!recall){if(sorted.length)errors.push('UNAPPROVED_REST_WORK');return d;}
+ if(cancelled){if(sorted.length||mask)errors.push('CANCELLED_DUTY_EVIDENCE');return d;}
+ if(recall&&mask)errors.push('RECALL_LEAVE_CONFLICT');
+ const blocks=[];if(!recall)for(let i=0;i<3;i++)if(mask&(1<<i))blocks.push([start+i*480,start+(i+1)*480]);
+ d.leave=blocks.length*480;
+ const actual=[];
+ if(sorted.length%2)errors.push('MISSING_PUNCH');
+ else if(sorted.length){
+  for(let i=0;i<sorted.length;i+=2){const [a,at]=sorted[i],[b,bt]=sorted[i+1];
+   if(at==='OUT'||bt==='IN'||b<=a||b-a>1560){errors.push('AMBIGUOUS_PUNCH_PAIR');continue;}
+   if(sorted.length>2&&(!at||!bt)){errors.push('AMBIGUOUS_INTERMEDIATE_PUNCHES');continue;}
+   const lo=Math.max(a,start),hi=Math.min(b,end);
+   if(hi<=lo){errors.push('PUNCH_OUTSIDE_DUTY');continue;}
+   actual.push([lo,hi]);if(blocks.some(([x,y])=>Math.min(hi,y)>Math.max(lo,x)))errors.push('PUNCH_LEAVE_OVERLAP');
+  }
+  d.actual=actual.reduce((n,[a,b])=>n+b-a,0);d.verified=!errors.length;
+ }else if(kind==='WORK'&&d.leave<1440)notes.push('NO_PUNCH_CONFIRM_ABSENCE');
+ if(recall&&!sorted.length)errors.push('RECALL_MISSING_PUNCHES');
+ if(!recall&&actual.length&&!errors.length){
+  // Approved leave must not consume permission minutes for the same interval.
+  const overlap=(a,b)=>blocks.reduce((n,[x,y])=>n+Math.max(0,Math.min(b,y)-Math.max(a,x)),0);
+  const first=actual[0][0],last=actual[actual.length-1][1];
+  d.late=Math.max(0,Math.floor(first-start-overlap(start,first)));
+  d.early=Math.max(0,Math.floor(end-last-overlap(last,end)));
+ }
+ return d;
+}
+function lmSecurityBuildDays(code,from,to,plans,exceptions,rows,leaves,holidays,closedThrough){
+ const byDate=new Map();for(const r of rows){if(String(r.code)!==code)continue;const date=r.reportWorkday||lmAttDate(r);if(!byDate.has(date))byDate.set(date,[]);byDate.get(date).push(r);}
+ const days=[];
+ for(let date=from;date<=to;date=lmV5ShiftAdd(date,1)){const key=lmV5ShiftKey(code,date),p=plans[key];if(!lmSecurityPlan(p))continue;
+  days.push(lmSecurityDay(code,date,p,exceptions[key],byDate.get(date)||[],leaves?.[code],lmIsHoliday(date,holidays),date<=closedThrough));
+ }
+ // A rotation covering part of the cycle must not silently treat unscheduled dates as A.
+ if(days.length){for(let date=from;date<=to&&date<=closedThrough;date=lmV5ShiftAdd(date,1))if(!plans[lmV5ShiftKey(code,date)])days[0].errors.push('MISSING_SECURITY_PLAN:'+date);}
+ return days;
+}
+function lmSecurityPermissionEvidence(code,days,evidence){
+ for(const d of days)if(d.closed&&d.kind==='WORK'&&!d.cancelled&&!d.errors.length&&d.verified){evidence.set(code+'|'+d.date+'|late_arrival',d.late);evidence.set(code+'|'+d.date+'|early_leave',d.early);}
+}
+function lmSecuritySettlementPreview(days,gross,permissions=[]){
+ const x={days:0,reference:0,scheduled:0,completed:0,leave:0,cancelled:0,review:0,recall:0,actual:0,permission:0,credited:0,raw:0,weighted:0,amount:0,debt:0,flags:[],blocking:[],details:[]};
+ for(const d of days){
+  if(!d.closed)continue;
+  x.days++;if(![5,6].includes(new Date(d.date+'T12:00:00Z').getUTCDay())&&!d.holiday)x.reference+=8;
+  const requests=permissions.filter(p=>p.date===d.date&&p.status!=='Rejected'),errors=[...d.errors];
+  if(requests.some(p=>!Number.isFinite(p.covered)&&p.review!=='MANAGER_EXEMPT'))errors.push('PERMISSION_REVIEW');
+  const cover=errors.length?0:Math.min(d.late+d.early,requests.reduce((n,p)=>n+(p.covered||0),0));
+  if(d.kind==='WORK'&&!d.recall){x.scheduled++;if(d.cancelled)x.cancelled++;if(d.verified)x.completed++;x.actual+=d.actual/60;x.leave+=d.leave/60;x.permission+=cover/60;}
+  if(d.recall)x.recall+=d.actual/60;
+  for(const e of errors){x.blocking.push(d.date+': '+e);x.flags.push(d.date+': '+e);}
+  for(const n of d.notes)x.flags.push(d.date+': '+n);
+  x.details.push({...d,permission:cover,credited:d.actual+d.leave+cover,errors});
+ }
+ x.credited=x.actual+x.leave+x.permission;
+ x.raw=x.credited-x.reference+x.recall;x.debt=Math.max(0,-x.raw);
+ x.weighted=x.blocking.length?0:Math.max(0,x.raw)*2;
+ x.amount=Math.round(x.weighted*Math.max(0,Number(gross)||0)/240*100)/100;
+ if(x.debt)x.flags.push('SECURITY_DEFICIT_REVIEW: '+x.debt.toFixed(2)+' h');
+ x.review=x.flags.length;return x;
+}
+function lmSecurityClosedThrough(){
+ const now=new Date(),today=essCairoDay(now.getTime()),hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',hourCycle:'h23'}).format(now));
+ return lmV5ShiftAdd(today,hour>=9?-1:-2);
+}
+function lmSecuritySummaryFields(x,gross){const t=hrText;return [[t('ساعات مرجعية','Reference hours'),x.reference],[t('ساعات حضور فعلية','Actual attendance'),x.actual],[t('ساعات إجازة معتمدة','Approved leave hours'),x.leave],[t('ساعات إذن محتسبة','Credited permission hours'),x.permission],[t('إجمالي الساعات المحتسبة','Credited hours'),x.credited],[t('استدعاء الراحة خام','Recall raw hours'),x.recall],[t('فرق التسوية الخام','Raw settlement'),x.raw],[t('فرق بالمعامل ×2','Weighted settlement'),x.weighted],[t('قيمة إضافي قبل حد 60%','OT before 60% cap'),gross>0?x.amount:null],[t('عجز يحتاج مراجعة','Deficit for review'),x.debt]];}
+function lmAttSettlementCards(code,from,to,groups){
+ const plans=lmAttWorkspace.shiftPlans||{},exceptions=lmAttWorkspace.shiftExceptions||{},inputs=lmAttWorkspace.securityInputs||{};
+ const security=lmSecurityBuildDays(code,from,to,plans,exceptions,lmAttWorkspace.rows,inputs.leaves,lmAttHolidayRanges,lmSecurityClosedThrough());
+ let html=security.length<(Math.round((Date.parse(to)-Date.parse(from))/86400000)+1)?lmAttFifoCard(code,from,to,groups):'';
  if(!security.length)return html;
- const emp=(allEmployees||[]).find(e=>String(getEmployeeCode(e))===code);
- const gross=emp?lmPayNum(lmPayField(emp,['الراتب الشامل','المرتب الشامل','gross salary','gross_salary','total salary','الشامل','الاجر الشامل','الأجر الشامل','comprehensiveSalary','grossSalary'])):0;
- const x=lmSecuritySettlementPreview(security,gross),t=hrText;
- const fields=[[t('أيام فترة الأمن','Security period days'),x.days],[t('ورديات مجدولة','Scheduled shifts'),x.scheduled],[t('ورديات مكتملة','Completed shifts'),x.completed],[t('ساعات اعتبارية شاملة الإجازة','Credited hours including leave'),x.credited],[t('ساعات مرجعية','Reference hours'),x.reference],[t('ورديات إجازة','Leave shifts'),x.leave],[t('ورديات ملغاة','Cancelled shifts'),x.cancelled],[t('استدعاء الراحة خام','Recall raw hours'),x.recall],[t('فرق التسوية الخام','Raw settlement'),x.raw],[t('فرق بالمعامل ×2','Weighted settlement'),x.weighted],[t('قيمة تقديرية بالجنيه','Estimated EGP'),gross>0?x.amount:null],[t('ورديات للمراجعة','Shifts requiring review'),x.review]];
- return html+'<section class="rounded-lg border border-sky-500/30 p-3 mt-3"><strong class="text-sky-300">'+t('فرق تسوية وردية الأمن — معاينة','Security shift settlement — preview')+'</strong><p class="text-xs">'+lmAttSafe(from)+' → '+lmAttSafe(to)+'</p><div class="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3">'+fields.map(([label,v])=>'<div><small>'+label+'</small><div class="font-bold">'+(v==null?'—':Number(v).toFixed(2))+'</div></div>').join('')+'</div><p class="text-xs text-amber-200 mt-2">'+t('معاينة مؤقتة للفترة المعروضة؛ الإجازات الرسمية محتسبة؛ اعتماد معالجة العجز والغياب يحتاج مراجعة قبل الترحيل. لا خصم أو ترحيل مالي.','Provisional displayed-range preview; holidays included; deficit/absence settlement requires review before posting. No deductions or payroll posting.')+'</p></section>';
+ if(!inputs.ready)return html+'<p class="text-amber-200">'+hrText('تعذر قراءة مصادر تسوية الأمن','Security settlement sources unavailable')+'</p>';
+ // Permission entitlement runs over the whole configured payroll cycle, even in a narrowed attendance filter.
+ const period=LactoPayrollCycle.schedule(lmPayrollState.month,lmSafeCycleSettings()),w={start:period.start,last:period.lastAttendanceDate},evidence=new Map(),allDays=lmSecurityBuildDays(code,w.start,w.last,plans,exceptions,lmAttWorkspace.rows,inputs.leaves,lmAttHolidayRanges,lmSecurityClosedThrough());
+ if(from<w.start||to>w.last)return html+'<p class="text-amber-200">'+hrText('اختر دورة المرتبات المطابقة لعرض تسوية الأمن','Select the matching payroll cycle to view security settlement')+'</p>';
+ lmSecurityPermissionEvidence(code,allDays,evidence);
+ const requests=lmPayPermissionInventory(inputs.permissions,new Map([[code,w]]));
+ const permissions=lmPayPermissionUsage(requests.filter(p=>!lmAttendanceExempt(inputs.policies,p.code,p.date)),evidence).concat(requests.filter(p=>lmAttendanceExempt(inputs.policies,p.code,p.date)).map(p=>({...p,covered:0,review:'MANAGER_EXEMPT'})));
+ const emp=(allEmployees||[]).find(e=>String(getEmployeeCode(e))===code),gross=emp?lmPayNum(lmPayEmployee(emp).gross):0;
+ const x=lmSecuritySettlementPreview(allDays,gross,permissions),t=hrText,fields=lmSecuritySummaryFields(x,gross);
+ return html+'<section class="rounded-lg border border-sky-500/30 p-3 mt-3"><strong class="text-sky-300">'+t('فرق تسوية وردية الأمن','Security shift settlement')+'</strong><div class="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3">'+fields.map(([label,v])=>'<div><small>'+label+'</small><div class="font-bold">'+(v==null?'—':Number(v).toFixed(2))+'</div></div>').join('')+'</div><p class="text-xs text-amber-200 mt-2">'+t('معاينة لدورة المرتبات كاملة، دون خصم مالي تلقائي: ','Full payroll-cycle preview; no automatic financial deduction: ')+lmAttSafe(w.start+' → '+w.last)+' '+lmAttSafe(x.flags.join(' | '))+'</p></section>';
 }
 function lmAttFifoCard(code,from,to,groups){
  try{
