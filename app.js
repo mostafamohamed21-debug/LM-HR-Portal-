@@ -5558,13 +5558,26 @@ function lmPayCurrentMonth(date=new Date(),deadlineDay){
  if(d>=delivery){if(++m===13){m=1;y++;}}
  return y+'-'+String(m).padStart(2,'0');
 }
-const lmPayrollState={overrides:{},results:[],page:1,pageSize:25,month:lmPayCurrentMonth(),taxPhone:0.2,taxTransport:0,taxGlasses:0,insuranceMin:2700,insuranceMax:16700};
+const lmPayrollState={overrides:{},results:[],page:1,pageSize:25,month:lmPayCurrentMonth(),taxVersion:2,taxPhone:0.2,taxTransport:0,taxGlasses:0,insuranceMin:2700,insuranceMax:16700};
 function lmPayMoney(n){return Number.isFinite(n)?n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';}
 function lmPayNum(v,defaultValue=0){const n=lmRaiseNum(v);return Number.isFinite(n)?n:defaultValue;}
 function lmPayField(e,keys){return lmRaiseField(e,keys);}
-function lmPayTax(annual){
- const x=Math.max(0,annual),bands=[[40000,0],[15000,.10],[15000,.15],[130000,.20],[200000,.225],[Infinity,.25]];
- let left=x,tax=0;for(const [size,rate] of bands){const amount=Math.min(left,size);if(amount<=0)break;tax+=amount*rate;left-=amount;}
+// Frozen legacy calculation remains reproducible for previously approved sources.
+function lmPayTax(annual,version=1){
+ if(version!==1&&version!==2)throw Error('UNSUPPORTED_TAX_VERSION');
+ const x=Math.max(0,annual);
+ if(version===1){
+  const bands=[[40000,0],[15000,.10],[15000,.15],[130000,.20],[200000,.225],[Infinity,.25]];
+  let left=x,tax=0;for(const [size,rate] of bands){const amount=Math.min(left,size);if(amount<=0)break;tax+=amount*rate;left-=amount;}
+  return tax;
+ }
+ // Egyptian Law 7/2024, article 8: high-income bands lose lower-rate tiers.
+ // The annual net tax base is rounded down to a multiple of ten pounds.
+ const base=Math.floor(x/10)*10;
+ const floorRate=base>1200000?.25:base>900000?.225:base>800000?.20:base>700000?.15:base>600000?.10:0;
+ const bands=[[40000,0],[55000,.10],[70000,.15],[200000,.20],[400000,.225],[1200000,.25],[Infinity,.275]];
+ let previous=0,tax=0;
+ for(const [limit,rate] of bands){const amount=Math.max(0,Math.min(base,limit)-previous);tax+=amount*Math.max(rate,floorRate);if(base<=limit)break;previous=limit;}
  return tax;
 }
 function lmPayRound(n){return Math.round((Number(n)+Number.EPSILON)*100)/100;}
@@ -5589,18 +5602,25 @@ function lmPayCalc(input,config=lmPayrollState){
  const insuranceEmployee=input.insured===false?0:lmPayRound(insuredWage*.11);
  const employerInsurance=input.insured===false?0:lmPayRound(insuredWage*.1875);
  const martyrs=lmPayRound(earning*.0005);
- // Phone: 20% taxable; transport: exempt. The other exclusions are user-editable
- // preview assumptions, not a statutory claim about their tax treatment.
- const excluded=lmPayRound(phone*(1-config.taxPhone)+transport*(1-config.taxTransport)+glasses*(1-config.taxGlasses));
+ // V2: company-confirmed in-kind benefits only. Other earnings (including
+ // overtime and cash grants entered under other earnings) remain fully taxable.
+ // No effect on earning/cash posting, attendance, insurance or deductions.
+ const taxVersion=config.taxVersion??1;
+ if(taxVersion!==1&&taxVersion!==2)throw Error('UNSUPPORTED_TAX_VERSION');
+ const benefitExclusions={phone:lmPayRound(phone*(1-config.taxPhone)),transport:lmPayRound(transport*(1-config.taxTransport)),glasses:lmPayRound(glasses*(1-config.taxGlasses)),meal:taxVersion===2?meal:0};
+ // Preserve pre-existing rounding for legacy sources; in V2 include the meal.
+ const excluded=lmPayRound(phone*(1-config.taxPhone)+transport*(1-config.taxTransport)+glasses*(1-config.taxGlasses)+benefitExclusions.meal);
  const taxableMonth=Math.max(0,lmPayRound(earning-excluded-insuranceEmployee-penalty-absence-lateness-medical-martyrs));
  // FINAL PILOT TAX RULE (2026-11-12): annual personal allowance EGP 20,000
  // is deducted ONCE from the annualized taxable monthly income, BEFORE the
  // income-tax bands are applied. The EGP 40,000 zero-rate band is separate.
  // Regression fixtures: gross 9,500 / insured 7,400 => net 8,132.50.
- const annualTaxable=Math.max(0,lmPayRound(taxableMonth*12-20000));
- const tax=input.secondary===true?lmPayRound(earning*.10):lmPayRound(lmPayTax(annualTaxable)/12);
+ const annualUnrounded=Math.max(0,lmPayRound(taxableMonth*12-20000));
+ const annualTaxable=taxVersion===2?Math.floor(annualUnrounded/10)*10:annualUnrounded;
+ // Secondary-employer treatment remains unchanged.
+ const tax=input.secondary===true?lmPayRound(earning*.10):lmPayRound(lmPayTax(annualTaxable,taxVersion)/12);
  const deductions=lmPayRound(insuranceEmployee+tax+martyrs+penalty+loan+medical+absence+lateness);
- return {earning,insuredWage,insuranceEmployee,employerInsurance,excluded,taxableMonth,annualTaxable,tax,martyrs,deductions,net:lmPayRound(earning-deductions),penalty,loan,medical,absence,lateness};
+ return {earning,insuredWage,insuranceEmployee,employerInsurance,excluded,benefitExclusions,taxVersion,taxableMonth,annualTaxable,tax,martyrs,deductions,net:lmPayRound(earning-deductions),penalty,loan,medical,absence,lateness};
 }
 /* Live attendance -> payroll draft: cycle-scoped, read-only, fail closed. */
 const lmPayAttendanceLink={month:null,byCode:{},issues:[],status:'NOT_LOADED',period:null,cycleComplete:false,dayCount:0};
@@ -6158,7 +6178,7 @@ function lmPaySheetDetailGroups(r){
   {key:'wage',label:t('بيانات الأجر','Wage details'),fields:[editable('gross',t('الأجر الشامل','Gross wage')),editable('insurance',t('أجر الاشتراك المسجل','Registered insured wage')),read(t('أجر الاشتراك المستخدم','Used insured wage'),c.insuredWage),read(t('البدلات ضمن الشامل','Allowances included in gross'),x.included!==false&&x.included!==0?t('نعم','Yes'):t('لا','No')),toggle('insured',t('التأمين','Insurance'),t('مؤمن عليه','Insured'),t('غير مؤمن عليه','Not insured')),{key:'secondary',label:t('جهة العمل الأخرى','Secondary employer'),value:x.secondary===true,choices:[t('نعم','Yes'),t('لا','No')]}]},
   {key:'earnings',label:t('الاستحقاقات','Earnings'),fields:[editable('phone',t('بدل الهاتف','Phone allowance')),editable('transport',t('بدل الانتقال','Transport allowance')),editable('glasses',t('بدل النظارات','Glasses allowance')),editable('bonus',t('الحوافز','Bonus')),editable('meal',t('الوجبة','Meal')),read(t('الإضافي النقدي','Overtime'),x.overtime),editable('other',t('استحقاقات أخرى','Other earnings')),read(t('إجمالي الاستحقاقات','Total earnings'),c.earning)]},
   {key:'deductions',label:t('الاستقطاعات','Deductions'),fields:[penalty,editable('loan',t('السلف والأقساط','Loans')),editable('medical',t('الخصم الطبي','Medical deduction')),editable('absence',t('الغياب','Absence')),editable('lateness',t('التأخير','Lateness')),read(t('تأمينات الموظف','Employee insurance'),c.insuranceEmployee),read(t('ضريبة الدخل','Income tax'),c.tax),read(t('صندوق الشهداء','Martyrs fund'),c.martyrs),read(t('إجمالي الاستقطاعات','Total deductions'),c.deductions),...(items.length?[read(t('أيام الجزاءات المخصومة','Sanction days deducted'),items.reduce((n,v)=>n+v.days,0)),read(t('أيام مرحلة من دورات سابقة','Days carried in'),items.reduce((n,v)=>n+(v.carriedIn||0),0)),read(t('أيام مرحلة للدورة التالية','Days carried out'),items.reduce((n,v)=>n+(v.carriedOut||0),0))]:[])]},
-  {key:'tax',label:t('الضرائب والتأمينات','Tax and insurance'),fields:[read(t('أجر الاشتراك المستخدم','Used insured wage'),c.insuredWage),read(t('تأمينات الموظف','Employee insurance'),c.insuranceEmployee),read(t('حصة الشركة التأمينية (لا تخصم من الموظف)','Employer insurance (not deducted)'),c.employerInsurance),read(t('الإعفاءات الضريبية المحسوبة','Calculated tax exclusions'),c.excluded),read(t('الوعاء الشهري','Monthly tax base'),c.taxableMonth),read(t('الوعاء السنوي بعد الإعفاء الشخصي','Annual taxable base'),c.annualTaxable),read(t('ضريبة الدخل','Income tax'),c.tax),read(t('صندوق الشهداء','Martyrs fund'),c.martyrs)]},
+  {key:'tax',label:t('الضرائب والتأمينات','Tax and insurance'),fields:[read(t('أجر الاشتراك المستخدم','Used insured wage'),c.insuredWage),read(t('تأمينات الموظف','Employee insurance'),c.insuranceEmployee),read(t('حصة الشركة التأمينية (لا تخصم من الموظف)','Employer insurance (not deducted)'),c.employerInsurance),read(t('إصدار الحساب الضريبي','Tax calculation version'),c.taxVersion===2?t('المحدث','Updated'):t('السابق','Legacy')),read(t('الإعفاءات الضريبية المحسوبة','Calculated tax exclusions'),c.excluded),...(c.taxVersion===2&&c.benefitExclusions?[read(t('الهاتف — الجزء المعفى','Phone — exempt portion'),c.benefitExclusions.phone),read(t('الانتقال المعفى','Exempt transport'),c.benefitExclusions.transport),read(t('النظارة المعفاة','Exempt glasses'),c.benefitExclusions.glasses),read(t('الوجبة المعفاة','Exempt meals'),c.benefitExclusions.meal)]:[]),read(t('الوعاء الشهري','Monthly tax base'),c.taxableMonth),read(t('الوعاء السنوي التقديري بعد الإعفاء الشخصي','Estimated annual taxable base'),c.annualTaxable),read(t('ضريبة الدخل','Income tax'),c.tax),read(t('صندوق الشهداء','Martyrs fund'),c.martyrs)]},
   {key:'net',label:t('صافي المرتب','Net pay'),fields:[read(t('الأجر الشامل','Gross wage'),x.gross),read(t('إجمالي الاستحقاقات','Total earnings'),c.earning),read(t('إجمالي الاستقطاعات','Total deductions'),c.deductions),read(t('صافي المرتب','Net pay'),c.net)]}
  ];
 }
@@ -8257,11 +8277,14 @@ async function lmPayrollCyclePublishSource(month,{createOnly=false,canContinue=(
  const roster=lmPayCycleRoster(l.period),sanctions=lmPayPrepareSanctionSettlement(l,roster.employees,uid);
  if(!await lmPayrollCycleConfirm(hrText('هل راجعت جميع حالات الحضور والورديات والجزاءات والتسويات؟ عدد ملاحظات المراجعة: ','Have you reviewed attendance, shifts, sanctions and settlements? Review notes: ')+notes+' · '+hrText('العاملون خارج عداد المستمرين: ','Cycle employees outside active headcount: ')+roster.extra.length+' — '+hrText('سيتم تثبيت مصدر الإعداد لمسؤول الأجور دون صرف أو نشر مرتبات.','Freeze the preparation source for payroll without payment or publication.')))return false;
  if(!portalIsAdmin()||portalAuth.currentUser?.uid!==uid||!canContinue()||month!==lmPayrollState.month||l.month!==month||!l.cycleComplete||l.period?.id!==month||l.issues.length||lmPayReadiness().issues.length)throw Error('SOURCE_CHANGED');
- const config=Object.fromEntries(['taxPhone','taxTransport','taxGlasses','insuranceMin','insuranceMax'].map(k=>[k,lmPayrollState[k]])),rows={};
- for(const e of roster.employees){const code=String(getEmployeeCode(e));if(!/^\d+$/.test(code)||rows[code])throw Error('INVALID_EMPLOYEE_CODE');rows[code]={...lmPayrollCycleRow(lmPayEmployee(e),config),name:String(getEmployeeName(e)||code)};}
- const p=l.period,source={start:p.start,endExclusive:p.endExclusive,config,rows,publishedAt:firebase.database.ServerValue.TIMESTAMP,actorUid:uid},ref=db.ref('payroll_cycle_sources/'+month);
  // Reject out-of-order source approvals while an earlier cycle awaits HR correction.
  const [allSources,allRequests,allSettlements]=await Promise.all(['payroll_cycle_sources',LM_PC_INPUT_RETURNS,'payroll_disciplinary_pilot'].map(async key=>(await db.ref(key).once('value')).val()||{}));
+ if(!portalIsAdmin()||portalAuth.currentUser?.uid!==uid||!canContinue()||month!==lmPayrollState.month||l.month!==month||!l.cycleComplete||l.period?.id!==month||l.issues.length||lmPayReadiness().issues.length)throw Error('SOURCE_CHANGED');
+ // New cycles use V2; a returned cycle retains its originally approved policy.
+ if(correction&&(!allSources[month]?.config||allSources[month].publishedAt!==correction.sourceVersion))throw Error('PAYROLL_REVISION_CHANGED');
+ const config=correction?{...allSources[month].config}:Object.fromEntries(['taxVersion','taxPhone','taxTransport','taxGlasses','insuranceMin','insuranceMax'].map(k=>[k,lmPayrollState[k]])),rows={};
+ for(const e of roster.employees){const code=String(getEmployeeCode(e));if(!/^\d+$/.test(code)||rows[code])throw Error('INVALID_EMPLOYEE_CODE');rows[code]={...lmPayrollCycleRow(lmPayEmployee(e),config),name:String(getEmployeeName(e)||code)};}
+ const p=l.period,source={start:p.start,endExclusive:p.endExclusive,config,rows,publishedAt:firebase.database.ServerValue.TIMESTAMP,actorUid:uid},ref=db.ref('payroll_cycle_sources/'+month);
  if(Object.entries(allSources).some(([m,v])=>m<month&&lmPayCyclePending(v,allRequests[m])))throw Error(hrText('توجد دورة سابقة مرتجعة للموارد البشرية؛ يجب تصحيحها أولاً','An earlier cycle is awaiting HR correction; complete it first'));
  if(correction){
   const old=allSources[month],pending=lmPayCyclePending(old,allRequests[month]),ledger=allSettlements[month];
