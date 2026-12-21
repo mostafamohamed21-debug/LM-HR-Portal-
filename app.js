@@ -9290,10 +9290,114 @@ function lmRenewalState(row,admin){
 function lmRenewalActionCount(rows,admin){return rows.filter(r=>r.period?.due&&(admin||!r.review)).length;}
 let lmRenewalSession=null;
 function lmRenewalCurrent(session){return !!session&&lmRenewalSession===session&&portalAuth.currentUser?.uid===session.uid&&(session.admin?portalIsAdmin():lmRenewalAllowed(lmPortalNavigationAccess))&&portalInitialized;}
+// HR payroll notifications are derived from the existing immutable return records.
+// Only read small cycle state leaves, never the payroll register itself.
+function lmPayReturnAlertRows(session){
+ const a=session?.payrollReturnAlerts;
+ if(!session?.admin||!a||a.error)return [];
+ const rows=[];
+ for(const [month,entry] of a.months){
+  if(entry.error||!entry.versionReady||!entry.finalReady||entry.final||!Number.isFinite(entry.version))continue;
+  const r=entry.requests?.[String(entry.version)];
+  if(r&&r.sourceVersion===entry.version&&Number.isFinite(r.at)&&['PAYROLL','FINANCE','DIRECTOR'].includes(r.stage))
+   rows.push({...r,month,key:month+'/'+entry.version});
+ }
+ return rows.sort((a,b)=>b.at-a.at||b.month.localeCompare(a.month));
+}
+function lmPayReturnAlertsError(session){
+ const a=session?.payrollReturnAlerts;
+ return !!(a&&(a.error||[...a.months.values()].some(e=>e.error)));
+}
+function lmPayReturnAlertsStop(session){
+ const a=session?.payrollReturnAlerts;if(!a)return;
+ session.payrollReturnAlerts=null;
+ if(a.root)a.root.ref.off('value',a.root.cb);
+ for(const e of a.months.values())for(const l of e.listeners)l.ref.off('value',l.cb);
+ a.months.clear();
+}
+function lmPayReturnAlertsStart(session){
+ if(!session.admin||!lmRenewalCurrent(session)||session.payrollReturnAlerts)return;
+ const a={months:new Map(),seen:new Set(),loading:true,error:false,root:null};
+ session.payrollReturnAlerts=a;
+ const current=()=>lmRenewalCurrent(session)&&session.payrollReturnAlerts===a;
+ const paint=()=>{
+  if(!current())return;
+  const fresh=lmPayReturnAlertRows(session).filter(r=>!a.seen.has(r.key));
+  for(const r of fresh)a.seen.add(r.key);
+  lmRenewalBell();lmPayReturnAlertsMount(session);
+  if(fresh.length&&typeof showToast==='function')showToast(hrText('مؤثرات مرتجعة للموارد البشرية — راجع جرس الإشعارات','Payroll inputs returned to HR — check notifications'));
+ };
+ function watch(entry,path,field){
+  const ref=db.ref(path),cb=snap=>{
+   if(!current()||a.months.get(entry.month)!==entry)return;
+   entry[field]=snap.val();entry[field+'Ready']=true;entry.errors.delete(field);entry.error=entry.errors.size>0;paint();
+  };
+  entry.listeners.push({ref,cb});
+  ref.on('value',cb,()=>{
+   if(!current()||a.months.get(entry.month)!==entry)return;
+   entry[field+'Ready']=false;entry.errors.add(field);entry.error=true;paint();
+  });
+ }
+ const ref=db.ref('payroll_cycle_input_returns'),cb=snap=>{
+  if(!current())return;
+  a.error=false;a.loading=false;
+  const data=snap.val()||{};
+  const records=Object.entries(data).filter(([m,r])=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m)&&r&&typeof r==='object'&&Object.keys(r).length);
+  const months=new Set(records.map(([m])=>m));
+  for(const [m,e] of a.months)if(!months.has(m)){for(const l of e.listeners)l.ref.off('value',l.cb);a.months.delete(m);}
+  for(const [month,requests] of records){
+   const old=a.months.get(month);
+   if(old){old.requests=requests;continue;}
+   const e={month,requests,version:null,final:null,versionReady:false,finalReady:false,error:false,errors:new Set(),listeners:[]};
+   a.months.set(month,e);
+   watch(e,'payroll_cycle_sources/'+month+'/publishedAt','version');
+   watch(e,'payroll_cycle_final/'+month+'/batch','final');
+  }
+  paint();
+ };
+ a.root={ref,cb};ref.on('value',cb,()=>{
+  if(!current())return;
+  a.loading=false;a.error=true;
+  for(const e of a.months.values())for(const l of e.listeners)l.ref.off('value',l.cb);
+  a.months.clear();paint();
+ });
+}
+async function lmPayReturnAlertOpen(session,row){
+ if(!lmRenewalCurrent(session)||!session.admin||!lmPayReturnAlertRows(session).some(r=>r.key===row.key))return;
+ showHRPage('payroll');const s=lmPayWorkspace;
+ if(!lmRenewalCurrent(session)||!lmPayWorkspaceCurrent(s)||!s.admin)return;
+ if(s.month!==row.month)await lmPayWorkspaceSelectMonth(s,row.month);
+ if(lmRenewalCurrent(session)&&lmPayWorkspaceCurrent(s)&&s.month===row.month)lmPayWorkspaceSelectTab(s,'inputs');
+}
+function lmPayReturnAlertsMount(session){
+ if(hrActivePage!=='notifications'||!lmRenewalCurrent(session)||!session.admin)return;
+ const host=document.getElementById('hr-notifications-view');if(!host)return;
+ let panel=host.querySelector(':scope > [data-lm-pay-return-alerts]');
+ if(!panel){panel=document.createElement('section');panel.dataset.lmPayReturnAlerts='';panel.className='glass-card rounded-2xl p-4 mb-4';host.prepend(panel);}
+ panel.replaceChildren();
+ const rows=lmPayReturnAlertRows(session),a=session.payrollReturnAlerts,t=hrText;
+ const heading=document.createElement('h2');heading.className='font-bold text-sky-300 mb-3';heading.textContent=t('تنبيهات المرتبات','Payroll alerts')+' ('+rows.length+')';panel.append(heading);
+ const loading=a&&(a.loading||[...a.months.values()].some(e=>!e.error&&(!e.versionReady||!e.finalReady)));
+ if(!rows.length||lmPayReturnAlertsError(session)){
+  const p=document.createElement('p');p.className='text-sm text-slate-300';
+  p.textContent=lmPayReturnAlertsError(session)?t('تعذر قراءة بعض تنبيهات المرتبات؛ أعد تحميل البورتال.','Some payroll alerts could not be loaded; reload the portal.'):loading?t('جاري التحقق من المؤثرات المرتجعة...','Checking returned inputs...'):t('لا توجد مؤثرات مرتجعة تنتظر التصحيح.','No returned inputs awaiting correction.');panel.append(p);
+ }
+ for(const row of rows){
+  const item=document.createElement('article');item.className='rounded-xl border border-sky-900/60 p-3 mb-2';
+  const title=document.createElement('strong');title.className='text-amber-300';
+  title.textContent=t('إرجاع مؤثرات دورة ','Returned payroll inputs — ')+lmPayWorkspaceMonthLabel(row.month);
+  const detail=document.createElement('p');detail.className='text-sm text-slate-300 mt-1';
+  const stage={PAYROLL:t('مسؤول الأجور','Payroll specialist'),FINANCE:t('الحسابات','Finance'),DIRECTOR:t('المدير التجاري والفني','Commercial & Technical Director')}[row.stage];
+  detail.textContent=stage+' · '+new Date(row.at).toLocaleString(currentLang==='ar'?'ar-EG':'en-GB',{timeZone:'Africa/Cairo',dateStyle:'short',timeStyle:'short'});
+  const reason=document.createElement('p');reason.className='text-sm my-2';reason.style.whiteSpace='pre-wrap';reason.textContent=t('سبب الإرجاع: ','Return reason: ')+String(row.note||'—');
+  const btn=document.createElement('button');btn.type='button';btn.className='portal-ghost-btn';btn.textContent=t('فتح المؤثرات المرتجعة','Open returned inputs');btn.onclick=()=>void lmPayReturnAlertOpen(session,row);
+  item.append(title,detail,reason,btn);panel.append(item);
+ }
+}
 function lmRenewalStop(){
- const prior=lmRenewalSession;lmRenewalSession=null;if(prior?.timer)clearInterval(prior.timer);
+ const prior=lmRenewalSession;lmRenewalSession=null;if(prior?.timer)clearInterval(prior.timer);lmPayReturnAlertsStop(prior);
  const modal=document.getElementById('lm-renewal-dialog');if(modal?.open)modal.close();else modal?.remove();
- document.querySelectorAll('[data-lm-renewal-panel]').forEach(e=>e.remove());
+ document.querySelectorAll('[data-lm-renewal-panel],[data-lm-pay-return-alerts]').forEach(e=>e.remove());
  const bell=document.querySelector('.lm-header-bell');if(bell)bell.onclick=()=>showHRPage('notifications');
 }
 function lmRenewalStart(){
@@ -9301,7 +9405,7 @@ function lmRenewalStart(){
  const session={uid:portalAuth.currentUser.uid,admin:portalIsAdmin(),rows:[],missing:[],error:'',loading:true,promise:null};
  lmRenewalSession=session;
  const bell=document.querySelector('.lm-header-bell');if(bell)bell.onclick=()=>session.admin?showHRPage('notifications'):lmRenewalOpen();
- lmRenewalMountVisible();lmRenewalRefresh();
+ lmRenewalMountVisible();lmPayReturnAlertsStart(session);lmRenewalRefresh();
  session.timer=setInterval(()=>{if(lmRenewalCurrent(session)&&!document.hidden)lmRenewalRefresh();},60000);
 }
 async function lmRenewalReadRows(session,force=false){
@@ -9361,9 +9465,9 @@ function lmRenewalBell(){
  let ess=0;if(s.admin&&typeof essPilotReady==='function'&&essPilotReady()){
   for(const [path] of essPaths)for(const requests of Object.values(lmEssBadgeValues[path]||{}))if(requests&&typeof requests==='object')for(const req of Object.values(requests))if(req&&typeof req==='object'&&lmPendingStatus(path,req))ess++;
  }
- const count=lmRenewalActionCount(s.rows,s.admin)+ess;
- badge.style.removeProperty('display');badge.hidden=!count&&!s.error;
- badge.textContent=s.error&&!count?'!':count>99?'99+':String(count);
+ const count=lmRenewalActionCount(s.rows,s.admin)+ess+lmPayReturnAlertRows(s).length,error=!!s.error||lmPayReturnAlertsError(s);
+ badge.style.removeProperty('display');badge.hidden=!count&&!error;
+ badge.textContent=error&&!count?'!':count>99?'99+':String(count);
 }
 function lmRenewalMountVisible(){
  const s=lmRenewalSession;if(!lmRenewalCurrent(s))return;
@@ -9371,7 +9475,7 @@ function lmRenewalMountVisible(){
  if(!host)return;
  let panel=host.querySelector(':scope > [data-lm-renewal-panel]');
  if(!panel){panel=document.createElement('section');panel.dataset.lmRenewalPanel='';panel.className='glass-card rounded-2xl p-4 mb-4';panel.style.cssText='border:1px solid #2b526a;display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between';if(hrActivePage==='dashboard')host.append(panel);else host.prepend(panel);}
- lmRenewalPanel(panel,s);
+ lmRenewalPanel(panel,s);lmPayReturnAlertsMount(s);
 }
 function lmRenewalPanel(panel,s){
  panel.replaceChildren();const text=document.createElement('div'),h=document.createElement('strong'),status=document.createElement('p');
