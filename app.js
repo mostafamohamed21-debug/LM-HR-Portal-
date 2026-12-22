@@ -70,6 +70,21 @@ async function lmPortalReadScope(access){
  // Existing independent accounts had company scope; preserve that until Admin saves a scope.
  return scope||(access.role===LM_DIRECTOR_ROLE?{mode:'all',legacy:true}:null);
 }
+// Company payroll scope is a distinct, opt-in authorization. Never apply it to
+// employee profiles, general directories, attendance, leaves, or other modules.
+function lmPortalPayrollCompany(access,scope){
+ return lmPortalHasPermission(access,'payroll','view')&&lmPortalHasPermission(access,'payroll-company','view') || scope?.mode==='all'&&!scope?.legacy;
+}
+async function lmPortalReadPayrollScope(access){
+ const general=await lmPortalReadScope(access);
+ if(portalIsAdmin())return {mode:'all'};
+ const uid=portalAuth.currentUser?.uid;if(!uid||access.uid&&access.uid!==uid)throw Error('ACCESS_DENIED');
+ const live=(await db.ref('portal_access/'+uid).once('value')).val();
+ if(portalAuth.currentUser?.uid!==uid||String(live?.code)!==String(access.code))throw Error('ACCESS_DENIED');
+ if(lmPortalHasPermission(live,'payroll','view')&&lmPortalHasPermission(live,'payroll-company','view'))return {mode:'all',payrollOnly:true};
+ // No implicit legacy-director company grant.
+ return general?.legacy?null:general;
+}
 const LM_PORTAL_IDENTITY_FIELDS=['اسم الموظف ','اسم الموظف','name_ar','emp_name _en','employee_name_en','name_en','الوظيفة','الوظيفة ','job title ','job title','الإدارة ','الإدارة','department ','department','photoUrl','photo','الصورة','رابط الصورة'];
 async function lmPortalReadIdentity(code){
  const result={code:String(code)},ref=db.ref('employees_v2/'+code);
@@ -3896,16 +3911,16 @@ function lmPhase2Standalone(page){
  const item=items[page];if(!item)return;
  el.innerHTML=`<div class="mb-5"><h1 class="text-2xl font-bold text-sky-200">${hrText(item[0],item[1])}</h1></div><div class="glass-card rounded-2xl p-6 border border-sky-500/20"><p class="text-slate-200">${hrText(item[2],item[3])}</p><p class="text-sm text-amber-200 mt-4">${hrText('الواجهة جاهزة للتوسع — لا توجد عمليات على Firebase من هذه الصفحة.','UI ready for future work — this page performs no Firebase operations.')}</p></div>`;
 }
-const LM_PORTAL_PERMISSION_MODULES=Object.freeze([['payroll-grants','المنح المالية','Financial grants'],['payroll-payments','المستحقات والصرف المستقل','Independent disbursements'],['milk-operation','تشغيل خط اللبن','Milk line operation'],['milk-quantity','كمية إنتاج اللبن','Milk production quantity'],['contract-renewals','تجديد العقود','Contract renewals'],['payroll-cycle','دورة إعداد واعتماد المرتبات','Payroll cycle approval'],['forms-library','مكتبة النماذج','Forms library'],['milk-finance','حافز اللبن المالي','Milk incentive finance'],['milk-classification','تصنيف حافز اللبن — الإدارة','Milk classification — own department'],['milk-classification-other','تصنيف حافز اللبن — خارج الإدارات الأربع','Milk classification — other departments'],["dashboard","لوحة التحكم","Dashboard"],["notifications","الإشعارات","Notifications"],["appraisal","تقييم الأداء","Appraisal"],["bradford","برادفورد","Bradford"],["service-center","مركز خدمات الموظفين","Service center"],["recruitment","التوظيف","Recruitment"],["complaints","الشكاوى","Complaints"],["chat","التواصل","Chat"],["disciplinary","الجزاءات","Disciplinary"],['employees','الملفات الوظيفية','Employees'],['attendance','الحضور والانصراف','Attendance'],['payroll','المرتبات','Payroll'],['leave','الإجازات','Leave'],['permissions','الأذون','Permissions'],['missions','المأموريات','Missions'],['security','بوابة الأمن','Security gate'],['visitors','الزائرين','Visitors'],['security_reports','تقارير الأمن','Security reports'],['clinic','العيادة','Clinic'],['reports','التقارير','Reports'],['decisions','القرارات','Decisions']]);
+const LM_PORTAL_PERMISSION_MODULES=Object.freeze([['payroll-company','نطاق المرتبات — جميع الإدارات فقط','Payroll scope — all departments only'],['payroll-grants','المنح المالية','Financial grants'],['payroll-payments','المستحقات والصرف المستقل','Independent disbursements'],['milk-operation','تشغيل خط اللبن','Milk line operation'],['milk-quantity','كمية إنتاج اللبن','Milk production quantity'],['contract-renewals','تجديد العقود','Contract renewals'],['payroll-cycle','دورة إعداد واعتماد المرتبات','Payroll cycle approval'],['forms-library','مكتبة النماذج','Forms library'],['milk-finance','حافز اللبن المالي','Milk incentive finance'],['milk-classification','تصنيف حافز اللبن — الإدارة','Milk classification — own department'],['milk-classification-other','تصنيف حافز اللبن — خارج الإدارات الأربع','Milk classification — other departments'],["dashboard","لوحة التحكم","Dashboard"],["notifications","الإشعارات","Notifications"],["appraisal","تقييم الأداء","Appraisal"],["bradford","برادفورد","Bradford"],["service-center","مركز خدمات الموظفين","Service center"],["recruitment","التوظيف","Recruitment"],["complaints","الشكاوى","Complaints"],["chat","التواصل","Chat"],["disciplinary","الجزاءات","Disciplinary"],['employees','الملفات الوظيفية','Employees'],['attendance','الحضور والانصراف','Attendance'],['payroll','المرتبات','Payroll'],['leave','الإجازات','Leave'],['permissions','الأذون','Permissions'],['missions','المأموريات','Missions'],['security','بوابة الأمن','Security gate'],['visitors','الزائرين','Visitors'],['security_reports','تقارير الأمن','Security reports'],['clinic','العيادة','Clinic'],['reports','التقارير','Reports'],['decisions','القرارات','Decisions']]);
 const LM_PORTAL_PERMISSION_ACTIONS=Object.freeze([['view','عرض','View'],['create','إضافة','Create'],['edit','تعديل','Edit'],['delete','حذف','Delete'],['approve','اعتماد','Approve'],['submit','إرسال للمراجعة','Submit'],['finance_approve','اعتماد الحسابات','Finance approval'],['final_approve','الاعتماد النهائي','Final approval'],['execute','تسجيل الصرف الفعلي','Record actual payment'],['export','تصدير كشف الصرف','Export payments']]);
-function lmPortalEligibleAction(module,action){if(module==='payroll-grants')return action==='view';if(module==='payroll-payments')return ['view','submit','finance_approve','final_approve','execute','export'].includes(action);if(['execute','export'].includes(action))return false;if(['milk-operation','milk-quantity','milk-classification','milk-classification-other'].includes(module))return ['view','create','edit','approve'].includes(action);if(module==='contract-renewals')return ['view','approve'].includes(action);return !['submit','finance_approve','final_approve'].includes(action)||['payroll-cycle','milk-finance'].includes(module);}
+function lmPortalEligibleAction(module,action){if(['payroll-grants','payroll-company'].includes(module))return action==='view';if(module==='payroll-payments')return ['view','submit','finance_approve','final_approve','execute','export'].includes(action);if(['execute','export'].includes(action))return false;if(['milk-operation','milk-quantity','milk-classification','milk-classification-other'].includes(module))return ['view','create','edit','approve'].includes(action);if(module==='contract-renewals')return ['view','approve'].includes(action);return !['submit','finance_approve','final_approve'].includes(action)||['payroll-cycle','milk-finance'].includes(module);}
 function lmPortalPermissionMatrix(){
- return '<div class="overflow-x-auto mt-4"><table class="w-full text-sm"><thead><tr><th>'+hrText('الوظيفة','Module')+'</th>'+LM_PORTAL_PERMISSION_ACTIONS.map(a=>'<th class="p-2">'+hrText(a[1],a[2])+'</th>').join('')+'</tr></thead><tbody>'+LM_PORTAL_PERMISSION_MODULES.map(m=>'<tr class="border-b border-slate-700"><td class="p-2">'+hrText(m[1],m[2])+'</td>'+LM_PORTAL_PERMISSION_ACTIONS.map(a=>'<td class="text-center p-2"><input type="checkbox" data-portal-module="'+m[0]+'" data-portal-action="'+a[0]+'" aria-label="'+hrText(m[1],m[2])+' '+hrText(a[1],a[2])+'" disabled></td>').join('')+'</tr>').join('')+'</tbody></table></div><p class="text-xs text-amber-300 mt-2">'+hrText('اختر الموظف وحدد صلاحياته — التنفيذ الفعلي مرتبط بقواعد كل وظيفة','Select an employee and configure permissions — enforcement depends on module rules')+'</p>';
+ return '<div class="overflow-x-auto mt-4"><table class="w-full text-sm"><thead><tr><th>'+hrText('الوظيفة','Module')+'</th>'+LM_PORTAL_PERMISSION_ACTIONS.map(a=>'<th class="p-2">'+hrText(a[1],a[2])+'</th>').join('')+'</tr></thead><tbody>'+LM_PORTAL_PERMISSION_MODULES.map(m=>'<tr class="border-b border-slate-700"><td class="p-2">'+hrText(m[1],m[2])+'</td>'+LM_PORTAL_PERMISSION_ACTIONS.map(a=>'<td class="text-center p-2"><input type="checkbox" data-portal-module="'+m[0]+'" data-portal-action="'+a[0]+'" aria-label="'+hrText(m[1],m[2])+' '+hrText(a[1],a[2])+'" disabled></td>').join('')+'</tr>').join('')+'</tbody></table></div><p class="text-xs text-amber-300 mt-2">'+hrText('نطاق المرتبات لجميع الإدارات صلاحية مستقلة لا توسع نطاق ملفات الموظفين أو بقية الوظائف. حدد إجراءات المرتبات أيضًا حسب دور الحساب.','Company payroll scope is separate and never expands employee profiles or other modules. Assign payroll actions separately.')+'</p>';
 }
 function lmPortalSetPermissionMatrix(mode){
  if(!portalIsAdmin())return;
  const boxes=[...document.querySelectorAll('#hr-accounts-view input[data-portal-module]')];
- for(const box of boxes){if(box.disabled)continue;box.checked=mode==='all'||(mode==='view'&&box.dataset.portalAction==='view');}
+ for(const box of boxes){if(box.disabled)continue;if(box.dataset.portalModule==='payroll-company'&&mode!=='none')continue;box.checked=mode==='all'||(mode==='view'&&box.dataset.portalAction==='view');}
 }
 function lmPortalSelectedPermissions(){
  const permissions={};
@@ -8645,7 +8660,7 @@ async function lmPayrollCycleWorkspace(host,context=null){
   const a=await lmPayrollCycleRequire(action);
   if(a.uid!==uid||!active()||a.role==='admin'&&action!=='view')throw Error('ACCESS_DENIED');
   if(!portalIsAdmin()){
-   const scope=await lmPortalReadScope(a);
+   const scope=await lmPortalReadPayrollScope(a);
    if(scope?.mode!=='all'||!active())throw Error('SCOPE_NOT_ENABLED');
   }
   return a;
@@ -8881,7 +8896,7 @@ let lmPayWorkspace=null,lmPayrollReportContext=null;
 function lmPayWorkspaceTabs(access,admin=false){
  if(admin)return LM_PAY_WORKSPACE_TABS.map(x=>x[0]);
  if(!lmPortalHasPermission(access,'payroll','view'))return [];
- return LM_PAY_WORKSPACE_TABS.filter(([key])=>key==='overview'||key==='sheet'||key==='approval'&&lmWorkflowPermission(access,'payroll-cycle','view')||key==='milk'&&lmWorkflowPermission(access,'milk-finance','view')||key==='payments'&&lmPortalScopeSnapshot?.mode==='all'&&!lmPortalScopeSnapshot?.legacy&&['overtime','milk','grant'].some(k=>lmIPAllowed(access,k))).map(x=>x[0]);
+ return LM_PAY_WORKSPACE_TABS.filter(([key])=>key==='overview'||key==='sheet'||key==='approval'&&lmPortalPayrollCompany(access,lmPortalScopeSnapshot)&&lmWorkflowPermission(access,'payroll-cycle','view')||key==='milk'&&lmPortalPayrollCompany(access,lmPortalScopeSnapshot)&&lmWorkflowPermission(access,'milk-finance','view')||key==='payments'&&lmPortalPayrollCompany(access,lmPortalScopeSnapshot)&&['overtime','milk','grant'].some(k=>lmIPAllowed(access,k))).map(x=>x[0]);
 }
 function lmPayWorkspaceReportsAllowed(access,admin=false){return admin||lmPortalHasPermission(access,'reports','view');}
 function lmPayWorkspaceCurrent(s){return !!s&&lmPayWorkspace===s&&s.shell.isConnected&&portalAuth.currentUser?.uid===s.uid&&hrActivePage==='payroll'&&s.admin===portalIsAdmin()&&(s.admin||lmPortalHasPermission(lmPortalNavigationAccess,'payroll','view'));}
@@ -9085,7 +9100,7 @@ async function lmPayWorkspaceRead(s){
  const value=async path=>(await db.ref(path).once('value')).val();
  try{
   const access=await lmPortalRequirePermission('payroll','view'),admin=s.admin;
-  let scope=admin?{mode:'all'}:await lmPortalReadScope(access);
+  let scope=admin?{mode:'all'}:await lmPortalReadPayrollScope(access);
   if(!scope)throw Error('SCOPE_NOT_ENABLED');
   const all=scope.mode==='all',payPromise=all?value('payroll_published'): (async()=>{
    const employees=scope.mode==='employees'?Object.fromEntries(Object.keys(scope.targetMap||{}).filter(c=>scope.targetMap[c]===true).map(c=>[c,{}])):await lmPortalScopedRecords(access,false),codes=Object.keys(employees).filter(c=>/^\d+$/.test(c)),rows={};
@@ -9094,21 +9109,21 @@ async function lmPayWorkspaceRead(s){
   const summaryPromise=all?value('director_payroll_summaries'):Promise.resolve({});
   const workflowPromise=(s.tabs.includes('approval')&&all)?Promise.all([value('payroll_cycle_sources/'+month+'/publishedAt'),value('payroll_cycle_submissions/'+month),value('payroll_cycle_finance_reviews/'+month),value('payroll_cycle_director_returns/'+month),value('payroll_cycle_final/'+month),lmPayCycleReturnRecords(month),value('payroll_cycle_drafts/'+month),value('payroll_cycle_sources/'+month+'/testOnly')]).then(([source,submissions,finance,returns,final,r,drafts,testOnly])=>({source,testOnly:testOnly===true,submissions:Object.fromEntries(Object.entries(submissions||{}).filter(([id])=>drafts?.[id]?.sourceVersion===source)),finance,returns,final,inputReturn:r.requests[String(source)]||null})):Promise.resolve(null);
   const [pay,summaries,workflow]=await Promise.allSettled([payPromise,summaryPromise,workflowPromise]);
-  let finalOvertime=null;
+  let finalOvertime=null,payrollNames={};
   const finalId=workflow.status==='fulfilled'?workflow.value?.final?.batch:null;
   if(all&&pay.status==='fulfilled'&&/^[A-Za-z0-9_-]{8,64}$/.test(finalId||'')){
    try{const [source,draft]=await Promise.all([value('payroll_cycle_sources/'+month),value('payroll_cycle_drafts/'+month+'/'+finalId)]);
-    if(source&&draft){const published=lmPayWorkspacePublishedRows(pay.value,month),finalRows=lmPayrollCycleRows(source,draft);
+    if(source&&draft){const published=lmPayWorkspacePublishedRows(pay.value,month),finalRows=lmPayrollCycleRows(source,draft);payrollNames=Object.fromEntries(Object.entries(finalRows).map(([code,row])=>[code,row.name]));
      if(published.length&&published.length===Object.keys(finalRows).length&&published.every(r=>finalRows[r.code]&&lmPayCyclePublicationMatches(finalRows[r.code],r,draft.deferOvertime===true))){
       const sum=Object.values(finalRows).reduce((n,r)=>n+r.input.overtime,0);if(Number.isFinite(sum))finalOvertime=sum;
      }
     }
    }catch(e){/* Legacy publications may not have a readable final revision. */}
   }
-  const after=await lmPortalRequirePermission('payroll','view'),afterScope=admin?{mode:'all'}:await lmPortalReadScope(after);
+  const after=await lmPortalRequirePermission('payroll','view'),afterScope=admin?{mode:'all'}:await lmPortalReadPayrollScope(after);
   if(!lmPayWorkspaceCurrent(s)||request!==s.request||s.month!==month||portalAuth.currentUser?.uid!==uid||JSON.stringify(scope)!==JSON.stringify(afterScope))return;
   if(!admin){const live=await value('portal_access/'+uid);if(!lmPortalHasPermission(live,'payroll','view')||!lmPayWorkspaceCurrent(s)||request!==s.request||s.month!==month)return;if(!lmWorkflowPermission(live,'payroll-cycle','view')){s.read={pay:pay.status==='fulfilled'?pay.value:{},summaries:summaries.status==='fulfilled'?summaries.value:{},workflow:null};} }
-  if(!s.read)s.read={pay:pay.status==='fulfilled'?pay.value:{},summaries:summaries.status==='fulfilled'?summaries.value:{},workflow:workflow.status==='fulfilled'?workflow.value:null,finalOvertime};
+  if(!s.read)s.read={pay:pay.status==='fulfilled'?pay.value:{},summaries:summaries.status==='fulfilled'?summaries.value:{},workflow:workflow.status==='fulfilled'?workflow.value:null,finalOvertime,payrollNames};
   if(s.read?.workflow?.testOnly===true)s.subtitle.textContent=lmPayWorkspaceCycleInfo(month)+' · '+hrText('دورة اختبار فقط','TEST ONLY');else s.subtitle.textContent=lmPayWorkspaceCycleInfo(month);
   if(pay.status!=='fulfilled'||summaries.status!=='fulfilled'||workflow.status!=='fulfilled')s.readError=hrText('تعذر تحميل بعض مصادر الدورة؛ لم تُستبدل البيانات بأرقام افتراضية.','Some cycle sources could not be read; no placeholder figures were substituted.');
  }catch(e){if(lmPayWorkspaceCurrent(s)&&request===s.request)s.readError=hrText('تعذر قراءة بيانات الدورة: ','Unable to read cycle data: ')+(e.code||e.message);}
@@ -9119,7 +9134,7 @@ function lmPayWorkspaceDrawPublished(s){
  const q=s.publishedQuery||'',section=lmPayWorkspacePanel(t('كشف المرتبات المنشورة','Published payroll register'));
  const search=lmPayWorkspaceEl('input','hr-feature-input');search.type='search';search.placeholder=t('بحث بالكود أو الاسم','Search code or name');search.value=q;section.append(search);
  const table=lmPayWorkspaceEl('div','');section.append(lmPayWorkspaceEl('p','lm-pw-muted',t('عرض المنشور فقط — لا تعديل ولا صرف','Published records only — no edit or payment')));if(s.readError)section.append(lmPayWorkspaceEl('p','lm-pw-notice',s.readError));section.append(table);
- const render=()=>{const query=search.value.trim().toLowerCase();s.publishedQuery=search.value;const rows=lmPayWorkspacePublishedRows(s.read?.pay,s.month).map(r=>[r.code,lmDirectorEmployeeName(r.code),lmPayMoney(r.gross),lmPayMoney(r.net),lmPayMoney(r.deferredOvertime??0)]).filter(r=>(r[0]+' '+r[1]).toLowerCase().includes(query));lmDirectorTable(table,[t('الكود','Code'),t('الموظف','Employee'),t('الشامل','Gross'),t('الصافي المستحق للصرف','Net payable'),t('الإضافي المؤجل','Deferred overtime')],rows);};
+ const render=()=>{const query=search.value.trim().toLowerCase();s.publishedQuery=search.value;const rows=lmPayWorkspacePublishedRows(s.read?.pay,s.month).map(r=>[r.code,s.read?.payrollNames?.[r.code]||lmDirectorEmployeeName(r.code),lmPayMoney(r.gross),lmPayMoney(r.net),lmPayMoney(r.deferredOvertime??0)]).filter(r=>(r[0]+' '+r[1]).toLowerCase().includes(query));lmDirectorTable(table,[t('الكود','Code'),t('الموظف','Employee'),t('الشامل','Gross'),t('الصافي المستحق للصرف','Net payable'),t('الإضافي المؤجل','Deferred overtime')],rows);};
  search.oninput=render;if(s.loading)table.textContent=t('جاري التحميل...','Loading...');else if(s.readError&&!s.read)table.textContent=s.readError;else render();host.replaceChildren(section);
 }
 // Use one controller instance and one draft state in both top-level tabs.
@@ -10596,7 +10611,7 @@ async function lmMilkWorkspace(host){
  async function load(){
   const v=++seq,m=month.value;body.replaceChildren();inputsBody.replaceChildren();tell(t('جارٍ تحميل بيانات الشهر...','Loading monthly inputs...'));
   try{
-   const a=await lmMilkRequire('view');if(!admin){const scope=await lmPortalReadScope(a);if(scope?.mode!=='all')throw Error(t('يلزم نطاق كل الإدارات لصلاحية حافز اللبن المالي','Milk incentive finance requires all-department scope'));}const inputs=await lmMilkCalcInputs(m);
+   const a=await lmMilkRequire('view');if(!admin){const scope=await lmPortalReadPayrollScope(a);if(scope?.mode!=='all')throw Error(t('يلزم نطاق المرتبات لجميع الإدارات لصلاحية حافز اللبن المالي','Milk incentive finance requires company payroll scope'));}const inputs=await lmMilkCalcInputs(m);
    const [headSnap,ratesSnap]=await Promise.all([db.ref(LM_MILK_CALC_HEADS+'/'+m).once('value'),db.ref(LM_MILK_CALC_RATES+'/'+m).once('value')]);
    const head=headSnap.val(),drafts=ratesSnap.val()||{},ids=Object.keys(drafts).sort().reverse(),latest=ids.length?drafts[ids[0]]:null;
    const source=head?.id?(await db.ref(LM_MILK_CALC_SOURCES+'/'+m+'/'+head.id).once('value')).val():null;
@@ -10867,7 +10882,7 @@ async function lmIPRequire(kind,action='view'){
  if(portalIsAdmin()){if(!lmIPAllowed(null,kind,action,true))throw Error('ACCESS_DENIED');return uid;}
  const access=(await db.ref('portal_access/'+uid).once('value')).val();
  const scope=access?.code?(await db.ref('portal_scope_drafts/'+access.code).once('value')).val():null;
- if(portalAuth.currentUser?.uid!==uid||!lmIPAllowed(access,kind,action)||scope?.mode!=='all')throw Error('ACCESS_DENIED');
+ if(portalAuth.currentUser?.uid!==uid||!lmIPAllowed(access,kind,action)||!lmPortalPayrollCompany(access,scope))throw Error('ACCESS_DENIED');
  return uid;
 }
 const LM_IP_ACTIONS={SUBMITTED:'submit',FINANCE_APPROVED:'finance_approve',FINAL_APPROVED:'final_approve',PAID:'execute'};
