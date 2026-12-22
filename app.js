@@ -163,7 +163,7 @@ async function lmPortalDirectoryUpdates(policyOverride){
  if(!Object.keys(rows).length)throw Error('EMPLOYEE_LIST_EMPTY');
  const normalized=Object.fromEntries(fields.map(k=>[k,{raw:raw[k]||'',key:lmPortalDeptKey(raw[k])}]));
  const valid=fields.every(k=>normalized[k].key)&&new Set(fields.map(k=>normalized[k].key)).size===4;
- const reporting=lmPortalReportingIndex(employees.val()),roster={},departmentRoster={};for(const [manager,entries] of Object.entries(reporting.roster)){roster[manager]=Object.fromEntries(Object.keys(entries).map(code=>[code,true]));departmentRoster[manager]=Object.fromEntries(Object.keys(entries).filter(code=>rows[manager]?.scopeDepartment&&rows[code]?.scopeDepartment===rows[manager].scopeDepartment).map(code=>[code,true]));}return {portal_scope_directory:rows,portal_scope_milk_policy:valid?normalized:null,portal_reporting:reporting.roster,portal_reporting_roster:roster,portal_reporting_department_roster:departmentRoster,portal_reporting_issues:reporting.issues};
+ const reporting=lmPortalReportingIndex(employees.val()),roster={},departmentRoster={};for(const [manager,entries] of Object.entries(reporting.roster)){roster[manager]=Object.fromEntries(Object.keys(entries).map(code=>[code,true]));departmentRoster[manager]=Object.fromEntries(Object.keys(entries).filter(code=>rows[manager]?.scopeDepartment&&rows[code]?.scopeDepartment===rows[manager].scopeDepartment).map(code=>[code,true]));}return {payroll_identity_directory:Object.fromEntries(Object.entries(employees.val()||{}).filter(([code,e])=>/^\d+$/.test(code)&&e&&typeof e==='object').map(([code,e])=>[code,lmPayrollNameFields(e)])),portal_scope_directory:rows,portal_scope_milk_policy:valid?normalized:null,portal_reporting:reporting.roster,portal_reporting_roster:roster,portal_reporting_department_roster:departmentRoster,portal_reporting_issues:reporting.issues};
 }
 async function lmPortalPublishDirectory(){
  if(!portalIsAdmin())return;
@@ -3969,9 +3969,9 @@ function lmPhase2Standalone(page){
  const item=items[page];if(!item)return;
  el.innerHTML=`<div class="mb-5"><h1 class="text-2xl font-bold text-sky-200">${hrText(item[0],item[1])}</h1></div><div class="glass-card rounded-2xl p-6 border border-sky-500/20"><p class="text-slate-200">${hrText(item[2],item[3])}</p><p class="text-sm text-amber-200 mt-4">${hrText('الواجهة جاهزة للتوسع — لا توجد عمليات على Firebase من هذه الصفحة.','UI ready for future work — this page performs no Firebase operations.')}</p></div>`;
 }
-const LM_PORTAL_PERMISSION_MODULES=Object.freeze([['payroll-company','نطاق المرتبات — جميع الإدارات فقط','Payroll scope — all departments only'],['payroll-grants','المنح المالية','Financial grants'],['payroll-payments','المستحقات والصرف المستقل','Independent disbursements'],['milk-operation','تشغيل خط اللبن','Milk line operation'],['milk-quantity','كمية إنتاج اللبن','Milk production quantity'],['contract-renewals','تجديد العقود','Contract renewals'],['payroll-cycle','دورة إعداد واعتماد المرتبات','Payroll cycle approval'],['forms-library','مكتبة النماذج','Forms library'],['milk-finance','حافز اللبن المالي','Milk incentive finance'],['milk-classification','تصنيف حافز اللبن — الإدارة','Milk classification — own department'],['milk-classification-other','تصنيف حافز اللبن — خارج الإدارات الأربع','Milk classification — other departments'],["dashboard","لوحة التحكم","Dashboard"],["notifications","الإشعارات","Notifications"],["appraisal","تقييم الأداء","Appraisal"],["bradford","برادفورد","Bradford"],["service-center","مركز خدمات الموظفين","Service center"],["recruitment","التوظيف","Recruitment"],["complaints","الشكاوى","Complaints"],["chat","التواصل","Chat"],["disciplinary","الجزاءات","Disciplinary"],['employees','الملفات الوظيفية','Employees'],['attendance','الحضور والانصراف','Attendance'],['payroll','المرتبات','Payroll'],['leave','الإجازات','Leave'],['permissions','الأذون','Permissions'],['missions','المأموريات','Missions'],['security','بوابة الأمن','Security gate'],['visitors','الزائرين','Visitors'],['security_reports','تقارير الأمن','Security reports'],['clinic','العيادة','Clinic'],['reports','التقارير','Reports'],['decisions','القرارات','Decisions']]);
+const LM_PORTAL_PERMISSION_MODULES=Object.freeze([['payroll-company','نطاق المرتبات — جميع الإدارات فقط','Payroll scope — all departments only'],['payroll-grants','المنح المالية','Financial grants'],['transport-rates','قيم بدل الانتقال','Transport allowance rates'],['payroll-payments','المستحقات والصرف المستقل','Independent disbursements'],['milk-operation','تشغيل خط اللبن','Milk line operation'],['milk-quantity','كمية إنتاج اللبن','Milk production quantity'],['contract-renewals','تجديد العقود','Contract renewals'],['payroll-cycle','دورة إعداد واعتماد المرتبات','Payroll cycle approval'],['forms-library','مكتبة النماذج','Forms library'],['milk-finance','حافز اللبن المالي','Milk incentive finance'],['milk-classification','تصنيف حافز اللبن — الإدارة','Milk classification — own department'],['milk-classification-other','تصنيف حافز اللبن — خارج الإدارات الأربع','Milk classification — other departments'],["dashboard","لوحة التحكم","Dashboard"],["notifications","الإشعارات","Notifications"],["appraisal","تقييم الأداء","Appraisal"],["bradford","برادفورد","Bradford"],["service-center","مركز خدمات الموظفين","Service center"],["recruitment","التوظيف","Recruitment"],["complaints","الشكاوى","Complaints"],["chat","التواصل","Chat"],["disciplinary","الجزاءات","Disciplinary"],['employees','الملفات الوظيفية','Employees'],['attendance','الحضور والانصراف','Attendance'],['payroll','المرتبات','Payroll'],['leave','الإجازات','Leave'],['permissions','الأذون','Permissions'],['missions','المأموريات','Missions'],['security','بوابة الأمن','Security gate'],['visitors','الزائرين','Visitors'],['security_reports','تقارير الأمن','Security reports'],['clinic','العيادة','Clinic'],['reports','التقارير','Reports'],['decisions','القرارات','Decisions']]);
 const LM_PORTAL_PERMISSION_ACTIONS=Object.freeze([['view','عرض','View'],['create','إضافة','Create'],['edit','تعديل','Edit'],['delete','حذف','Delete'],['approve','اعتماد','Approve'],['submit','إرسال للمراجعة','Submit'],['finance_approve','اعتماد الحسابات','Finance approval'],['final_approve','الاعتماد النهائي','Final approval'],['execute','تسجيل الصرف الفعلي','Record actual payment'],['export','تصدير كشف الصرف','Export payments']]);
-function lmPortalEligibleAction(module,action){if(['payroll-grants','payroll-company'].includes(module))return action==='view';if(module==='payroll-payments')return ['view','submit','finance_approve','final_approve','execute','export'].includes(action);if(['execute','export'].includes(action))return false;if(['milk-operation','milk-quantity','milk-classification','milk-classification-other'].includes(module))return ['view','create','edit','approve'].includes(action);if(module==='contract-renewals')return ['view','approve'].includes(action);return !['submit','finance_approve','final_approve'].includes(action)||['payroll-cycle','milk-finance'].includes(module);}
+function lmPortalEligibleAction(module,action){if(module==='transport-rates')return ['view','approve'].includes(action);if(['payroll-grants','payroll-company'].includes(module))return action==='view';if(module==='payroll-payments')return ['view','submit','finance_approve','final_approve','execute','export'].includes(action);if(['execute','export'].includes(action))return false;if(['milk-operation','milk-quantity','milk-classification','milk-classification-other'].includes(module))return ['view','create','edit','approve'].includes(action);if(module==='contract-renewals')return ['view','approve'].includes(action);return !['submit','finance_approve','final_approve'].includes(action)||['payroll-cycle','milk-finance'].includes(module);}
 function lmPortalPermissionMatrix(){
  return '<div class="overflow-x-auto mt-4"><table class="w-full text-sm"><thead><tr><th>'+hrText('الوظيفة','Module')+'</th>'+LM_PORTAL_PERMISSION_ACTIONS.map(a=>'<th class="p-2">'+hrText(a[1],a[2])+'</th>').join('')+'</tr></thead><tbody>'+LM_PORTAL_PERMISSION_MODULES.map(m=>'<tr class="border-b border-slate-700"><td class="p-2">'+hrText(m[1],m[2])+'</td>'+LM_PORTAL_PERMISSION_ACTIONS.map(a=>'<td class="text-center p-2"><input type="checkbox" data-portal-module="'+m[0]+'" data-portal-action="'+a[0]+'" aria-label="'+hrText(m[1],m[2])+' '+hrText(a[1],a[2])+'" disabled></td>').join('')+'</tr>').join('')+'</tbody></table></div><p class="text-xs text-amber-300 mt-2">'+hrText('نطاق المرتبات لجميع الإدارات صلاحية مستقلة لا توسع نطاق ملفات الموظفين أو بقية الوظائف. حدد إجراءات المرتبات أيضًا حسب دور الحساب.','Company payroll scope is separate and never expands employee profiles or other modules. Assign payroll actions separately.')+'</p>';
 }
@@ -3988,7 +3988,7 @@ function lmPortalSelectedPermissions(){
  (permissions[m]||(permissions[m]={}))[a]=true;
  if(a!=='view')permissions[m].view=true;
  });
- if(permissions['payroll-cycle']?.view||permissions['payroll-payments']?.view)(permissions.payroll||(permissions.payroll={})).view=true;
+ if(permissions['payroll-cycle']?.view||permissions['payroll-payments']?.view||permissions['transport-rates']?.view)(permissions.payroll||(permissions.payroll={})).view=true;
  return permissions;
 }
 function lmPortalEmployeeOptions(){
@@ -8488,12 +8488,12 @@ function lmPayrollCycleRow(input,config){
  if(Object.values(values).some(v=>!Number.isFinite(v)||v<0||v>1e9))throw Error('INVALID_PAYROLL_RESULT');
  return {input:clean,calc:values};
 }
-function lmPayrollCycleRows(source,draft){
+function lmPayrollCycleRows(source,draft,identities=null){
  const rows={};for(const [code,base] of Object.entries(source.rows||{})){
   const row=draft?.rows?.[code]||base,check=lmPayrollCycleRow(row.input,source.config);
   if(Object.keys(check.calc).some(k=>check.calc[k]!==row.calc[k]))throw Error('CALCULATION_MISMATCH: '+code);
   if(LM_PC_INPUT.concat(['included','insured','secondary','grant']).some(k=>!Object.hasOwn(LM_PC_MANUAL,k)&&base.input[k]!==row.input[k]))throw Error('LOCKED_INPUT_MISMATCH: '+code);
-  rows[code]={...row,name:base.name};
+  rows[code]={...row,name:identities?lmPayrollLocalizedName(code,base,identities):base.name,...(base.nameAr!=null?{nameAr:base.nameAr}:{}),...(base.nameEn!=null?{nameEn:base.nameEn}:{})};
  }
  if(Object.keys(draft?.rows||{}).some(c=>!rows[c]))throw Error('UNKNOWN_EMPLOYEE');
  return rows;
@@ -8541,7 +8541,7 @@ async function lmPayrollCyclePublishSource(month,{createOnly=false,canContinue=(
  const config={...(correction?allSources[month].config:Object.fromEntries(['taxVersion','taxPhone','taxTransport','taxGlasses','insuranceMin','insuranceMax'].map(k=>[k,lmPayrollState[k]]))),overtimeCapVersion:1},rows={};
  const grantFreeze=await lmGrantFreeze(month,correction?allSources[month]:null);
  if(grantFreeze.head)config.grantVersion=1;
- for(const e of roster.employees){const code=String(getEmployeeCode(e));if(!/^\d+$/.test(code)||rows[code])throw Error('INVALID_EMPLOYEE_CODE');const input=lmPayEmployee(e,true),cap=lmPayOvertimeCap(input.overtime,input.gross);rows[code]={...lmPayrollCycleRow({...input,overtime:cap.overtime,grant:grantFreeze.totals[code]||0},config),overtimeRaw:cap.overtimeRaw,name:String(getEmployeeName(e)||code)};}
+ for(const e of roster.employees){const code=String(getEmployeeCode(e));if(!/^\d+$/.test(code)||rows[code])throw Error('INVALID_EMPLOYEE_CODE');const input=lmPayEmployee(e,true),cap=lmPayOvertimeCap(input.overtime,input.gross);rows[code]={...lmPayrollCycleRow({...input,overtime:cap.overtime,grant:grantFreeze.totals[code]||0},config),overtimeRaw:cap.overtimeRaw,name:String(getEmployeeName(e)||code),...lmPayrollNameFields(e)};}
  if(Object.keys(grantFreeze.totals).some(code=>!rows[code]))throw Error(hrText('يوجد مستفيد من المنح خارج كشف الدورة؛ راجع المستحقات قبل اعتماد المؤثرات','Grant recipient absent from cycle roster; reconcile entitlements before approval'));
  const p=l.period,source={start:p.start,endExclusive:p.endExclusive,config,rows,...(grantFreeze.head?{grantHead:grantFreeze.head,...(Object.keys(grantFreeze.batches).length?{grantBatches:grantFreeze.batches}:{})}:{}),publishedAt:firebase.database.ServerValue.TIMESTAMP,actorUid:uid},ref=db.ref('payroll_cycle_sources/'+month);
  if(Object.entries(allSources).some(([m,v])=>m<month&&lmPayCyclePending(v,allRequests[m])))throw Error(hrText('توجد دورة سابقة مرتجعة للموارد البشرية؛ يجب تصحيحها أولاً','An earlier cycle is awaiting HR correction; complete it first'));
@@ -8675,7 +8675,7 @@ function lmPayFinalExportRows(source,draft,submission,finance,directorReturn,fin
  if(!Object.keys(rows).length)throw Error('EMPTY_FINAL_REGISTER');
  return rows;
 }
-function lmPayFinalRegisterCsv(month,id,final,rows,deferOvertime=false,testOnly=false){
+function lmPayFinalRegisterCsv(month,id,final,rows,deferOvertime=false,testOnly=false,identities={}){
  lmPayCycleCashRows(rows,deferOvertime);
  const t=hrText,cols=[
  ['gross','الأجر الشامل','Gross'],['insurance','أجر الاشتراك التأميني','Insurance wage'],...Object.entries(LM_PC_MANUAL).map(([k,[ar,en]])=>[k,ar,en]).filter(([k])=>!['loan','medical'].includes(k)),
@@ -8687,7 +8687,7 @@ function lmPayFinalRegisterCsv(month,id,final,rows,deferOvertime=false,testOnly=
  if(deferOvertime||grants)calc.splice(calc.length-1,1,['netEntitlement','صافي الاستحقاق','Net entitlement'],['deferredOvertime','الإضافي المؤجل','Deferred overtime'],...(grants?[['deferredGrant','المنح مستقلة الصرف','Independent grants']]:[]),['net','الصافي المستحق للصرف','Net payable']);
  const lines=[[t('الكود','Code'),t('الموظف','Employee'),...cols.map(([,ar,en])=>t(ar,en)),...calc.map(([,ar,en])=>t(ar,en)),t('الدورة','Cycle'),t('مرجع النسخة','Revision'),t('تاريخ الاعتماد النهائي (UTC)','Final approval (UTC)'),t('الحالة','Status')]];
  const money=n=>{if(!Number.isFinite(n))throw Error('INVALID_FINAL_AMOUNT');return n.toFixed(2);};
- for(const [code,row] of Object.entries(rows).sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true})))lines.push([code,row.name,...cols.map(([k])=>money(row.input[k])),...calc.map(([k])=>money(k==='net'||k==='netEntitlement'||k==='deferredOvertime'||k==='deferredGrant'?lmPayCycleCash(row,deferOvertime)[k]:row.calc[k])),month,id,new Date(final.at).toISOString(),(testOnly?t('اختبار فقط — غير صالح للصرف','TEST ONLY — NOT PAYABLE'):t('معتمد نهائياً','FINAL_APPROVED'))]);
+ for(const [code,row] of Object.entries(rows).sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true})))lines.push([code,lmPayrollLocalizedName(code,row,identities),...cols.map(([k])=>money(row.input[k])),...calc.map(([k])=>money(k==='net'||k==='netEntitlement'||k==='deferredOvertime'||k==='deferredGrant'?lmPayCycleCash(row,deferOvertime)[k]:row.calc[k])),month,id,new Date(final.at).toISOString(),(testOnly?t('اختبار فقط — غير صالح للصرف','TEST ONLY — NOT PAYABLE'):t('معتمد نهائياً','FINAL_APPROVED'))]);
  const cell=v=>{let str=String(v??'');if(/^[\s]*[=+@-]/.test(str))str="'"+str;return '"'+str.replace(/"/g,'""')+'"';};
  return '\uFEFF'+lines.map(row=>row.map(cell).join(',')).join('\r\n');
 }
@@ -8719,8 +8719,8 @@ async function lmPayExportReceiptSave(c,uid){
  if(!valid(saved.receipt))throw Error('EXPORT_RECEIPT_NOT_VERIFIED');
  return saved.receipt;
 }
-function lmPayFinalRegisterDownload(month,id,final,rows,deferOvertime=false,testOnly=false){
- const blob=new Blob([lmPayFinalRegisterCsv(month,id,final,rows,deferOvertime,testOnly)],{type:'text/csv;charset=utf-8'}),a=document.createElement('a'),url=URL.createObjectURL(blob);
+function lmPayFinalRegisterDownload(month,id,final,rows,deferOvertime=false,testOnly=false,identities={}){
+ const blob=new Blob([lmPayFinalRegisterCsv(month,id,final,rows,deferOvertime,testOnly,identities)],{type:'text/csv;charset=utf-8'}),a=document.createElement('a'),url=URL.createObjectURL(blob);
  a.href=url;a.download=(testOnly?'TEST_payroll_':'payroll_final_')+month+'_'+id+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
 async function lmPayrollCycleWorkspace(host,context=null){
@@ -8730,7 +8730,7 @@ async function lmPayrollCycleWorkspace(host,context=null){
  host.innerHTML='<div class="lm-sheet-toolbar"><label>'+t('دورة المرتبات','Payroll cycle')+'<input type="month" class="hr-feature-input" data-month></label><label>'+t('نسخة المراجعة','Revision')+'<select class="hr-feature-input" data-revision></select></label><button class="lm-pw-btn" data-refresh>'+t('تحديث','Refresh')+'</button></div><p data-message role="status" class="lm-pw-muted"></p><div data-body></div>';
  const month=host.querySelector('[data-month]'),rev=host.querySelector('[data-revision]'),msg=host.querySelector('[data-message]'),body=host.querySelector('[data-body]');
  month.value=initialMonth;if(context)month.parentElement.hidden=true;
- let source=null,activeSource=null,requests={},history={},returnSupported=false,drafts={},subs={},fin={},returns={},final=null,exportReceipt=null,exportSupported=false,selected='',access=null,version=0,dirty=false,changes={},deferOvertime=false,busy=false,page=1,size=25,query='',modal=null,loaded=false,loading=false;
+ let source=null,activeSource=null,requests={},history={},returnSupported=false,drafts={},subs={},fin={},returns={},final=null,exportReceipt=null,exportSupported=false,identities={},selected='',access=null,version=0,dirty=false,changes={},deferOvertime=false,busy=false,page=1,size=25,query='',modal=null,loaded=false,loading=false;
  const tell=(s,err=false)=>{if(!alive())return;msg.textContent=s;msg.className=err?'text-red-300':'lm-pw-muted';};
  const can=a=>!portalIsAdmin()&&lmPayrollCycleAccess(lmPortalNavigationAccess,a);
  const path=(i,id='',cycle=month.value)=>LM_PC_ROOTS[i]+'/'+cycle+(id?'/'+id:'');
@@ -8772,12 +8772,12 @@ async function lmPayrollCycleWorkspace(host,context=null){
   const n=++version,cycle=month.value;if(!alive())return;loaded=false;loading=true;closeModal();dirty=false;page=1;tell(t('جارٍ تحميل الدورة...','Loading cycle...'));body.replaceChildren();rev.replaceChildren();
   try{
    access=await checkView('view');
-   const [data,returnState,exportState]=await Promise.all([Promise.all(LM_PC_ROOTS.map((_,i)=>value(path(i,'',cycle)))),lmPayCycleReturnRecords(cycle),lmPayExportReceiptRead(cycle)]);
+   const [data,returnState,exportState,identityRows]=await Promise.all([Promise.all(LM_PC_ROOTS.map((_,i)=>value(path(i,'',cycle)))),lmPayCycleReturnRecords(cycle),lmPayExportReceiptRead(cycle),lmPayrollReadIdentityDirectory()]);
    returnSupported=returnState.supported;requests=returnState.requests;
    history=Object.keys(requests).length?(await value(LM_PC_HISTORY+'/'+cycle)||{}):{};
    await checkView('view');
    if(n!==version||!active()||month.value!==cycle)return;
-   [activeSource,drafts,subs,fin,returns,final]=data;exportReceipt=exportState.receipt;exportSupported=exportState.supported;drafts=drafts||{};subs=subs||{};fin=fin||{};returns=returns||{};
+   [activeSource,drafts,subs,fin,returns,final]=data;identities=identityRows;exportReceipt=exportState.receipt;exportSupported=exportState.supported;drafts=drafts||{};subs=subs||{};fin=fin||{};returns=returns||{};
    const ids=Object.keys(drafts).sort().reverse();
    if(!ids.length){const o=document.createElement('option');o.value='';o.textContent=t('المصدر المعتمد','Approved source');rev.append(o);}
    for(const id of ids){const o=document.createElement('option');o.value=id;o.textContent=id+' — '+lmPayCycleRevisionText(state(id));rev.append(o);}
@@ -8881,7 +8881,7 @@ async function lmPayrollCycleWorkspace(host,context=null){
    const rows=lmPayFinalExportRows(c.liveSource,c.entry,c.liveSubs?.[c.id],c.liveFin?.[c.id],c.liveReturns?.[c.id],c.liveFinal,c.id,c.liveRequests);
    // Re-check permission and scope after asynchronous reads, before releasing the approved register.
    await checkView('finance_approve');if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');
-   lmPayFinalRegisterDownload(c.cycle,c.id,c.liveFinal,rows,c.entry.deferOvertime===true,c.liveSource.testOnly===true);
+   lmPayFinalRegisterDownload(c.cycle,c.id,c.liveFinal,rows,c.entry.deferOvertime===true,c.liveSource.testOnly===true,identities);
    await checkView('finance_approve');if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');
    const receipt=await lmPayExportReceiptSave(c,uid);
    if(!c.go())return;
@@ -8907,7 +8907,7 @@ async function lmPayrollCycleWorkspace(host,context=null){
    if(!exportSupported)body.append(lmPayWorkspaceEl('p','lm-pw-muted',t('يلزم تحديث قواعد Firebase لتسجيل التصدير','Update Firebase rules to register exports')));
   }
   if(approval&&final&&st!=='FINAL')body.append(lmPayWorkspaceEl('p','lm-pw-notice',t('نسخة أرشيفية — الكشف النهائي متاح فقط عند اختيار النسخة المعتمدة.','Historical revision — final export is available only for the approved revision.')));
-  let rows;try{rows=lmPayrollCycleRows(source,{rows:changes});}catch(e){actions.replaceChildren();tell(e.message,true);return;}
+  let rows;try{rows=lmPayrollCycleRows(source,{rows:changes},identities);}catch(e){actions.replaceChildren();tell(e.message,true);return;}
   if(selected){
    const policy=lmPayWorkspaceEl('div','lm-sheet-toolbar'),label=lmPayWorkspaceEl('label','',t('صرف الإضافي — الدورة بالكامل','Overtime payment — entire cycle'));
    if(edit){
@@ -8996,7 +8996,7 @@ let lmPayWorkspace=null,lmPayrollReportContext=null;
 function lmPayWorkspaceTabs(access,admin=false){
  if(admin)return LM_PAY_WORKSPACE_TABS.map(x=>x[0]);
  if(!lmPortalHasPermission(access,'payroll','view'))return [];
- return LM_PAY_WORKSPACE_TABS.filter(([key])=>key==='overview'||key==='sheet'||key==='approval'&&lmPortalPayrollCompany(access,lmPortalScopeSnapshot)&&lmWorkflowPermission(access,'payroll-cycle','view')||key==='milk'&&lmPortalPayrollCompany(access,lmPortalScopeSnapshot)&&lmWorkflowPermission(access,'milk-finance','view')||key==='payments'&&lmPortalPayrollCompany(access,lmPortalScopeSnapshot)&&['overtime','milk','grant'].some(k=>lmIPAllowed(access,k))).map(x=>x[0]);
+ return LM_PAY_WORKSPACE_TABS.filter(([key])=>key==='overview'||key==='sheet'||key==='approval'&&lmPortalPayrollCompany(access,lmPortalScopeSnapshot)&&lmWorkflowPermission(access,'payroll-cycle','view')||key==='milk'&&lmPortalPayrollCompany(access,lmPortalScopeSnapshot)&&lmWorkflowPermission(access,'milk-finance','view')||key==='payments'&&lmPortalPayrollCompany(access,lmPortalScopeSnapshot)&&(['overtime','milk','grant'].some(k=>lmIPAllowed(access,k))||lmTransportAllowed(access))).map(x=>x[0]);
 }
 function lmPayWorkspaceReportsAllowed(access,admin=false){return admin||lmPortalHasPermission(access,'reports','view');}
 function lmPayWorkspaceCurrent(s){return !!s&&lmPayWorkspace===s&&s.shell.isConnected&&portalAuth.currentUser?.uid===s.uid&&hrActivePage==='payroll'&&s.admin===portalIsAdmin()&&(s.admin||lmPortalHasPermission(lmPortalNavigationAccess,'payroll','view'));}
@@ -9210,12 +9210,12 @@ async function lmPayWorkspaceRead(s){
   })();
   const summaryPromise=all?value('director_payroll_summaries'):Promise.resolve({});
   const workflowPromise=(s.tabs.includes('approval')&&all)?Promise.all([value('payroll_cycle_sources/'+month+'/publishedAt'),value('payroll_cycle_submissions/'+month),value('payroll_cycle_finance_reviews/'+month),value('payroll_cycle_director_returns/'+month),value('payroll_cycle_final/'+month),lmPayCycleReturnRecords(month),value('payroll_cycle_drafts/'+month),value('payroll_cycle_sources/'+month+'/testOnly'),lmPayExportReceiptRead(month)]).then(([source,submissions,finance,returns,final,r,drafts,testOnly,exportState])=>({source,testOnly:testOnly===true,submissions:Object.fromEntries(Object.entries(submissions||{}).filter(([id])=>drafts?.[id]?.sourceVersion===source)),finance,returns,final,inputReturn:r.requests[String(source)]||null,exportReceipt:exportState.receipt,exportSupported:exportState.supported,exported:lmPayExportReceiptMatches(exportState.receipt,source,drafts?.[final?.batch]?.updatedAt,final,testOnly===true)})):Promise.resolve(null);
-  const [pay,summaries,workflow]=await Promise.allSettled([payPromise,summaryPromise,workflowPromise]);
-  let finalOvertime=null,payrollNames={};
+  const [pay,summaries,workflow,namesResult]=await Promise.allSettled([payPromise,summaryPromise,workflowPromise,all?lmPayrollReadIdentityDirectory():Promise.resolve({})]);
+  const identityRows=namesResult.status==='fulfilled'?namesResult.value:{};let finalOvertime=null,payrollNames=Object.fromEntries(Object.keys(identityRows).map(code=>[code,lmPayrollLocalizedName(code,{},identityRows)]));
   const finalId=workflow.status==='fulfilled'?workflow.value?.final?.batch:null;
   if(all&&pay.status==='fulfilled'&&/^[A-Za-z0-9_-]{8,64}$/.test(finalId||'')){
    try{const [source,draft]=await Promise.all([value('payroll_cycle_sources/'+month),value('payroll_cycle_drafts/'+month+'/'+finalId)]);
-    if(source&&draft){const published=lmPayWorkspacePublishedRows(pay.value,month),finalRows=lmPayrollCycleRows(source,draft);payrollNames=Object.fromEntries(Object.entries(finalRows).map(([code,row])=>[code,row.name]));
+    if(source&&draft){const published=lmPayWorkspacePublishedRows(pay.value,month),finalRows=lmPayrollCycleRows(source,draft,identityRows);payrollNames={...payrollNames,...Object.fromEntries(Object.entries(finalRows).map(([code,row])=>[code,row.name]))};
      if(published.length&&published.length===Object.keys(finalRows).length&&published.every(r=>finalRows[r.code]&&lmPayCyclePublicationMatches(finalRows[r.code],r,draft.deferOvertime===true))){
       const sum=Object.values(finalRows).reduce((n,r)=>n+r.input.overtime,0);if(Number.isFinite(sum))finalOvertime=sum;
      }
@@ -9224,7 +9224,7 @@ async function lmPayWorkspaceRead(s){
   }
   const after=await lmPortalRequirePermission('payroll','view'),afterScope=admin?{mode:'all'}:await lmPortalReadPayrollScope(after);
   if(!lmPayWorkspaceCurrent(s)||request!==s.request||s.month!==month||portalAuth.currentUser?.uid!==uid||JSON.stringify(scope)!==JSON.stringify(afterScope))return;
-  if(!admin){const live=await value('portal_access/'+uid);if(!lmPortalHasPermission(live,'payroll','view')||!lmPayWorkspaceCurrent(s)||request!==s.request||s.month!==month)return;if(!lmWorkflowPermission(live,'payroll-cycle','view')){s.read={pay:pay.status==='fulfilled'?pay.value:{},summaries:summaries.status==='fulfilled'?summaries.value:{},workflow:null};} }
+  if(!admin){const live=await value('portal_access/'+uid);if(!lmPortalHasPermission(live,'payroll','view')||!lmPayWorkspaceCurrent(s)||request!==s.request||s.month!==month)return;if(!lmWorkflowPermission(live,'payroll-cycle','view')){s.read={pay:pay.status==='fulfilled'?pay.value:{},summaries:summaries.status==='fulfilled'?summaries.value:{},workflow:null,payrollNames};} }
   if(!s.read)s.read={pay:pay.status==='fulfilled'?pay.value:{},summaries:summaries.status==='fulfilled'?summaries.value:{},workflow:workflow.status==='fulfilled'?workflow.value:null,finalOvertime,payrollNames};
   if(s.read?.workflow?.testOnly===true)s.subtitle.textContent=lmPayWorkspaceCycleInfo(month)+' · '+hrText('دورة اختبار فقط','TEST ONLY');else s.subtitle.textContent=lmPayWorkspaceCycleInfo(month);
   if(pay.status!=='fulfilled'||summaries.status!=='fulfilled'||workflow.status!=='fulfilled')s.readError=hrText('تعذر تحميل بعض مصادر الدورة؛ لم تُستبدل البيانات بأرقام افتراضية.','Some cycle sources could not be read; no placeholder figures were substituted.');
@@ -11048,16 +11048,16 @@ function lmIPCsv(kind,records){
 }
 async function lmIPWorkspace(s,host){
  const t=hrText,E=lmPayWorkspaceEl,B=lmPayWorkspaceButton,uid=s.uid,admin=s.admin;
- const kinds=['overtime','milk','grant'].filter(k=>lmIPAllowed(lmPortalNavigationAccess,k,'view',admin));
+ const kinds=['overtime','milk','grant'].filter(k=>lmIPAllowed(lmPortalNavigationAccess,k,'view',admin));if(lmTransportAllowed(lmPortalNavigationAccess,'view',admin))kinds.push('transport');
  if(!kinds.length){host.replaceChildren(E('p','lm-pw-muted',t('يلزم منح صلاحية عرض مصدر المستحقات','Source view permission is required')));return;}
  let kind=kinds[0],months=new Set([s.month]),records=[],selected=new Set(),seq=0,busy=false;const monthSets=new Map(kinds.map(k=>[k,new Set([s.month])])),discovered=new Set();months=monthSets.get(kind);
  const tabs=E('div','lm-pw-tabs'),filters=E('div','lm-pw-actions'),month=E('input','hr-feature-input'),status=E('p','lm-pw-muted'),body=E('div'),actions=E('div','lm-pw-actions');
  month.type='month';month.value=s.month;month.onchange=()=>{if(kind==='grant'&&admin){grantForm.replaceChildren();lmGrantForm(grantForm,month.value,()=>void load(),alive,()=>busy);}};const grantForm=E('div');host.replaceChildren(tabs,lmPayWorkspacePanel('',filters,grantForm,status,body,actions));
- const labels={overtime:t('الإضافي المؤجل','Deferred overtime'),milk:t('حافز اللبن','Milk incentive'),grant:t('المنح','Grants')};
+ const labels={overtime:t('الإضافي المؤجل','Deferred overtime'),milk:t('حافز اللبن','Milk incentive'),grant:t('المنح','Grants'),transport:t('بدل الانتقال','Transport allowance')};
  const alive=()=>lmPayWorkspaceCurrent(s)&&host.isConnected&&s.active==='payments'&&portalAuth.currentUser?.uid===uid;
  const tell=x=>{status.textContent=x;};
  const can=(action)=>lmIPAllowed(lmPortalNavigationAccess,kind,action,admin);
- const showTabs=()=>{tabs.replaceChildren();for(const k of kinds){const b=B(labels[k],()=>{if(busy)return;kind=k;months=monthSets.get(k);selected.clear();showTabs();void load();});b.className='lm-pw-tab';b.setAttribute('aria-selected',String(k===kind));tabs.append(b);}};
+ const showTabs=()=>{tabs.replaceChildren();for(const k of kinds){const b=B(labels[k],()=>{if(busy||s.paymentBusy)return;kind=k;months=monthSets.get(k);selected.clear();showTabs();void load();});b.className='lm-pw-tab';b.setAttribute('aria-selected',String(k===kind));tabs.append(b);}};
  showTabs();
  filters.append(month,B(t('إضافة شهر','Add month'),()=>{if(busy||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month.value))return;months.add(month.value);void load();}),B(t('تحديث','Refresh'),()=>{if(!busy)void load();}));
  const keyOf=r=>r.grantId?r.month+'/'+r.grantId:r.month;const active=()=>records.filter(r=>selected.has(keyOf(r)));
@@ -11076,7 +11076,7 @@ async function lmIPWorkspace(s,host){
   if(kind==='grant'&&admin&&picked.length===1&&picked[0].canVoid)actions.append(B(t('إلغاء المنحة','Cancel grant'),async()=>{const r=picked[0],note=String(window.prompt(t('سبب الإلغاء','Cancellation reason'))||'').trim();if(note.length<8||note.length>250||!alive())return;try{await lmGrantVoid(r.month,r.grantId,note);await load();}catch(e){tell(String(e.message));}}));
   if(can('export')&&picked.length&&picked.every(r=>!!r.testOnly===!!picked[0].testOnly)&&picked.every(r=>!r.error&&['FINAL_APPROVED','PAID'].includes(r.stage)))actions.append(B(t('تصدير كشف الصرف','Export payment register'),()=>void exportRows()));
  };
- async function load(){const v=++seq,k=kind;selected.clear();grantForm.replaceChildren();if(k==='grant'&&admin)lmGrantForm(grantForm,month.value,()=>void load(),alive,()=>busy);tell(t('جارٍ التحميل...','Loading...'));body.replaceChildren();actions.replaceChildren();
+ async function load(){const v=++seq,k=kind;selected.clear();grantForm.replaceChildren();filters.hidden=k==='transport';if(k==='transport'){tell('');body.replaceChildren();actions.replaceChildren();await lmTransportRatesWorkspace(s,body,()=>alive()&&seq===v&&kind===k);return;}if(k==='grant'&&admin)lmGrantForm(grantForm,month.value,()=>void load(),alive,()=>busy);tell(t('جارٍ التحميل...','Loading...'));body.replaceChildren();actions.replaceChildren();
   try{await lmIPRequire(k);if(!discovered.has(k)){const saved=(await db.ref(k==='grant'?LM_GRANTS:LM_IP+'/'+k).once('value')).val()||{};if(!alive()||seq!==v)return;for(const m of Object.keys(saved))if(/^\d{4}-(0[1-9]|1[0-2])$/.test(m))months.add(m);discovered.add(k);}const found=(await Promise.all([...months].sort().map(m=>k==='grant'?lmGrantReadMonth(m):lmIPRead(k,m)))).flat();await lmIPRequire(k);if(!alive()||seq!==v)return;records=found;tell('');render();}catch(e){if(alive()&&seq===v)tell(String(e.code||e.message));}}
  async function mutate(next,action){if(busy||!alive())return;busy=true;s.paymentBusy=true;const k=kind,picked=active();try{
   if(!picked.length||!picked.every(r=>!!r.testOnly===!!picked[0].testOnly))throw Error('TEST_REAL_MIX_NOT_ALLOWED');
@@ -11198,4 +11198,141 @@ function lmGrantForm(host,month,refresh,alive,isBusy){
  const mode=()=>{dept.parentElement.hidden=scope.value!=='DEPARTMENT';codes.parentElement.hidden=scope.value!=='SELECTED';};scope.onchange=mode;mode();
  const btn=B(t('تسجيل منحة جديدة','Register grant'),async()=>{if(btn.disabled||!alive()||isBusy())return;btn.disabled=true;try{await lmGrantCreate(month,{title:title.value,dueDate:date.value,method:method.value,value:value.value,scope:scope.value,department:dept.value,codes:codes.value,reference:ref.value});if(alive())refresh();}catch(e){message.textContent=String(e.code||e.message);}finally{btn.disabled=false;}},true);
  const toggle=B(t('إضافة منحة','Add grant'),()=>{panel.hidden=!panel.hidden;});panel.hidden=true;panel.append(grid,btn,message);host.append(toggle,panel);
+}
+
+/* Phase 1: dated transport rate catalog, not a payroll earning/payment source. */
+const LM_TRANSPORT_RATES='transport_allowance_rates',LM_TRANSPORT_MODULE='transport-rates';
+function lmPayrollNameFields(e){
+ const get=(...keys)=>{const v=getField(e,...keys);return typeof v==='string'?v.trim().slice(0,200):'';};
+ return {nameAr:get('اسم الموظف ','اسم الموظف','name_ar'),nameEn:get('emp_name _en','employee_name_en','name_en')};
+}
+function lmPayrollLocalizedName(code,row={},directory={}){
+ if(typeof currentLang==='undefined')return row.name||String(code);
+ const ar=currentLang==='ar',field=ar?'nameAr':'nameEn',valid=v=>typeof v==='string'&&v.trim()&&v!=='--'&&(/[\u0600-\u06ff]/.test(v)===ar);
+ for(const v of [row?.[field],directory?.[code]?.[field],row?.name])if(valid(v))return v;
+ return String(code);
+}
+async function lmPayrollReadIdentityDirectory(){
+ try{return (await db.ref('payroll_identity_directory').once('value')).val()||{};}catch(e){if(lmPortalPermissionDenied(e))return {};throw e;}
+}
+function lmTransportAllowed(access,action='view',admin=false){
+ if(admin)return ['view','create'].includes(action);
+ return lmPortalHasPermission(access,'payroll','view')&&lmPortalHasPermission(access,LM_TRANSPORT_MODULE,action)&&(action==='view'||action==='approve'&&lmPortalIsDirector(access));
+}
+async function lmTransportRequire(action='view'){
+ const uid=portalAuth.currentUser?.uid;if(!uid)throw Error('ACCESS_DENIED');
+ if(portalIsAdmin()){if(!lmTransportAllowed(null,action,true))throw Error('ACCESS_DENIED');return uid;}
+ const access=(await db.ref('portal_access/'+uid).once('value')).val();
+ const scope=access?.code?(await db.ref('portal_scope_drafts/'+access.code).once('value')).val():null;
+ if(portalAuth.currentUser?.uid!==uid||!lmTransportAllowed(access,action)||!lmPortalPayrollCompany(access,scope))throw Error('ACCESS_DENIED');
+ return uid;
+}
+function lmTransportDate(date){
+ if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date)throw Error(hrText('تاريخ السريان غير صحيح','Invalid effective date'));
+ return date;
+}
+function lmTransportRateHistory(ledger,date){
+ lmTransportDate(date);
+ const approved=Object.entries(ledger?.batches||{}).filter(([id,b])=>b?.effectiveDate<=date&&ledger?.reviews?.[id]?.decision==='APPROVED'&&ledger.reviews[id].draftAt===b.at)
+ .sort(([,a],[,b])=>a.effectiveDate.localeCompare(b.effectiveDate)||a.seq-b.seq);
+ const rates={};for(const [id,b] of approved)for(const [code,row] of Object.entries(b.rows||{}))rates[code]={rate:row.rate,effectiveDate:b.effectiveDate,batch:id,seq:b.seq};
+ return rates;
+}
+function lmTransportRoster(employees,date){
+ const period={start:date,lastAttendanceDate:date};
+ return Object.entries(employees||{}).filter(([code,e])=>/^\d+$/.test(code)&&e&&typeof e==='object').map(([code,e])=>{
+  const w=lmPayServiceWindow(e,period);if(!w||w.missingHire)return null;
+  return {code,...lmPayrollNameFields(e),department:lmPortalDept(e),departmentEn:String(getField(e,'department ','department','dept')||'').trim()};
+ }).filter(Boolean).sort((a,b)=>a.code.localeCompare(b.code,undefined,{numeric:true}));
+}
+function lmTransportPrepare(ledger,employees,fields){
+ const effectiveDate=lmTransportDate(fields.effectiveDate),method=fields.method,scope=fields.scope,raw=String(fields.value??'').trim(),value=Number(raw),note=String(fields.note||'').trim();
+ if(!['FIXED','PERCENT'].includes(method)||!raw||!Number.isFinite(value)||value<0||value>(method==='PERCENT'?1000:1000000)||method==='PERCENT'&&value===0||Math.abs(value*100-Math.round(value*100))>1e-6)throw Error(hrText('راجع القيمة أو نسبة الزيادة','Check rate or increase percentage'));
+ if(!['ALL','DEPARTMENT','SELECTED'].includes(scope)||note.length<3||note.length>250)throw Error(hrText('حدد النطاق وسبب التعديل (3–250 حرفًا)','Select scope and enter a reason (3–250 characters)'));
+ const roster=lmTransportRoster(employees,effectiveDate),wanted=new Set(String(fields.codes||'').split(/[\s,،;]+/).filter(Boolean)),department=String(fields.department||'');
+ const chosen=roster.filter(r=>scope==='ALL'||scope==='DEPARTMENT'&&department&&r.department===department||scope==='SELECTED'&&wanted.has(r.code));
+ if(!chosen.length||scope==='SELECTED'&&chosen.length!==wanted.size)throw Error(hrText('لا يوجد موظفون مؤهلون أو توجد أكواد خارج فترة الخدمة','No eligible employees or codes outside service period'));
+ const old=lmTransportRateHistory(ledger,effectiveDate),rows={};
+ for(const r of chosen){
+  const prior=old[r.code]?.rate;
+  if(method==='PERCENT'&&prior==null)throw Error(hrText('لا توجد قيمة معتمدة سابقة للموظف ','No previous approved rate for employee ')+r.code);
+  const rate=method==='FIXED'?value:lmPayRound(prior*(1+value/100));
+  if(!Number.isFinite(rate)||rate<0||rate>1000000)throw Error(hrText('القيمة الناتجة غير صالحة للموظف ','Invalid resulting rate for employee ')+r.code);
+  rows[r.code]={nameAr:r.nameAr,nameEn:r.nameEn,previousRate:prior??0,hadPrevious:prior!=null,rate};
+ }
+ return {effectiveDate,method,value,scope,note,rows};
+}
+async function lmTransportRead(){
+ await lmTransportRequire('view');const model=(await db.ref(LM_TRANSPORT_RATES).once('value')).val()||{};await lmTransportRequire('view');return model;
+}
+async function lmTransportSubmit(fields,preview,alive){
+ const uid=await lmTransportRequire('create'),read=async p=>(await db.ref(p).once('value')).val()||{};
+ const [ledger,employees]=await Promise.all([read(LM_TRANSPORT_RATES),read('employees_v2')]);
+ if(ledger.head?.stage==='PENDING')throw Error(hrText('توجد نسخة بانتظار الاعتماد أو الإرجاع','A rate batch is pending review'));
+ const draft=lmTransportPrepare(ledger,employees,fields);
+ if(JSON.stringify(draft)!==JSON.stringify(preview))throw Error(hrText('تغيرت البيانات — أعد المعاينة','Data changed — preview again'));
+ if(!await lmDialog(hrText('إرسال قيم بدل الانتقال للاعتماد؟ عدد الموظفين: ','Submit transport rates for approval? Employees: ')+Object.keys(draft.rows).length,true)||!alive())return false;
+ await lmTransportRequire('create');if(!alive()||portalAuth.currentUser?.uid!==uid)return false;
+ const id=db.ref(LM_TRANSPORT_RATES+'/batches').push().key,stamp=firebase.database.ServerValue.TIMESTAMP,seq=(ledger.head?.seq||0)+1;
+ await db.ref(LM_TRANSPORT_RATES).update({['batches/'+id]:{...draft,seq,actorUid:uid,at:stamp},head:{batch:id,seq,stage:'PENDING',actorUid:uid,at:stamp}});
+ return true;
+}
+async function lmTransportReview(id,decision,note,alive){
+ const uid=await lmTransportRequire('approve'),ledger=await lmTransportRead(),h=ledger.head,b=ledger.batches?.[id];
+ if(!h||h.stage!=='PENDING'||h.batch!==id||!b||b.seq!==h.seq||ledger.reviews?.[id]||b.actorUid===uid||!['APPROVED','RETURNED'].includes(decision))throw Error('RATE_REVISION_CHANGED');
+ if(decision==='RETURNED'&&(note.length<3||note.length>250))throw Error(hrText('اكتب سبب الإرجاع','Enter a return reason'));
+ if(!await lmDialog(decision==='APPROVED'?hrText('اعتماد القيم اليومية فقط؟ لا يترتب على ذلك صرف أو تعديل الرواتب.','Approve daily rates only? No payment or wage change.'):hrText('تأكيد إرجاع القيم؟','Return rates for review?'),true)||!alive())return false;
+ await lmTransportRequire('approve');if(!alive()||uid!==portalAuth.currentUser?.uid)return false;
+ const stamp=firebase.database.ServerValue.TIMESTAMP;
+ await db.ref(LM_TRANSPORT_RATES).update({['reviews/'+id]:{decision,note,draftAt:b.at,actorUid:uid,at:stamp},head:{batch:id,seq:h.seq+1,stage:decision,actorUid:uid,at:stamp}});
+ return true;
+}
+function lmTransportStage(stage){return ({PENDING:hrText('بانتظار الاعتماد','Pending approval'),APPROVED:hrText('معتمد','Approved'),RETURNED:hrText('مرتجع','Returned')})[stage]||'—';}
+async function lmTransportRatesWorkspace(s,host,alive){
+ const t=hrText,E=lmPayWorkspaceEl,B=lmPayWorkspaceButton,admin=s.admin;
+ let ledger={},employees={},view='current',preview=null,busy=false,firstLoad=true;
+ const shell=E('div','space-y-3'),toolbar=E('div','lm-pw-actions'),status=E('p','lm-pw-muted'),content=E('div','space-y-3');host.replaceChildren(shell);shell.append(toolbar,status,content);
+ const live=()=>alive()&&host.contains(shell),tell=(msg,err=false)=>{if(live()){status.textContent=msg;status.className=err?'text-amber-300':'lm-pw-muted';}};
+ const run=async fn=>{if(busy||!live())return;busy=true;s.paymentBusy=true;try{await fn();}catch(e){tell(String(e.message||e.code||e),true);}finally{busy=false;s.paymentBusy=false;}};
+ function table(container,rows,columns,map){
+  const search=E('input','hr-feature-input'),wrap=E('div','overflow-x-auto'),nav=E('div','lm-pw-actions');search.placeholder=t('بحث بالكود أو الاسم','Search code or name');container.append(search,wrap,nav);let page=0;
+  const render=()=>{const q=search.value.trim().toLowerCase(),filtered=rows.filter(r=>!q||r.code.includes(q)||lmPayrollLocalizedName(r.code,r).toLowerCase().includes(q)),pages=Math.max(1,Math.ceil(filtered.length/25));page=Math.max(0,Math.min(page,pages-1));lmDirectorTable(wrap,columns,filtered.slice(page*25,(page+1)*25).map(map));nav.replaceChildren(B(t('السابق','Previous'),()=>{page--;render();}),E('span','lm-pw-muted',(page+1)+' / '+pages+' · '+filtered.length),B(t('التالي','Next'),()=>{page++;render();}));};search.oninput=()=>{page=0;render();};render();
+ }
+ async function load(){
+  tell(t('جارٍ التحميل...','Loading...'));const model=await lmTransportRead();const people=admin?(await db.ref('employees_v2').once('value')).val()||{}:{};if(!live())return;ledger=model;employees=people;if(firstLoad){firstLoad=false;if(ledger.head?.stage==='PENDING')view='history';}tell('');draw();
+ }
+ function draw(){
+  if(!live())return;toolbar.replaceChildren();content.replaceChildren();preview=null;
+  toolbar.append(B(t('القيم السارية','Effective rates'),()=>{if(!busy){view='current';draw();}},view==='current'),B(t('سجل التعديلات','Rate history'),()=>{if(!busy){view='history';draw();}},view==='history'),B(t('تحديث','Refresh'),()=>run(load)));
+  if(admin){const b=B(t('تعديل القيم اليومية','Set daily rates'),()=>{if(!busy){view='create';draw();}},view==='create');b.disabled=ledger.head?.stage==='PENDING';toolbar.append(b);}
+  if(view==='current'){
+   const date=E('input','hr-feature-input'),label=E('label','',t('القيم في تاريخ','Rates as of')),list=E('div','space-y-3');date.type='date';date.value=essCairoDay(Date.now());label.append(date);content.append(label,list);
+   const show=()=>{try{list.replaceChildren();const effective=lmTransportRateHistory(ledger,date.value),roster=admin?lmTransportRoster(employees,date.value):Object.keys(effective).map(code=>({code,...ledger.batches[effective[code].batch].rows[code]})),rows=roster.map(r=>({...r,...effective[r.code]}));list.append(E('p','lm-pw-muted',t('عدد القيم المحددة: ','Configured rates: ')+rows.filter(r=>r.rate!=null).length+' / '+rows.length));table(list,rows,[t('الكود','Code'),t('الموظف','Employee'),t('القيمة اليومية','Daily rate'),t('تاريخ السريان','Effective date')],r=>[r.code,lmPayrollLocalizedName(r.code,r),r.rate==null?t('غير محدد','Not set'):lmPayMoney(r.rate),r.effectiveDate||'—']);}catch(e){tell(e.message,true);}};
+   date.onchange=show;show();return;
+  }
+  if(view==='create'&&admin&&ledger.head?.stage!=='PENDING'){
+   const form=E('div','lm-pw-actions'),details=E('div','space-y-3');
+   const input=(label,type,value='')=>{const l=E('label','',label),x=E('input','hr-feature-input');x.type=type;x.value=value;l.append(x);form.append(l);return x;};
+   const select=(label,options)=>{const l=E('label','',label),x=E('select','hr-feature-input');for(const [v,n] of options){const o=E('option','',n);o.value=v;x.append(o);}l.append(x);form.append(l);return x;};
+   const date=input(t('تاريخ السريان','Effective date'),'date',essCairoDay(Date.now())),method=select(t('نوع التعديل','Change type'),[['FIXED',t('قيمة يومية ثابتة','Fixed daily amount')],['PERCENT',t('زيادة %','Percentage increase')]]),value=input(t('القيمة / النسبة','Amount / percent'),'number'),scope=select(t('الموظفون','Employees'),[['SELECTED',t('أكواد محددة','Selected codes')],['DEPARTMENT',t('إدارة','Department')],['ALL',t('الجميع','All')]]),dept=select(t('الإدارة','Department'),[]),codes=input(t('أكواد الموظفين','Employee codes'),'text'),employeePicker=select(t('إضافة موظف','Add employee'),[]),note=input(t('سبب التعديل','Reason'),'text');value.min=0;value.step='0.01';note.maxLength=250;codes.placeholder='128, 212';
+   const fillDepartments=()=>{const prior=dept.value;dept.replaceChildren(E('option','', '—'));dept.options[0].value='';employeePicker.replaceChildren(E('option','',t('اختر الموظف','Select employee')));employeePicker.options[0].value='';const ds=new Map();try{for(const r of lmTransportRoster(employees,date.value)){if(r.department)ds.set(r.department,currentLang==='ar'?r.department:r.departmentEn||'—');const o=E('option','',r.code+' — '+lmPayrollLocalizedName(r.code,r));o.value=r.code;employeePicker.append(o);}}catch(e){}for(const [key,label] of ds){const o=E('option','',label);o.value=key;dept.append(o);}dept.value=prior;};
+   const reset=()=>{preview=null;details.replaceChildren();dept.parentElement.hidden=scope.value!=='DEPARTMENT';codes.parentElement.hidden=scope.value!=='SELECTED';employeePicker.parentElement.hidden=scope.value!=='SELECTED';};
+   employeePicker.onchange=()=>{if(employeePicker.value){codes.value=[...new Set([...codes.value.split(/[\s,،;]+/).filter(Boolean),employeePicker.value])].join(', ');employeePicker.value='';reset();}};date.onchange=()=>{fillDepartments();reset();};for(const x of [method,value,scope,dept,codes,note])x.oninput=reset;fillDepartments();reset();
+   const fields=()=>({effectiveDate:date.value,method:method.value,value:value.value,scope:scope.value,department:dept.value,codes:codes.value,note:note.value});
+   content.append(form,B(t('معاينة القيم','Preview rates'),()=>{try{preview=lmTransportPrepare(ledger,employees,fields());details.replaceChildren(E('p','lm-pw-muted',t('عدد الموظفين: ','Employees: ')+Object.keys(preview.rows).length));table(details,Object.entries(preview.rows).map(([code,r])=>({code,...r})),[t('الكود','Code'),t('الموظف','Employee'),t('القيمة السابقة','Previous rate'),t('القيمة الجديدة','New rate')],r=>[r.code,lmPayrollLocalizedName(r.code,r),r.hadPrevious?lmPayMoney(r.previousRate):'—',lmPayMoney(r.rate)]);details.append(B(t('إرسال للاعتماد','Submit for approval'),()=>run(async()=>{if(preview&&await lmTransportSubmit(fields(),preview,live)){view='history';await load();}}),true));}catch(e){tell(e.message,true);}},true),details);
+   return;
+  }
+  const ids=Object.keys(ledger.batches||{}).sort((a,b)=>ledger.batches[b].seq-ledger.batches[a].seq);
+  if(!ids.length){content.append(E('p','lm-pw-muted',t('لا توجد قيم مسجلة حتى الآن','No rates registered yet')));return;}
+  const picker=E('select','hr-feature-input'),detail=E('div','space-y-3'),label=E('label','',t('نسخة القيم','Rate revision'));for(const id of ids){const b=ledger.batches[id],o=E('option','',b.effectiveDate+' · '+lmTransportStage(ledger.reviews?.[id]?.decision||'PENDING')+' · '+Object.keys(b.rows||{}).length);o.value=id;picker.append(o);}label.append(picker);content.append(label,detail);
+  const show=()=>{detail.replaceChildren();const id=picker.value,b=ledger.batches[id],review=ledger.reviews?.[id];if(!b)return;
+   detail.append(E('p','lm-pw-muted',t('تاريخ السريان: ','Effective date: ')+b.effectiveDate+' · '+lmTransportStage(review?.decision||'PENDING')),E('p','',t('سبب التعديل: ','Reason: ')+b.note));
+   if(review?.note)detail.append(E('p','lm-pw-muted',t('ملاحظات المراجعة: ','Review notes: ')+review.note));
+   if(!admin&&lmTransportAllowed(lmPortalNavigationAccess,'approve')&&ledger.head?.batch===id&&ledger.head.stage==='PENDING'){
+    const opts=E('div','lm-pw-actions');opts.append(B(t('اعتماد القيم','Approve rates'),()=>run(async()=>{if(await lmTransportReview(id,'APPROVED','',live))await load();}),true),B(t('إرجاع للمراجعة','Return for review'),()=>run(async()=>{const note=String(window.prompt(t('سبب الإرجاع','Return reason'))||'').trim();if(note&&await lmTransportReview(id,'RETURNED',note,live))await load();})));detail.append(opts);
+   }
+   table(detail,Object.entries(b.rows||{}).map(([code,r])=>({code,...r})),[t('الكود','Code'),t('الموظف','Employee'),t('القيمة السابقة','Previous rate'),t('القيمة اليومية','Daily rate')],r=>[r.code,lmPayrollLocalizedName(r.code,r),r.hadPrevious?lmPayMoney(r.previousRate):'—',lmPayMoney(r.rate)]);
+  };picker.onchange=show;show();
+ }
+ await run(load);
 }
