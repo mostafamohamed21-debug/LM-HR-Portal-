@@ -104,6 +104,58 @@ function lmPortalDirectoryRows(employees){
  }
  return rows;
 }
+const LM_REPORT_MANAGER_FIELDS=['المدير المباشر ','المدير المباشر','direct manager ','direct manager','directManager','directManagerCode','managerCode'];
+const LM_REPORT_NAME_FIELDS=['اسم الموظف ','اسم الموظف','name_ar','emp_name _en','employee_name_en','name_en'];
+const LM_REPORT_MAX_DEPTH=4;
+function lmReportKey(v){return typeof v==='string'||typeof v==='number'?String(v).normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase():'';}
+function lmPortalReportingIndex(employees){
+ const people=Object.fromEntries(Object.entries(employees||{}).filter(([code,e])=>/^\d+$/.test(code)&&e&&typeof e==='object')),names=new Map(),edges={},issues={};
+ for(const [code,e] of Object.entries(people)){
+  for(const field of LM_REPORT_NAME_FIELDS){const key=lmReportKey(e[field]);if(!key)continue;
+   if(!names.has(key))names.set(key,new Map());names.get(key).set(code,field);
+  }
+ }
+ for(const [code,e] of Object.entries(people)){
+  const links=[];let invalid=false,hasReference=false;
+  for(const field of LM_REPORT_MANAGER_FIELDS){
+   const raw=e[field],key=lmReportKey(raw);if(!key||['-','—','0'].includes(key))continue;hasReference=true;
+   const explicit=field==='directManagerCode'||field==='managerCode';
+   const matched=explicit||/^\d+$/.test(key)?(people[key]?new Map([[key,null]]):new Map()):names.get(key);
+   if(!matched?.size){if(explicit)invalid=true;continue;}
+   if(matched.size!==1){invalid=true;continue;}
+   const [manager,managerField]=matched.entries().next().value;
+   if(manager===code||lm23IsArchived(people[manager])){invalid=true;continue;}
+   const edge={employee:code,manager,field,value:raw};
+   if(managerField){edge.managerField=managerField;edge.managerValue=people[manager][managerField];}
+   links.push(edge);
+  }
+  if(invalid||new Set(links.map(e=>e.manager)).size>1){issues[code]='AMBIGUOUS_OR_SELF';continue;}
+  if(!links.length){if(hasReference)issues[code]='MANAGER_NOT_FOUND';continue;}
+  // Prefer an explicit code, then the existing Arabic source over translated names.
+  edges[code]=links.find(e=>!e.managerField)||links[0];
+ }
+ const roster={};
+ for(const code of Object.keys(people)){
+  let current=code;const visited=new Set([code]),chain=[];let cycle=false;
+  while(edges[current]){
+   const edge=edges[current];if(visited.has(edge.manager)){cycle=true;break;}
+   visited.add(edge.manager);chain.push(edge);current=edge.manager;
+  }
+  if(cycle){issues[code]='REPORTING_CYCLE';continue;}
+  for(let i=0;i<Math.min(chain.length,LM_REPORT_MAX_DEPTH);i++){
+   const manager=chain[i].manager,entry={depth:i+1};
+   for(let j=0;j<=i;j++)entry['s'+j]=chain[j];
+   (roster[manager]??={})[code]=entry;
+  }
+  if(chain.length>LM_REPORT_MAX_DEPTH)issues[code]='REPORTING_DEPTH_LIMIT';
+ }
+ return {roster,issues};
+}
+function lmPortalReportingMode(scope){return scope?.mode==='reports'||scope?.mode==='own_department';}
+async function lmPortalReportCodes(access,scope){
+ const snap=await db.ref((scope.mode==='own_department'?'portal_reporting_department_roster/':'portal_reporting_roster/')+access.code).once('value');
+ return Object.keys(snap.val()||{}).filter(c=>/^\d+$/.test(c)&&c!==String(access.code));
+}
 async function lmPortalDirectoryUpdates(policyOverride){
  if(!portalIsAdmin())throw Error('ACCESS_DENIED');
  const [employees,policy]=await Promise.all([db.ref('employees_v2').once('value'),policyOverride?Promise.resolve(null):db.ref('milk_classification_policy/departments').once('value')]);
@@ -111,7 +163,7 @@ async function lmPortalDirectoryUpdates(policyOverride){
  if(!Object.keys(rows).length)throw Error('EMPLOYEE_LIST_EMPTY');
  const normalized=Object.fromEntries(fields.map(k=>[k,{raw:raw[k]||'',key:lmPortalDeptKey(raw[k])}]));
  const valid=fields.every(k=>normalized[k].key)&&new Set(fields.map(k=>normalized[k].key)).size===4;
- return {portal_scope_directory:rows,portal_scope_milk_policy:valid?normalized:null};
+ const reporting=lmPortalReportingIndex(employees.val()),roster={},departmentRoster={};for(const [manager,entries] of Object.entries(reporting.roster)){roster[manager]=Object.fromEntries(Object.keys(entries).map(code=>[code,true]));departmentRoster[manager]=Object.fromEntries(Object.keys(entries).filter(code=>rows[manager]?.scopeDepartment&&rows[code]?.scopeDepartment===rows[manager].scopeDepartment).map(code=>[code,true]));}return {portal_scope_directory:rows,portal_scope_milk_policy:valid?normalized:null,portal_reporting:reporting.roster,portal_reporting_roster:roster,portal_reporting_department_roster:departmentRoster,portal_reporting_issues:reporting.issues};
 }
 async function lmPortalPublishDirectory(){
  if(!portalIsAdmin())return;
@@ -119,13 +171,19 @@ async function lmPortalPublishDirectory(){
 }
 function lmPortalScopeAllows(scope,code,employee,own){
  const dep=lmPortalDept(employee);
- return !!scope&&(scope.mode==='all'||scope.mode==='employees'&&scope.targetMap?.[code]===true||scope.mode==='own_department'&&!!own&&dep===own||scope.mode==='departments'&&!!dep&&Object.keys(scope.targetMap||{}).some(k=>scope.targetMap[k]===true&&lmPortalDeptKey(k)===dep));
+ return !!scope&&(scope.mode==='all'||scope.mode==='employees'&&scope.targetMap?.[code]===true||scope.mode==='departments'&&!!dep&&Object.keys(scope.targetMap||{}).some(k=>scope.targetMap[k]===true&&lmPortalDeptKey(k)===dep)||lmPortalReportingMode(scope)&&scope.reportingMap?.[code]===true);
 }
 async function lmPortalReadDirectory(access,scope){
  const ref=db.ref('portal_scope_directory'),rows={},ownRecord=await lmPortalReadIdentity(access.code),own=lmPortalDept(ownRecord);
  let successfulQueries=0;const merge=snap=>{successfulQueries++;Object.assign(rows,snap.val()||{});};
  if(scope.mode==='all')merge(await ref.once('value'));
- else if(scope.mode==='own_department'||scope.mode==='departments'){
+ else if(lmPortalReportingMode(scope)){
+  const codes=await lmPortalReportCodes(access,scope);
+  scope={...scope,reportingMap:Object.fromEntries(codes.map(c=>[c,true]))};
+  for(let i=0;i<codes.length;i+=12)await Promise.all(codes.slice(i,i+12).map(async code=>{
+   try{const snap=await ref.child(code).once('value');if(snap.exists())rows[code]=snap.val();}catch(e){if(!lmPortalPermissionDenied(e))throw e;}
+  }));
+ }else if(scope.mode==='departments'){
   const targets=scope.mode==='own_department'?[own]:Object.keys(scope.targetMap||{}).filter(k=>scope.targetMap[k]===true);
   if(!targets.length||targets.some(k=>!k))throw Error(scope.mode==='own_department'?'SCOPE_DEPARTMENT_MISSING':'SCOPE_TARGETS_MISSING');
   for(const target of targets){
@@ -1284,7 +1342,7 @@ async function saveNewEmployee(){
 
  const saveButton=document.querySelector('#add-employee-modal [data-save-new]');if(saveButton)saveButton.disabled=true;
  try{const ref=db.ref(PORTAL_EMPLOYEE_COLLECTION+'/'+code);const result=await ref.transaction(current=>current===null?data:undefined,undefined,false);if(!result.committed){err.textContent=fahdLang('الكود اتستخدم بالفعل بواسطة موظف آخر. أغلق النموذج وافتحه لتوليد كود جديد.','Code already assigned. Reopen the form to generate a new code.');return;}
-  allEmployees.push({...data,_firebasePath:PORTAL_EMPLOYEE_COLLECTION+'/'+code,_firebaseKey:code});closeAddEmployeeModal();window.fahdNewPhoto=null;filterEmployees();updateDashboardStats();showToast(tr('employee_saved'));viewEmployee(code);
+  allEmployees.push({...data,_firebasePath:PORTAL_EMPLOYEE_COLLECTION+'/'+code,_firebaseKey:code});if(portalIsAdmin())await lmPortalPublishDirectory().catch(e=>console.warn('Reporting directory sync failed',e));closeAddEmployeeModal();window.fahdNewPhoto=null;filterEmployees();updateDashboardStats();showToast(tr('employee_saved'));viewEmployee(code);
  }catch(error){err.textContent=(error?.message||tr('login_error'));}finally{if(saveButton)saveButton.disabled=false;}
 }
 
@@ -2398,7 +2456,7 @@ async function fahdSave(skipConfirm=false){
  if(!skipConfirm && !await fahdDialog(fahdLang('حفظ التعديلات','Save changes'),fahdLang('هل تريد حفظ التغييرات؟','Save these changes?')))return false;
  if(!fahdCurrentBinding(binding))return false;
  fahdBusy=true;document.getElementById('fahd-save').disabled=true;
- try{await lmPortalRequirePermission('employees','edit');if(!fahdCurrentBinding(binding))return false;await db.ref(binding.path).update(updates);for(const [key,value] of Object.entries(updates)){if(key.startsWith('hr_custom_fields/')){const [,field,prop]=key.split('/');emp.hr_custom_fields??={};emp.hr_custom_fields[field]??={};emp.hr_custom_fields[field][prop]=value;}else emp[key]=value;}renderTable(allEmployees);if(fahdCurrentBinding(binding)){fahdRender(emp);status.textContent=fahdLang('✓ تم الحفظ','✓ Changes saved');}if(!skipConfirm)await fahdDialog(fahdLang('تم الحفظ','Saved'),fahdLang('تم حفظ التعديلات بنجاح','Changes saved successfully'),'notice');return true;}
+ try{await lmPortalRequirePermission('employees','edit');if(!fahdCurrentBinding(binding))return false;await db.ref(binding.path).update(updates);if(portalIsAdmin()&&Object.keys(updates).some(k=>LM_REPORT_MANAGER_FIELDS.includes(k)||LM_REPORT_NAME_FIELDS.includes(k)))await lmPortalPublishDirectory().catch(e=>{console.warn('Reporting directory sync failed',e);showToast(hrText('تم الحفظ؛ أعد تحميل البورتال لمزامنة الهيكل الإداري','Saved; reload the portal to sync reporting hierarchy'),true);});for(const [key,value] of Object.entries(updates)){if(key.startsWith('hr_custom_fields/')){const [,field,prop]=key.split('/');emp.hr_custom_fields??={};emp.hr_custom_fields[field]??={};emp.hr_custom_fields[field][prop]=value;}else emp[key]=value;}renderTable(allEmployees);if(fahdCurrentBinding(binding)){fahdRender(emp);status.textContent=fahdLang('✓ تم الحفظ','✓ Changes saved');}if(!skipConfirm)await fahdDialog(fahdLang('تم الحفظ','Saved'),fahdLang('تم حفظ التعديلات بنجاح','Changes saved successfully'),'notice');return true;}
  catch(err){status.textContent=fahdLang('فشل الحفظ: ','Save failed: ')+(err?.message||'Permission denied');return false;}
  finally{fahdBusy=false;document.getElementById('fahd-save').disabled=false;}
 }
@@ -4032,7 +4090,7 @@ async function lmPortalIssueInvite(button){
 // Scope configuration is staged separately until scoped database readers are deployed.
 async function lmPortalConvertDirector(){return lmDialog(hrText('تحديد الصلاحيات يتم من المصفوفة، ولا يتم تحويل الحساب برقم الموظف','Use permission matrix rather than employee-code role conversion'));}
 function lmPortalScopePanel(){
- return '<details class="glass-card rounded-2xl p-5 mt-4"><summary class="cursor-pointer text-lg font-bold text-sky-200">'+hrText('نطاق البيانات','Data scope')+'</summary><p class="text-sm text-amber-300 mt-3">'+hrText('حدد نطاق بيانات الموظفين والتابات التشغيلية؛ المرتبات الشاملة تحتاج صلاحية المرتبات صراحةً','Controls employee and operational data; company payroll requires explicit payroll access')+'</p><div class="flex flex-wrap gap-3 mt-3"><span class="text-sm text-slate-300">'+hrText('اختر الموظف من القائمة أعلى مصفوفة الصلاحيات','Select the employee above the permission matrix')+'</span><select id="lm-scope-mode" onchange="lmPortalScopeChoices()" class="bg-slate-900 rounded-xl p-3" disabled><option value="own_department">'+hrText('إدارته الحالية','Own department')+'</option><option value="all">'+hrText('جميع الإدارات','All departments')+'</option><option value="departments">'+hrText('إدارات محددة','Selected departments')+'</option><option value="employees">'+hrText('موظفون محددون','Selected employees')+'</option></select><button id="lm-scope-save" class="portal-ghost-btn" disabled onclick="lmPortalScopeSave(this)">'+hrText('حفظ نطاق البيانات','Save data scope')+'</button></div><div id="lm-scope-choices" class="mt-3"></div><p id="lm-scope-status" class="text-sm mt-3" aria-live="polite"></p></details>';
+ return '<details class="glass-card rounded-2xl p-5 mt-4"><summary class="cursor-pointer text-lg font-bold text-sky-200">'+hrText('نطاق البيانات','Data scope')+'</summary><p class="text-sm text-amber-300 mt-3">'+hrText('المرؤوسون يتحددون من المدير المباشر في سجل الموظف؛ جميع الإدارات والإدارات المحددة نطاقات اطلاع صريحة. المرتبات الشاملة صلاحية مستقلة','Reporting hierarchy uses direct manager records; all/selected departments are explicit data scopes. Company payroll is independent')+'</p><div class="flex flex-wrap gap-3 mt-3"><span class="text-sm text-slate-300">'+hrText('اختر الموظف من القائمة أعلى مصفوفة الصلاحيات','Select the employee above the permission matrix')+'</span><select id="lm-scope-mode" onchange="lmPortalScopeChoices()" class="bg-slate-900 rounded-xl p-3" disabled><option value="reports">'+hrText('المرؤوسون حسب الهيكل الإداري','Reporting hierarchy')+'</option><option value="own_department">'+hrText('مرؤوسو إدارته الحالية فقط','Reports within own department')+'</option><option value="all">'+hrText('جميع الإدارات','All departments')+'</option><option value="departments">'+hrText('إدارات محددة','Selected departments')+'</option><option value="employees">'+hrText('موظفون محددون','Selected employees')+'</option></select><button id="lm-scope-save" class="portal-ghost-btn" disabled onclick="lmPortalScopeSave(this)">'+hrText('حفظ نطاق البيانات','Save data scope')+'</button></div><div id="lm-scope-choices" class="mt-3"></div><p id="lm-scope-status" class="text-sm mt-3" aria-live="polite"></p></details>';
 }
 function lmPortalScopeChoices(selected=[]){
  const host=document.getElementById('lm-scope-choices'),mode=document.getElementById('lm-scope-mode')?.value;
@@ -4047,14 +4105,14 @@ let lmScopeVersion=0;
 async function lmPortalScopeLoad(){
  const version=++lmScopeVersion,code=document.getElementById('lm-portal-invite-code')?.value,mode=document.getElementById('lm-scope-mode'),save=document.getElementById('lm-scope-save'),status=document.getElementById('lm-scope-status');
  if(!mode||!save||!status)return;
- mode.disabled=save.disabled=true;status.textContent='';mode.value='own_department';lmPortalScopeChoices();
+ mode.disabled=save.disabled=true;status.textContent='';mode.value='reports';lmPortalScopeChoices();
  if(!portalIsAdmin()||!/^\d+$/.test(code||''))return;
  try{
  const snap=await db.ref('portal_scope_drafts/'+code).once('value');
  if(version!==lmScopeVersion||!mode.isConnected)return;
  const v=snap.val();
  
- if(['all','own_department','departments','employees'].includes(v?.mode))mode.value=v.mode;else if(document.getElementById('lm-portal-account-role')?.value===LM_DIRECTOR_ROLE)mode.value='all';lmPortalScopeChoices(Object.keys(v?.targetMap||{}).length?Object.keys(v.targetMap).filter(k=>v.targetMap[k]===true).map(k=>v.mode==='departments'?lmPortalDeptKey(k):k):Array.isArray(v?.targets)?v.targets.map(k=>v.mode==='departments'?lmPortalDeptKey(k):k):[]);
+ if(['all','own_department','reports','departments','employees'].includes(v?.mode))mode.value=v.mode;else if(document.getElementById('lm-portal-account-role')?.value===LM_DIRECTOR_ROLE)mode.value='all';lmPortalScopeChoices(Object.keys(v?.targetMap||{}).length?Object.keys(v.targetMap).filter(k=>v.targetMap[k]===true).map(k=>v.mode==='departments'?lmPortalDeptKey(k):k):Array.isArray(v?.targets)?v.targets.map(k=>v.mode==='departments'?lmPortalDeptKey(k):k):[]);
  mode.disabled=save.disabled=false;
  if(v?.permissions)status.dataset.savedActions=String(Object.values(v.permissions).reduce((n,p)=>n+Object.values(p).filter(x=>x===true).length,0));else delete status.dataset.savedActions;
  status.textContent=v?hrText('نطاق محفوظ ومطبق','Saved and enforced')+(status.dataset.savedActions?' | '+hrText('الإجراءات المحفوظة: ','Saved actions: ')+status.dataset.savedActions:''):hrText('لم يتم حفظ نطاق بعد — الاختيار الحالي هو الذي سيُحفظ مع الصلاحيات','No scope saved — current selection will be saved with permissions');
@@ -4062,7 +4120,7 @@ async function lmPortalScopeLoad(){
 }
 function lmPortalScopeForm(code){
  const field=document.getElementById('lm-scope-mode'),mode=field?.value;
- if(!portalIsAdmin()||field?.disabled||!/^\d+$/.test(code||'')||!['all','own_department','departments','employees'].includes(mode))throw Error(hrText('انتظر تحميل نطاق الحساب وحدده','Wait for account scope and select it'));
+ if(!portalIsAdmin()||field?.disabled||!/^\d+$/.test(code||'')||!['all','own_department','reports','departments','employees'].includes(mode))throw Error(hrText('انتظر تحميل نطاق الحساب وحدده','Wait for account scope and select it'));
  const targets=['departments','employees'].includes(mode)?[...new Set(Array.from(document.getElementById('lm-scope-targets')?.selectedOptions||[],o=>mode==='departments'?lmPortalDeptKey(o.value):o.value))]:[];
  if(['departments','employees'].includes(mode)&&!targets.length)throw Error(hrText('حدد عنصرًا واحدًا على الأقل','Select at least one item'));
  if(targets.some(x=>!x||/[.#$\[\]\/]/.test(x)||mode==='employees'&&!/^\d+$/.test(x)))throw Error(hrText('نطاق غير صالح','Invalid scope target'));
@@ -10136,7 +10194,7 @@ function lmMilkClassPolicy(v){
 }
 function lmMilkClassScopeAllows(scope,code,department,own){
  if(!scope||!department)return false;
- return scope.mode==='all'||scope.mode==='own_department'&&department===own||scope.mode==='departments'&&Object.keys(scope.targetMap||{}).some(k=>scope.targetMap[k]===true&&lmPortalDeptKey(k)===department)||scope.mode==='employees'&&scope.targetMap?.[code]===true;
+ return scope.mode==='all'||lmPortalReportingMode(scope)&&scope.reportingMap?.[code]===true||scope.mode==='departments'&&Object.keys(scope.targetMap||{}).some(k=>scope.targetMap[k]===true&&lmPortalDeptKey(k)===department)||scope.mode==='employees'&&scope.targetMap?.[code]===true;
 }
 function lmMilkClassEligible(access,scope,code,employee,own,protectedDepartments,action='view'){
  const dept=lmMilkClassDept(employee);
@@ -10157,13 +10215,14 @@ async function lmMilkClassLive(uid){
 async function lmMilkClassDirectory(uid,policy){
  const access=await lmMilkClassLive(uid),protectedDepartments=lmMilkClassPolicy(policy);
  if(access.admin)throw Error('MANAGER_REQUIRED');
- const scope=await lmPortalReadScope({code:access.code,role:access.role}),ownRecord=await lmPortalReadIdentity(access.code),own=lmMilkClassDept(ownRecord),ref=db.ref('portal_scope_directory'),rows={};
+ let scope=await lmPortalReadScope({code:access.code,role:access.role});const ownRecord=await lmPortalReadIdentity(access.code),own=lmMilkClassDept(ownRecord),ref=db.ref('portal_scope_directory'),rows={};
  if(!scope||scope.legacy)throw Error('SCOPE_NOT_ENABLED');
  if(scope.mode==='all'&&lmPortalHasPermission(access,'milk-classification-other','view')){
   Object.assign(rows,(await ref.once('value')).val()||{});
  }else if(lmPortalHasPermission(access,'milk-classification','view')&&protectedDepartments.includes(own)){
-  if(scope.mode==='employees'){
-   const codes=Object.keys(scope.targetMap||{}).filter(k=>scope.targetMap[k]===true&&/^\d+$/.test(k));
+  if(lmPortalReportingMode(scope)||scope.mode==='employees'){
+   const codes=lmPortalReportingMode(scope)?await lmPortalReportCodes(access,scope):Object.keys(scope.targetMap||{}).filter(k=>scope.targetMap[k]===true&&/^\d+$/.test(k));
+   if(lmPortalReportingMode(scope))scope={...scope,reportingMap:Object.fromEntries(codes.map(c=>[c,true]))};
    for(let i=0;i<codes.length;i+=12)await Promise.all(codes.slice(i,i+12).map(async code=>{
     // Scope targets may include another department: the security rule denies those reads.
     try{const row=(await ref.child(code).once('value')).val();if(row)rows[code]=row;}catch(e){if(!String(e.code||e.message).toLowerCase().replace(/_/g,'-').includes('permission-denied'))throw e;}
