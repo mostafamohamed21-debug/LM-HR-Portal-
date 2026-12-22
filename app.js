@@ -8633,6 +8633,34 @@ function lmPayFinalRegisterCsv(month,id,final,rows,deferOvertime=false,testOnly=
  const cell=v=>{let str=String(v??'');if(/^[\s]*[=+@-]/.test(str))str="'"+str;return '"'+str.replace(/"/g,'""')+'"';};
  return '\uFEFF'+lines.map(row=>row.map(cell).join(',')).join('\r\n');
 }
+const LM_PC_EXPORTS='payroll_cycle_exports';
+function lmPayExportReceiptMatches(receipt,sourceVersion,draftVersion,final,testOnly){
+ return !!receipt&&!!final&&receipt.batch===final.batch&&receipt.sourceVersion===sourceVersion&&receipt.draftVersion===draftVersion&&receipt.finalAt===final.at&&receipt.testOnly===(testOnly===true)&&typeof receipt.actorUid==='string'&&!!receipt.actorUid&&Number.isFinite(receipt.at)&&receipt.at>=final.at;
+}
+async function lmPayExportReceiptRead(month){
+ try{return {supported:true,receipt:(await db.ref(LM_PC_EXPORTS+'/'+month).once('value')).val()||null};}
+ catch(e){if(lmPortalPermissionDenied(e))return {supported:false,receipt:null};throw e;}
+}
+// A receipt records issuance of a verified approved CSV, not a bank transfer
+// or proof that the browser finished writing the file to disk.
+async function lmPayExportReceiptSave(c,uid){
+ const path=LM_PC_EXPORTS+'/'+c.cycle,valid=r=>lmPayExportReceiptMatches(r,c.liveSource.publishedAt,c.entry.updatedAt,c.liveFinal,c.liveSource.testOnly===true);
+ const before=await lmPayExportReceiptRead(c.cycle);
+ if(!before.supported)throw Error(hrText('تم إنشاء الملف لكن لم يُسجل التصدير؛ حدّث قواعد Firebase وأعد التصدير','File prepared but export not recorded; update Firebase rules and re-export'));
+ if(before.receipt){if(!valid(before.receipt))throw Error('EXPORT_RECEIPT_MISMATCH');return before.receipt;}
+ if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');
+ try{
+  await db.ref(path).set({actorUid:uid,at:firebase.database.ServerValue.TIMESTAMP,batch:c.id,sourceVersion:c.liveSource.publishedAt,draftVersion:c.entry.updatedAt,finalAt:c.liveFinal.at,testOnly:c.liveSource.testOnly===true});
+ }catch(e){
+  // A second authorized export may have recorded the identical immutable revision concurrently.
+  const concurrent=await lmPayExportReceiptRead(c.cycle);
+  if(!valid(concurrent.receipt))throw e;
+  return concurrent.receipt;
+ }
+ const saved=await lmPayExportReceiptRead(c.cycle);
+ if(!valid(saved.receipt))throw Error('EXPORT_RECEIPT_NOT_VERIFIED');
+ return saved.receipt;
+}
 function lmPayFinalRegisterDownload(month,id,final,rows,deferOvertime=false,testOnly=false){
  const blob=new Blob([lmPayFinalRegisterCsv(month,id,final,rows,deferOvertime,testOnly)],{type:'text/csv;charset=utf-8'}),a=document.createElement('a'),url=URL.createObjectURL(blob);
  a.href=url;a.download=(testOnly?'TEST_payroll_':'payroll_final_')+month+'_'+id+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
@@ -8644,7 +8672,7 @@ async function lmPayrollCycleWorkspace(host,context=null){
  host.innerHTML='<div class="lm-sheet-toolbar"><label>'+t('دورة المرتبات','Payroll cycle')+'<input type="month" class="hr-feature-input" data-month></label><label>'+t('نسخة المراجعة','Revision')+'<select class="hr-feature-input" data-revision></select></label><button class="lm-pw-btn" data-refresh>'+t('تحديث','Refresh')+'</button></div><p data-message role="status" class="lm-pw-muted"></p><div data-body></div>';
  const month=host.querySelector('[data-month]'),rev=host.querySelector('[data-revision]'),msg=host.querySelector('[data-message]'),body=host.querySelector('[data-body]');
  month.value=initialMonth;if(context)month.parentElement.hidden=true;
- let source=null,activeSource=null,requests={},history={},returnSupported=false,drafts={},subs={},fin={},returns={},final=null,selected='',access=null,version=0,dirty=false,changes={},deferOvertime=false,busy=false,page=1,size=25,query='',modal=null,loaded=false,loading=false;
+ let source=null,activeSource=null,requests={},history={},returnSupported=false,drafts={},subs={},fin={},returns={},final=null,exportReceipt=null,exportSupported=false,selected='',access=null,version=0,dirty=false,changes={},deferOvertime=false,busy=false,page=1,size=25,query='',modal=null,loaded=false,loading=false;
  const tell=(s,err=false)=>{if(!alive())return;msg.textContent=s;msg.className=err?'text-red-300':'lm-pw-muted';};
  const can=a=>!portalIsAdmin()&&lmPayrollCycleAccess(lmPortalNavigationAccess,a);
  const path=(i,id='',cycle=month.value)=>LM_PC_ROOTS[i]+'/'+cycle+(id?'/'+id:'');
@@ -8686,12 +8714,12 @@ async function lmPayrollCycleWorkspace(host,context=null){
   const n=++version,cycle=month.value;if(!alive())return;loaded=false;loading=true;closeModal();dirty=false;page=1;tell(t('جارٍ تحميل الدورة...','Loading cycle...'));body.replaceChildren();rev.replaceChildren();
   try{
    access=await checkView('view');
-   const [data,returnState]=await Promise.all([Promise.all(LM_PC_ROOTS.map((_,i)=>value(path(i,'',cycle)))),lmPayCycleReturnRecords(cycle)]);
+   const [data,returnState,exportState]=await Promise.all([Promise.all(LM_PC_ROOTS.map((_,i)=>value(path(i,'',cycle)))),lmPayCycleReturnRecords(cycle),lmPayExportReceiptRead(cycle)]);
    returnSupported=returnState.supported;requests=returnState.requests;
    history=Object.keys(requests).length?(await value(LM_PC_HISTORY+'/'+cycle)||{}):{};
    await checkView('view');
    if(n!==version||!active()||month.value!==cycle)return;
-   [activeSource,drafts,subs,fin,returns,final]=data;drafts=drafts||{};subs=subs||{};fin=fin||{};returns=returns||{};
+   [activeSource,drafts,subs,fin,returns,final]=data;exportReceipt=exportState.receipt;exportSupported=exportState.supported;drafts=drafts||{};subs=subs||{};fin=fin||{};returns=returns||{};
    const ids=Object.keys(drafts).sort().reverse();
    if(!ids.length){const o=document.createElement('option');o.value='';o.textContent=t('المصدر المعتمد','Approved source');rev.append(o);}
    for(const id of ids){const o=document.createElement('option');o.value=id;o.textContent=id+' — '+lmPayCycleRevisionText(state(id));rev.append(o);}
@@ -8789,13 +8817,23 @@ async function lmPayrollCycleWorkspace(host,context=null){
    action(actions,t('إرجاع لمسؤول الأجور','Return to payroll'),()=>decision('RETURNED'));
    if(returnSupported)action(actions,t('إرجاع المؤثرات للموارد البشرية','Return inputs to HR'),()=>decision('INPUTS'));
   }
-  if(approval&&st==='FINAL'&&can('finance_approve'))action(actions,activeSource.testOnly===true?t('تصدير كشف اختبار','Export TEST register'):t('تصدير الكشف النهائي','Export final register'),async()=>{
+  const exported=st==='FINAL'&&lmPayExportReceiptMatches(exportReceipt,activeSource.publishedAt,entry?.updatedAt,final,activeSource.testOnly===true);
+  if(approval&&st==='FINAL'&&can('finance_approve'))action(actions,exported?t('إعادة تصدير الكشف المعتمد','Re-export approved register'):activeSource.testOnly===true?t('تصدير كشف اختبار','Export TEST register'):t('تصدير الكشف النهائي','Export final register'),async()=>{
    const c=await current('finance_approve','FINAL');
    const rows=lmPayFinalExportRows(c.liveSource,c.entry,c.liveSubs?.[c.id],c.liveFin?.[c.id],c.liveReturns?.[c.id],c.liveFinal,c.id,c.liveRequests);
    // Re-check permission and scope after asynchronous reads, before releasing the approved register.
    await checkView('finance_approve');if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');
    lmPayFinalRegisterDownload(c.cycle,c.id,c.liveFinal,rows,c.entry.deferOvertime===true,c.liveSource.testOnly===true);
-   tell(c.liveSource.testOnly===true?t('تم إعداد كشف اختبار — ليس مستند صرف','TEST register prepared — not a payment document'):t('تم إعداد ملف الكشف النهائي المعتمد.','Approved final register file prepared.'));
+   await checkView('finance_approve');if(!c.go())throw Error('PAYROLL_VIEW_CHANGED');
+   const receipt=await lmPayExportReceiptSave(c,uid);
+   if(!c.go())return;
+   exportReceipt=receipt;exportSupported=true;
+   if(context&&context.month===c.cycle&&context.read?.workflow?.final?.batch===c.id){
+    context.read.workflow.exported=true;context.read.workflow.exportReceipt=receipt;context.read.workflow.exportSupported=true;
+    lmPayWorkspaceDrawOverview(context);
+   }
+   draw();
+   tell(c.liveSource.testOnly===true?t('تم تسجيل تصدير كشف الاختبار — ليس مستند صرف','TEST export registered — not a payment document'):t('تم تسجيل تصدير الكشف النهائي · الدورة مكتملة ومقفلة.','Final export registered · cycle complete and locked.'));
   },true);
   if(approval&&st==='FINAL'&&can('final_approve')&&activeSource.testOnly!==true)action(actions,t('نشر صافي وشامل الدورة','Publish approved gross and net'),async()=>{
    if(!await lmPayrollCycleConfirm(t('نشر مبالغ النسخة المعتمدة فقط دون إجراء تحويل بنكي؟','Publish approved amounts only, without bank transfer?')))return;
@@ -8805,7 +8843,11 @@ async function lmPayrollCycleWorkspace(host,context=null){
   });
   if(context&&sheet&&context.panes.approval)actions.append(lmPayWorkspaceButton(t('الاعتمادات','Approvals'),()=>lmPayWorkspaceSelectTab(context,'approval')));
   if(context&&approval&&context.panes.sheet)actions.append(lmPayWorkspaceButton(t('كشف المرتبات','Payroll register'),()=>lmPayWorkspaceSelectTab(context,'sheet')));
-  if(approval&&st==='FINAL')body.append(lmPayWorkspaceEl('p','lm-pw-notice',t('الدورة معتمدة نهائيًا ومقفلة · تصدير الكشف المعتمد من صلاحية اعتماد الحسابات فقط.','Cycle finally approved and locked · final export requires Finance approval permission.')));
+  if(approval&&st==='FINAL'){
+   const text=exported?(activeSource.testOnly===true?t('تم تصدير كشف الاختبار — دورة تجريبية مكتملة','TEST register exported — test cycle complete'):t('تم تصدير الكشف المعتمد — الدورة مكتملة ومقفلة','Approved register exported — cycle complete and locked'))+' · '+new Date(exportReceipt.at).toLocaleString(currentLang==='ar'?'ar-EG':'en-GB',{timeZone:'Africa/Cairo'}):t('الدورة معتمدة نهائيًا ومقفلة للتعديل · بانتظار تسجيل التصدير','Cycle finally approved and locked for changes · awaiting export registration');
+   body.append(lmPayWorkspaceEl('p','lm-pw-notice',text));
+   if(!exportSupported)body.append(lmPayWorkspaceEl('p','lm-pw-muted',t('يلزم تحديث قواعد Firebase لتسجيل التصدير','Update Firebase rules to register exports')));
+  }
   if(approval&&final&&st!=='FINAL')body.append(lmPayWorkspaceEl('p','lm-pw-notice',t('نسخة أرشيفية — الكشف النهائي متاح فقط عند اختيار النسخة المعتمدة.','Historical revision — final export is available only for the approved revision.')));
   let rows;try{rows=lmPayrollCycleRows(source,{rows:changes});}catch(e){actions.replaceChildren();tell(e.message,true);return;}
   if(selected){
@@ -9032,7 +9074,7 @@ function lmPayWorkspaceCss(){if(document.getElementById('lm-pay-workspace-css'))
 `;document.head.append(css);}
 function lmPayWorkspaceStage(data){
  if(!data||data.error)return null;
- if(data.final?.batch)return {index:4,state:'FINAL'};
+ if(data.final?.batch)return data.exported===true?{index:5,state:'EXPORTED'}:{index:4,state:'FINAL'};
  if(data.inputReturn)return {index:0,state:'INPUTS_RETURNED'};
  const id=Object.keys(data.submissions||{}).sort().at(-1);
  if(id){const state=lmMilkStage(id,data.submissions,data.finance,data.returns,data.final);
@@ -9089,6 +9131,8 @@ function lmPayWorkspaceDrawOverview(s){
  const stage=lmPayWorkspaceStage(s.read?.workflow);
  const stages=[[t('إصدار المؤثرات','Issue inputs')],[t('إعداد ومراجعة المرتبات','Payroll preparation')],[t('اعتماد الحسابات','Finance approval')],[t('الاعتماد النهائي','Final approval')],[t('تصدير الكشف المعتمد','Export approved register')]];
  stages.forEach(([label],i)=>{const done=stage&&i<stage.index,active=stage&&i===stage.index&&i<4,el=lmPayWorkspaceEl('div','lm-pw-step'+(done?' done':active?' current':''));el.append(lmPayWorkspaceEl('span','lm-pw-dot',done?'✓':String(i+1)),lmPayWorkspaceEl('span','lm-pw-step-label',label),lmPayWorkspaceEl('span','lm-pw-step-status',!stage?'—':done?t('مكتمل','Complete'):active?t('قيد الإجراء','In progress'):i===4&&stage.state==='FINAL'?t('بانتظار التصدير','Awaiting export'):t('بانتظار','Pending')));progress.append(el);});
+ if(stage?.state==='EXPORTED')progress.append(lmPayWorkspaceEl('p','lm-pw-notice',s.read.workflow.testOnly?t('تم تصدير كشف الاختبار — الدورة التجريبية مكتملة، لا صرف فعلي','TEST export complete — no actual payment'):t('تم تصدير الكشف المعتمد — الدورة مكتملة ومقفلة','Approved register exported — cycle complete and locked')));
+ if(stage?.state==='FINAL'&&s.read?.workflow?.exportSupported===false)progress.append(lmPayWorkspaceEl('p','lm-pw-muted',t('يلزم تحديث قواعد Firebase لتسجيل التصدير','Update Firebase rules to register exports')));
  if(stage?.state==='INPUTS_RETURNED')progress.append(lmPayWorkspaceEl('p','lm-pw-notice',t('مرتجعة للموارد البشرية: ','Returned to HR: ')+s.read.workflow.inputReturn.note));
  if(stage?.state==='RETURNED')progress.append(lmPayWorkspaceEl('p','lm-pw-notice',t('مرتجعة للتعديل — راجع نسخة الدورة','Returned for correction — review revision')));
  if(!stage)progress.append(lmPayWorkspaceEl('p','lm-pw-muted',t('حالة الدورة تتطلب قراءة مسار الاعتماد المصرح به','Workflow status requires authorized access to approval data')));
@@ -9107,7 +9151,7 @@ async function lmPayWorkspaceRead(s){
    for(let i=0;i<codes.length;i+=12)await Promise.all(codes.slice(i,i+12).map(async code=>{const r=await value('payroll_published/'+code);if(r)rows[code]=r;}));return rows;
   })();
   const summaryPromise=all?value('director_payroll_summaries'):Promise.resolve({});
-  const workflowPromise=(s.tabs.includes('approval')&&all)?Promise.all([value('payroll_cycle_sources/'+month+'/publishedAt'),value('payroll_cycle_submissions/'+month),value('payroll_cycle_finance_reviews/'+month),value('payroll_cycle_director_returns/'+month),value('payroll_cycle_final/'+month),lmPayCycleReturnRecords(month),value('payroll_cycle_drafts/'+month),value('payroll_cycle_sources/'+month+'/testOnly')]).then(([source,submissions,finance,returns,final,r,drafts,testOnly])=>({source,testOnly:testOnly===true,submissions:Object.fromEntries(Object.entries(submissions||{}).filter(([id])=>drafts?.[id]?.sourceVersion===source)),finance,returns,final,inputReturn:r.requests[String(source)]||null})):Promise.resolve(null);
+  const workflowPromise=(s.tabs.includes('approval')&&all)?Promise.all([value('payroll_cycle_sources/'+month+'/publishedAt'),value('payroll_cycle_submissions/'+month),value('payroll_cycle_finance_reviews/'+month),value('payroll_cycle_director_returns/'+month),value('payroll_cycle_final/'+month),lmPayCycleReturnRecords(month),value('payroll_cycle_drafts/'+month),value('payroll_cycle_sources/'+month+'/testOnly'),lmPayExportReceiptRead(month)]).then(([source,submissions,finance,returns,final,r,drafts,testOnly,exportState])=>({source,testOnly:testOnly===true,submissions:Object.fromEntries(Object.entries(submissions||{}).filter(([id])=>drafts?.[id]?.sourceVersion===source)),finance,returns,final,inputReturn:r.requests[String(source)]||null,exportReceipt:exportState.receipt,exportSupported:exportState.supported,exported:lmPayExportReceiptMatches(exportState.receipt,source,drafts?.[final?.batch]?.updatedAt,final,testOnly===true)})):Promise.resolve(null);
   const [pay,summaries,workflow]=await Promise.allSettled([payPromise,summaryPromise,workflowPromise]);
   let finalOvertime=null,payrollNames={};
   const finalId=workflow.status==='fulfilled'?workflow.value?.final?.batch:null;
