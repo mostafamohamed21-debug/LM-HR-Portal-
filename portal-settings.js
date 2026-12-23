@@ -2,7 +2,44 @@
 (function(root){
 'use strict';
 const PREFIX='fekra_portal_preferences_v1:',DEFAULTS=Object.freeze({theme:'dark',dhikr:true});
-const DHIKR=Object.freeze(['سُبْحَانَ اللَّهِ','الْحَمْدُ لِلَّهِ','لَا إِلٰهَ إِلَّا اللَّهُ','اللَّهُ أَكْبَرُ','أَسْتَغْفِرُ اللَّهَ','لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللَّهِ','سُبْحَانَ اللَّهِ وَبِحَمْدِهِ','سُبْحَانَ اللَّهِ الْعَظِيمِ','اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبِيِّنَا مُحَمَّدٍ','رَبِّ اغْفِرْ لِي وَلِوَالِدَيَّ','اللَّهُمَّ اغْفِرْ لَنَا وَارْحَمْنَا','لَا إِلٰهَ إِلَّا أَنْتَ سُبْحَانَكَ إِنِّي كُنْتُ مِنَ الظَّالِمِينَ']);
+const DHIKR=Object.freeze([
+ 'سُبْحَانَ اللَّهِ',
+ 'الْحَمْدُ لِلَّهِ',
+ 'لَا إِلٰهَ إِلَّا اللَّهُ',
+ 'اللَّهُ أَكْبَرُ',
+ 'أَسْتَغْفِرُ اللَّهَ',
+ 'لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللَّهِ',
+ 'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ',
+ 'سُبْحَانَ اللَّهِ الْعَظِيمِ',
+ 'اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبِيِّنَا مُحَمَّدٍ',
+ 'رَبِّ اغْفِرْ لِي وَلِوَالِدَيَّ',
+ 'اللَّهُمَّ اغْفِرْ لَنَا وَارْحَمْنَا',
+ 'لَا إِلٰهَ إِلَّا أَنْتَ سُبْحَانَكَ إِنِّي كُنْتُ مِنَ الظَّالِمِينَ',
+ 'سُبْحَانَ اللَّهِ وَالْحَمْدُ لِلَّهِ وَلَا إِلٰهَ إِلَّا اللَّهُ وَاللَّهُ أَكْبَرُ',
+ 'حَسْبُنَا اللَّهُ وَنِعْمَ الْوَكِيلُ',
+ 'أَسْتَغْفِرُ اللَّهَ وَأَتُوبُ إِلَيْهِ',
+ 'لَا إِلٰهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ',
+ 'لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ',
+ 'سُبْحَانَ اللَّهِ عَدَدَ خَلْقِهِ',
+ 'سُبْحَانَ اللَّهِ رِضَا نَفْسِهِ',
+ 'سُبْحَانَ اللَّهِ زِنَةَ عَرْشِهِ',
+ 'سُبْحَانَ اللَّهِ مِدَادَ كَلِمَاتِهِ',
+ 'اللَّهُمَّ إِنَّكَ عَفُوٌّ تُحِبُّ الْعَفْوَ فَاعْفُ عَنَّا',
+ 'اللَّهُمَّ أَعِنَّا عَلَى ذِكْرِكَ وَشُكْرِكَ وَحُسْنِ عِبَادَتِكَ',
+ 'يَا حَيُّ يَا قَيُّومُ بِرَحْمَتِكَ نَسْتَغِيثُ',
+ 'رَبَّنَا آتِنَا فِي الدُّنْيَا حَسَنَةً وَفِي الْآخِرَةِ حَسَنَةً وَقِنَا عَذَابَ النَّارِ',
+ 'رَبِّ زِدْنِي عِلْمًا',
+ 'رَبِّ اشْرَحْ لِي صَدْرِي وَيَسِّرْ لِي أَمْرِي',
+ 'رَبِّ إِنِّي لِمَا أَنْزَلْتَ إِلَيَّ مِنْ خَيْرٍ فَقِيرٌ',
+ 'رَبَّنَا لَا تُزِغْ قُلُوبَنَا بَعْدَ إِذْ هَدَيْتَنَا',
+ 'اللَّهُمَّ اهْدِنَا وَسَدِّدْنَا',
+ 'اللَّهُمَّ إِنَّا نَسْأَلُكَ الْعَفْوَ وَالْعَافِيَةَ',
+ 'اللَّهُمَّ ارْزُقْنَا الْهُدَى وَالتُّقَى وَالْعَفَافَ وَالْغِنَى',
+ 'اللَّهُمَّ بَارِكْ لَنَا فِي أَرْزَاقِنَا',
+ 'اللَّهُمَّ تَقَبَّلْ مِنَّا صَالِحَ الْأَعْمَالِ',
+ 'رَبَّنَا تَقَبَّلْ مِنَّا إِنَّكَ أَنْتَ السَّمِيعُ الْعَلِيمُ',
+ 'اللَّهُمَّ إِنَّا نَسْأَلُكَ حُسْنَ الْخَاتِمَةِ'
+]);
 function clean(value){return {theme:value?.theme==='light'?'light':'dark',dhikr:value?.dhikr!==false};}
 function key(uid){if(typeof uid!=='string'||!uid)throw Error('AUTH_REQUIRED');return PREFIX+uid;}
 function readPrefs(storage,uid){try{return clean(JSON.parse(storage.getItem(key(uid))||'null'));}catch(e){return {...DEFAULTS};}}
@@ -26,15 +63,36 @@ async function changePassword({auth,credential,current,next,confirm,alive=()=>tr
 const api={readPrefs,writePrefs,validatePassword,changePassword,clean,DHIKR};
 if(typeof module!=='undefined'&&module.exports){module.exports=api;return;}
 root.FekraPortalSettings=api;
-let session=null,dialog=null,timer=null,index=0;
+let session=null,dialog=null,timer=null,index=0,barMode='',motionQuery=null;
 const tr=(a,b)=>hrText(a,b),by=id=>document.getElementById(id),deviceStorage=()=>{try{return localStorage;}catch(e){return null;}};
 const current=()=>!!session&&portalAuth.currentUser?.uid===session.uid&&portalInitialized&&document.body.classList.contains('portal-signed-in');
+function clearBar(){
+ clearInterval(timer);timer=null;barMode='';
+ if(motionQuery){motionQuery.removeEventListener?.('change',updateBar);motionQuery=null;}
+ const text=by('lm-dhikr-text');if(text){text.replaceChildren();text.style.removeProperty('--lm-dhikr-duration');}
+}
 function updateBar(){
- clearInterval(timer);timer=null;
  const strip=by('lm-dhikr-strip'),text=by('lm-dhikr-text');
- if(!strip||!text)return;strip.hidden=!current()||!session.prefs.dhikr;if(strip.hidden)return;
- text.textContent=DHIKR[index%DHIKR.length];const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
- timer=setInterval(()=>{if(!current()||!session.prefs.dhikr||document.hidden)return;index=(index+1)%DHIKR.length;text.textContent=DHIKR[index];if(!reduced&&typeof text.animate==='function')text.animate([{opacity:.1,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],{duration:360});},8000);
+ if(!strip||!text)return;
+ strip.hidden=!current()||!session.prefs.dhikr;
+ if(strip.hidden){clearBar();return;}
+ if(!motionQuery){motionQuery=window.matchMedia?.('(prefers-reduced-motion: reduce)')||null;motionQuery?.addEventListener?.('change',updateBar);}
+ const mode=motionQuery?.matches?'quiet':'ticker';if(barMode===mode)return;
+ clearInterval(timer);timer=null;barMode=mode;strip.dataset.mode=mode;text.replaceChildren();text.style.removeProperty('--lm-dhikr-duration');
+ if(mode==='quiet'){
+  text.textContent=DHIKR[index%DHIKR.length];
+  timer=setInterval(()=>{if(!current()||!session.prefs.dhikr||document.hidden||strip.matches(':hover,:focus-within'))return;index=(index+1)%DHIKR.length;text.textContent=DHIKR[index];},8000);
+  return;
+ }
+ // Two identical RTL groups form a single seamless, rightward-moving loop.
+ for(let copy=0;copy<2;copy++){
+  const group=document.createElement('span');group.className='lm-dhikr-group';group.dir='rtl';
+  if(copy)group.setAttribute('aria-hidden','true');
+  for(const phrase of DHIKR){const item=document.createElement('span');item.className='lm-dhikr-item';item.textContent=phrase;group.append(item);}
+  text.append(group);
+ }
+ const groupWidth=text.firstElementChild.getBoundingClientRect().width;
+ if(groupWidth>0)text.style.setProperty('--lm-dhikr-duration',`${Math.max(30,groupWidth/48)}s`);
 }
 function apply(){
  if(!current())return;
@@ -45,7 +103,7 @@ function apply(){
 function save(change){if(!current())return false;session.prefs=clean({...session.prefs,...change});const saved=writePrefs(deviceStorage(),session.uid,session.prefs);apply();return saved;}
 function stop(){
  const d=dialog;dialog=null;if(d){d.querySelectorAll('input[type=password]').forEach(i=>i.value='');if(d.open)d.close();d.remove();}
- clearInterval(timer);timer=null;session=null;index=0;document.body.classList.remove('light-theme');delete document.body.dataset.theme;
+ clearBar();session=null;index=0;document.body.classList.remove('light-theme');delete document.body.dataset.theme;
  const gear=by('lm-settings-button'),strip=by('lm-dhikr-strip');if(gear)gear.hidden=true;if(strip)strip.hidden=true;
 }
 function start(){

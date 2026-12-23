@@ -3,7 +3,16 @@
 #lm-settings-button:hover,#lm-settings-button:focus-visible{border-color:#69c7ee;color:#c5efff;outline:none}
 #lm-settings-button[hidden],#lm-dhikr-strip[hidden],body:not(.portal-signed-in) #lm-dhikr-strip{display:none!important}
 #lm-dhikr-strip{box-sizing:border-box;flex:0 0 auto;min-height:30px;padding:4px 12px;text-align:center;direction:rtl;overflow:hidden;border-block-end:1px solid #285476;background:#10243a;color:#bce9fa;font-size:13px;font-weight:600}
-#lm-dhikr-text{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:22px}
+#lm-dhikr-text{display:block;white-space:nowrap;line-height:22px}
+#lm-dhikr-strip[data-mode=ticker]{direction:ltr;padding-inline:0}
+#lm-dhikr-strip[data-mode=ticker] #lm-dhikr-text{display:flex;direction:ltr;width:max-content;animation:lm-dhikr-scroll var(--lm-dhikr-duration,180s) linear infinite;will-change:transform}
+.lm-dhikr-group{display:flex;flex:none;direction:rtl;align-items:center;min-width:100vw;justify-content:space-around}
+.lm-dhikr-item{display:inline-flex;flex:none;align-items:center;gap:24px;padding-inline:20px;unicode-bidi:isolate}
+.lm-dhikr-item::after{content:'◆';font-size:7px;color:currentColor;opacity:.6}
+@keyframes lm-dhikr-scroll{from{transform:translateX(-50%)}to{transform:translateX(0)}}
+#lm-dhikr-strip:is(:hover,:focus-within) #lm-dhikr-text{animation-play-state:paused}
+#lm-dhikr-strip:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+#lm-dhikr-strip[data-mode=quiet] #lm-dhikr-text{white-space:normal;overflow-wrap:break-word}
 .lm-settings-dialog{position:fixed;inset:0;margin:auto;width:min(560px,94vw);max-height:90vh;max-width:94vw;overflow:auto;padding:20px;border-radius:16px;background:#101d35;color:#e2e8f0;border:1px solid #285476;font-family:inherit;box-sizing:border-box}
 .lm-settings-dialog::backdrop{background:#020617aa}
 .lm-settings-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
@@ -41,7 +50,7 @@ body[data-theme=light] :is([style*="background:#101d35"],[style*="background:#10
 body[data-theme=light] #lm-dhikr-strip{background:#e1f0f7;color:#075985;border-color:#b4d0e1}
 body[data-theme=light] .lm-bell-dot{background:#0284c7}
 body[data-theme=light] #hr-dashboard-view svg text{fill:#17344a}
-@media(prefers-reduced-motion:reduce){#lm-dhikr-text{animation:none!important}}
+@media(prefers-reduced-motion:reduce){#lm-dhikr-text{animation:none!important;will-change:auto!important}}
 
 body[data-theme=light] :is(.text-white,.text-slate-50,.text-gray-50){color:#17344a!important}
 body[data-theme=light] :is(.portal-action-btn,.portal-danger-btn,.lm-pw-primary,.lm-date-day.is-selected).text-white,body[data-theme=light] :is(.portal-action-btn,.portal-danger-btn,.lm-pw-primary) .text-white{color:white!important}
