@@ -11245,7 +11245,68 @@ function lmTransportRoster(employees,date){
   return {code,...lmPayrollNameFields(e),department:lmPortalDept(e),departmentEn:String(getField(e,'department ','department','dept')||'').trim()};
  }).filter(Boolean).sort((a,b)=>a.code.localeCompare(b.code,undefined,{numeric:true}));
 }
+/* Individual rate batches: same immutable approval ledger, no payroll or payment side effects. */
+function lmTransportDigits(v){
+ return String(v??'').trim().replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-0x660)).replace(/[۰-۹]/g,x=>String(x.charCodeAt(0)-0x6f0));
+}
+function lmTransportRateAmount(v){
+ if(typeof v!=='string'&&typeof v!=='number')throw Error(hrText('قيمة غير صحيحة','Invalid daily rate'));
+ const raw=lmTransportDigits(v).replace(/٫/g,'.'),n=Number(raw);
+ if(!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(raw)||!Number.isFinite(n)||n<0||n>1000000||Math.abs(n*100-Math.round(n*100))>1e-6)throw Error(hrText('القيمة اليومية من صفر إلى 1,000,000 برقمين عشريين كحد أقصى','Daily rate must be 0–1,000,000 with at most two decimals'));
+ return n;
+}
+function lmTransportIndividualPrepare(ledger,employees,fields){
+ const effectiveDate=lmTransportDate(fields.effectiveDate),note=String(fields.note||'').trim(),rates=fields.rates;
+ if(note.length<3||note.length>250)throw Error(hrText('اكتب سبب التعديل (3–250 حرفًا)','Enter a reason (3–250 characters)'));
+ if(!rates||typeof rates!=='object'||Array.isArray(rates))throw Error(hrText('أدخل القيم الجديدة','Enter new rates'));
+ const codes=Object.keys(rates);if(!codes.length||codes.length>10000)throw Error(hrText('أدخل قيمة لموظف واحد على الأقل (بحد أقصى 10,000)','Enter at least one employee rate (maximum 10,000)'));
+ const roster=new Map(lmTransportRoster(employees,effectiveDate).map(r=>[r.code,r])),old=lmTransportRateHistory(ledger,effectiveDate),rows={};
+ for(const code of codes.sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))){
+  const r=roster.get(code);if(!r||!/^\d+$/.test(code))throw Error(hrText('كود غير مؤهل في تاريخ السريان: ','Code not eligible on effective date: ')+code);
+  let rate;try{rate=lmTransportRateAmount(rates[code]);}catch(e){throw Error(code+' — '+e.message);}
+  const prior=old[code]?.rate;rows[code]={nameAr:r.nameAr,nameEn:r.nameEn,previousRate:prior??0,hadPrevious:prior!=null,rate};
+ }
+ return {effectiveDate,method:'INDIVIDUAL',value:0,scope:'SELECTED',note,rows};
+}
+function lmTransportExcelHeader(v){
+ return String(v??'').normalize('NFKC').replace(/^\uFEFF/,'').trim().toLowerCase().replace(/[_-]+/g,' ').replace(/\s+/g,' ');
+}
+function lmTransportExcelTemplate(ledger,employees,date,xlsx){
+ const roster=lmTransportRoster(employees,lmTransportDate(date)),old=lmTransportRateHistory(ledger,date);
+ if(!roster.length)throw Error(hrText('لا يوجد موظفون مؤهلون في تاريخ السريان','No eligible employees on effective date'));
+ const title=[hrText('الكود','Code'),hrText('الموظف','Employee'),hrText('القيمة اليومية الحالية','Current daily rate'),hrText('القيمة اليومية الجديدة','New daily rate')];
+ const sheet=xlsx.utils.aoa_to_sheet([title,...roster.map(r=>[r.code,lmPayrollLocalizedName(r.code,r),old[r.code]?.rate??'',''])]);
+ sheet['!cols']=[{wch:15},{wch:42},{wch:24},{wch:24}];
+ const book=xlsx.utils.book_new();xlsx.utils.book_append_sheet(book,sheet,'Transport Rates');return book;
+}
+function lmTransportParseRateExcel(book,xlsx,employees,date){
+ const sheet=book?.Sheets?.[book?.SheetNames?.[0]],t=hrText;
+ if(!sheet?.['!ref'])throw Error(t('ملف Excel فارغ','Empty Excel workbook'));
+ const range=xlsx.utils.decode_range(sheet['!fullref']||sheet['!ref']);
+ if(range.e.r-range.s.r>10000||range.e.c-range.s.c>=60)throw Error(t('الحد الأقصى 10,000 صف بيانات و60 عمودًا','Maximum 10,000 data rows and 60 columns'));
+ const get=(r,c)=>sheet[xlsx.utils.encode_cell({r,c})]||{},head=range.s.r;
+ const aliasesCode=new Set(['code','employee code','emp code','employee id','الكود','كود','كود الموظف','رقم الموظف','الرقم الوظيفي']);
+ const aliasesRate=new Set(['new daily rate','daily rate','daily allowance','transport rate','transport allowance','القيمة اليومية الجديدة','القيمة اليومية','بدل الانتقال','بدل الانتقال اليومي','قيمة البدل اليومية','قيمة بدل الانتقال']);
+ const codeCols=[],rateCols=[];
+ for(let c=range.s.c;c<=range.e.c;c++){const cell=get(head,c),key=lmTransportExcelHeader(cell.v);if(aliasesCode.has(key)){if(cell.f)throw Error(t('عنوان العمود لا يقبل معادلة','Header cannot contain a formula'));codeCols.push(c);}if(aliasesRate.has(key)){if(cell.f)throw Error(t('عنوان العمود لا يقبل معادلة','Header cannot contain a formula'));rateCols.push(c);}}
+ if(codeCols.length!==1||rateCols.length!==1)throw Error(t('يلزم عمود واحد للكود وعمود واحد للقيمة اليومية الجديدة؛ استخدم النموذج','Exactly one Code column and one New daily rate column are required; use the template'));
+ const allowed=new Set(lmTransportRoster(employees,lmTransportDate(date)).map(r=>r.code)),rates={},issues=[],blank=v=>v==null||typeof v==='string'&&!v.trim();
+ for(let r=head+1;r<=range.e.r;r++){
+  const cc=get(r,codeCols[0]),rc=get(r,rateCols[0]),row=r+1;
+  if(cc.f||rc.f||cc.F||rc.F||cc.t==='e'||rc.t==='e'){issues.push(row+' — '+t('المعادلات وأخطاء Excel غير مسموح بها في الكود أو القيمة؛ الصق القيم فقط','Formulas and Excel errors in code or rate are not allowed; paste values only'));continue;}
+  if(blank(rc.v))continue; // blank means no change; numeric zero is a real rate
+  const code=lmTransportDigits(cc.v);
+  if(!/^\d+$/.test(code)||typeof cc.v==='number'&&!Number.isSafeInteger(cc.v)||!allowed.has(code)){issues.push(row+' — '+t('كود غير مؤهل أو غير موجود: ','Unknown or ineligible code: ')+code.slice(0,40));continue;}
+  if(Object.hasOwn(rates,code)){issues.push(row+' — '+t('كود مكرر: ','Duplicate code: ')+code);continue;}
+  try{rates[code]=lmTransportRateAmount(rc.v);}catch(e){issues.push(row+' — '+code+' — '+e.message);}
+ }
+ if(issues.length)throw Error(t('لم يتم استيراد أي قيم. راجع الأخطاء: ','No rates imported. Correct these errors: ')+issues.slice(0,12).join(' | ')+(issues.length>12?' … ('+issues.length+')':''));
+ if(!Object.keys(rates).length)throw Error(t('لا توجد قيم جديدة في الملف','No new rates in workbook'));
+ return rates;
+}
+
 function lmTransportPrepare(ledger,employees,fields){
+ if(fields.method==='INDIVIDUAL')return lmTransportIndividualPrepare(ledger,employees,fields);
  const effectiveDate=lmTransportDate(fields.effectiveDate),method=fields.method,scope=fields.scope,raw=String(fields.value??'').trim(),value=Number(raw),note=String(fields.note||'').trim();
  if(!['FIXED','PERCENT'].includes(method)||!raw||!Number.isFinite(value)||value<0||value>(method==='PERCENT'?1000:1000000)||method==='PERCENT'&&value===0||Math.abs(value*100-Math.round(value*100))>1e-6)throw Error(hrText('راجع القيمة أو نسبة الزيادة','Check rate or increase percentage'));
  if(!['ALL','DEPARTMENT','SELECTED'].includes(scope)||note.length<3||note.length>250)throw Error(hrText('حدد النطاق وسبب التعديل (3–250 حرفًا)','Select scope and enter a reason (3–250 characters)'));
@@ -11290,7 +11351,7 @@ async function lmTransportReview(id,decision,note,alive){
 function lmTransportStage(stage){return ({PENDING:hrText('بانتظار الاعتماد','Pending approval'),APPROVED:hrText('معتمد','Approved'),RETURNED:hrText('مرتجع','Returned')})[stage]||'—';}
 async function lmTransportRatesWorkspace(s,host,alive){
  const t=hrText,E=lmPayWorkspaceEl,B=lmPayWorkspaceButton,admin=s.admin;
- let ledger={},employees={},view='current',preview=null,busy=false,firstLoad=true;
+ let ledger={},employees={},view='current',preview=null,busy=false,firstLoad=true,bulkRates={},bulkDate=essCairoDay(Date.now()),bulkNote='';
  const shell=E('div','space-y-3'),toolbar=E('div','lm-pw-actions'),status=E('p','lm-pw-muted'),content=E('div','space-y-3');host.replaceChildren(shell);shell.append(toolbar,status,content);
  const live=()=>alive()&&host.contains(shell),tell=(msg,err=false)=>{if(live()){status.textContent=msg;status.className=err?'text-amber-300':'lm-pw-muted';}};
  const run=async fn=>{if(busy||!live())return;busy=true;s.paymentBusy=true;try{await fn();}catch(e){tell(String(e.message||e.code||e),true);}finally{busy=false;s.paymentBusy=false;}};
@@ -11304,11 +11365,56 @@ async function lmTransportRatesWorkspace(s,host,alive){
  function draw(){
   if(!live())return;toolbar.replaceChildren();content.replaceChildren();preview=null;
   toolbar.append(B(t('القيم السارية','Effective rates'),()=>{if(!busy){view='current';draw();}},view==='current'),B(t('سجل التعديلات','Rate history'),()=>{if(!busy){view='history';draw();}},view==='history'),B(t('تحديث','Refresh'),()=>run(load)));
-  if(admin){const b=B(t('تعديل القيم اليومية','Set daily rates'),()=>{if(!busy){view='create';draw();}},view==='create');b.disabled=ledger.head?.stage==='PENDING';toolbar.append(b);}
+  if(admin){const b=B(t('تعديل القيم اليومية','Set daily rates'),()=>{if(!busy){view='create';draw();}},view==='create'),bulk=B(t('إدخال جماعي / Excel','Bulk rates / Excel'),()=>{if(!busy){view='bulk';draw();}},view==='bulk');b.disabled=bulk.disabled=ledger.head?.stage==='PENDING';toolbar.append(b,bulk);}
   if(view==='current'){
    const date=E('input','hr-feature-input'),label=E('label','',t('القيم في تاريخ','Rates as of')),list=E('div','space-y-3');date.type='date';date.value=essCairoDay(Date.now());label.append(date);content.append(label,list);
    const show=()=>{try{list.replaceChildren();const effective=lmTransportRateHistory(ledger,date.value),roster=admin?lmTransportRoster(employees,date.value):Object.keys(effective).map(code=>({code,...ledger.batches[effective[code].batch].rows[code]})),rows=roster.map(r=>({...r,...effective[r.code]}));list.append(E('p','lm-pw-muted',t('عدد القيم المحددة: ','Configured rates: ')+rows.filter(r=>r.rate!=null).length+' / '+rows.length));table(list,rows,[t('الكود','Code'),t('الموظف','Employee'),t('القيمة اليومية','Daily rate'),t('تاريخ السريان','Effective date')],r=>[r.code,lmPayrollLocalizedName(r.code,r),r.rate==null?t('غير محدد','Not set'):lmPayMoney(r.rate),r.effectiveDate||'—']);}catch(e){tell(e.message,true);}};
    date.onchange=show;show();return;
+  }
+  if(view==='bulk'&&admin&&ledger.head?.stage!=='PENDING'){
+   const form=E('div','lm-pw-actions'),editor=E('div','space-y-3'),details=E('div','space-y-3'),counter=E('span','lm-pw-muted'),controls=E('div','lm-pw-actions');
+   const field=(label,type,val)=>{const l=E('label','',label),x=E('input','hr-feature-input');x.type=type;x.value=val;l.append(x);form.append(l);return x;};
+   const date=field(t('تاريخ السريان','Effective date'),'date',bulkDate),note=field(t('سبب التعديل','Reason'),'text',bulkNote);note.maxLength=250;
+   const selectedOnly=E('input',''),selectedLabel=E('label','',t('المعدل فقط','Edited only'));selectedOnly.type='checkbox';selectedLabel.append(selectedOnly);
+   const search=E('input','hr-feature-input'),wrap=E('div','overflow-x-auto'),nav=E('div','lm-pw-actions');search.type='search';search.placeholder=t('بحث بالكود أو الاسم','Search code or name');
+   let page=0;const invalidate=()=>{preview=null;details.replaceChildren();};
+   const updateCount=()=>{counter.textContent=t('القيم المدخلة: ','Entered rates: ')+Object.keys(bulkRates).length;};
+   const render=()=>{try{
+    const roster=lmTransportRoster(employees,lmTransportDate(date.value)),old=lmTransportRateHistory(ledger,date.value),q=search.value.trim().toLowerCase(),filtered=roster.filter(r=>(!selectedOnly.checked||Object.hasOwn(bulkRates,r.code))&&(!q||r.code.includes(q)||lmPayrollLocalizedName(r.code,r).toLowerCase().includes(q))),pages=Math.max(1,Math.ceil(filtered.length/25));
+    page=Math.max(0,Math.min(page,pages-1));
+    lmDirectorTable(wrap,[t('الكود','Code'),t('الموظف','Employee'),t('القيمة الحالية','Current rate'),t('القيمة اليومية الجديدة','New daily rate')],filtered.slice(page*25,(page+1)*25).map(r=>{
+     const x=E('input','hr-feature-input');x.type='text';x.inputMode='decimal';x.value=bulkRates[r.code]??'';x.placeholder='—';x.setAttribute('aria-label',t('القيمة اليومية الجديدة','New daily rate')+' '+r.code);x.style.maxWidth='150px';
+     x.oninput=()=>{if(x.value.trim()==='')delete bulkRates[r.code];else bulkRates[r.code]=x.value;invalidate();updateCount();};
+     return [r.code,lmPayrollLocalizedName(r.code,r),old[r.code]?lmPayMoney(old[r.code].rate):'—',x];
+    }));
+    nav.replaceChildren(B(t('السابق','Previous'),()=>{page--;render();}),E('span','lm-pw-muted',(page+1)+' / '+pages+' · '+filtered.length),B(t('التالي','Next'),()=>{page++;render();}));updateCount();
+   }catch(e){wrap.textContent=e.message;nav.replaceChildren();updateCount();}};
+   date.onchange=()=>{bulkDate=date.value;invalidate();page=0;render();};date.oninput=()=>{bulkDate=date.value;invalidate();};note.oninput=()=>{bulkNote=note.value;invalidate();};search.oninput=selectedOnly.onchange=()=>{page=0;render();};
+   const file=E('input','hr-feature-input');file.type='file';file.accept='.xlsx,.xls';file.hidden=true;
+   const excel=()=>{if(!window.XLSX)throw Error(t('مكتبة Excel غير متاحة؛ حدث الصفحة','Excel library unavailable; refresh the page'));return window.XLSX;};
+   const download=B(t('تحميل نموذج Excel','Download Excel template'),()=>run(async()=>{
+    const xlsx=excel(),effective=lmTransportDate(date.value);await lmTransportRequire('create');if(!live()||effective!==date.value)return;
+    xlsx.writeFile(lmTransportExcelTemplate(ledger,employees,effective,xlsx),'Transport_Rates_'+effective+'.xlsx');
+   }));
+   const upload=B(t('استيراد Excel','Import Excel'),()=>{if(!busy&&live())file.click();},true);
+   file.onchange=()=>{const chosen=file.files?.[0];file.value='';if(!chosen)return;return run(async()=>{
+    const xlsx=excel(),effective=lmTransportDate(date.value);if(!/\.(xlsx|xls)$/i.test(chosen.name)||chosen.size>5*1024*1024)throw Error(t('اختر ملف Excel بحجم أقصاه 5 ميجابايت','Choose an Excel file up to 5 MB'));
+    await lmTransportRequire('create');const bytes=await chosen.arrayBuffer();if(!live()||effective!==date.value)return;
+    const incoming=lmTransportParseRateExcel(xlsx.read(bytes,{type:'array',sheetRows:10002,sheets:0,cellFormula:true}),xlsx,employees,effective);
+    const conflicts=Object.keys(incoming).filter(code=>Object.hasOwn(bulkRates,code)&&String(bulkRates[code])!==String(incoming[code]));if(conflicts.length&&!await lmDialog(t('الملف سيستبدل القيم المدخلة حاليًا لعدد ','The file will replace currently entered rates for ')+conflicts.length+t(' موظف. متابعة؟',' employees. Continue?'),true))return;
+    if(!live()||effective!==date.value)return;Object.assign(bulkRates,incoming);invalidate();page=0;render();tell(t('تمت قراءة الملف — راجع القيم قبل الاعتماد: ','File loaded — review rates before approval: ')+Object.keys(incoming).length);
+   });};
+   const clear=B(t('مسح المدخلات','Clear entries'),()=>run(async()=>{if(Object.keys(bulkRates).length&&await lmDialog(t('مسح جميع القيم الجديدة غير المرسلة؟','Clear all unsubmitted new rates?'),true)&&live()){bulkRates={};invalidate();render();tell('');}}));
+   controls.append(download,upload,file,clear,counter);
+   editor.append(controls,E('p','lm-pw-muted',t('أدخل القيمة اليومية فقط أو استخدم نموذج Excel. الخانة الفارغة تترك القيمة كما هي؛ صفر يوقف البدل من تاريخ السريان.','Enter only the new daily rate or use the Excel template. Blank leaves the rate unchanged; zero stops the allowance from the effective date.')),search,selectedLabel,wrap,nav);
+   const fields=()=>({method:'INDIVIDUAL',effectiveDate:date.value,note:note.value,rates:{...bulkRates}});
+   const previewButton=B(t('معاينة القيم','Preview rates'),()=>{if(busy||!live())return;try{
+    preview=lmTransportPrepare(ledger,employees,fields());const snapshot=preview;
+    tell('');details.replaceChildren(E('p','lm-pw-muted',t('عدد الموظفين في الكشف: ','Employees in batch: ')+Object.keys(snapshot.rows).length));
+    table(details,Object.entries(snapshot.rows).map(([code,r])=>({code,...r})),[t('الكود','Code'),t('الموظف','Employee'),t('القيمة السابقة','Previous rate'),t('القيمة الجديدة','New rate')],r=>[r.code,lmPayrollLocalizedName(r.code,r),r.hadPrevious?lmPayMoney(r.previousRate):'—',lmPayMoney(r.rate)]);
+    details.append(B(t('إرسال الكشف للاعتماد','Submit batch for approval'),()=>run(async()=>{if(preview===snapshot&&await lmTransportSubmit(fields(),snapshot,()=>live()&&preview===snapshot)){bulkRates={};bulkNote='';view='history';await load();}}),true));
+   }catch(e){invalidate();tell(e.message,true);}},true);
+   content.append(form,editor,previewButton,details);render();return;
   }
   if(view==='create'&&admin&&ledger.head?.stage!=='PENDING'){
    const form=E('div','lm-pw-actions'),details=E('div','space-y-3');
@@ -11326,7 +11432,7 @@ async function lmTransportRatesWorkspace(s,host,alive){
   if(!ids.length){content.append(E('p','lm-pw-muted',t('لا توجد قيم مسجلة حتى الآن','No rates registered yet')));return;}
   const picker=E('select','hr-feature-input'),detail=E('div','space-y-3'),label=E('label','',t('نسخة القيم','Rate revision'));for(const id of ids){const b=ledger.batches[id],o=E('option','',b.effectiveDate+' · '+lmTransportStage(ledger.reviews?.[id]?.decision||'PENDING')+' · '+Object.keys(b.rows||{}).length);o.value=id;picker.append(o);}label.append(picker);content.append(label,detail);
   const show=()=>{detail.replaceChildren();const id=picker.value,b=ledger.batches[id],review=ledger.reviews?.[id];if(!b)return;
-   detail.append(E('p','lm-pw-muted',t('تاريخ السريان: ','Effective date: ')+b.effectiveDate+' · '+lmTransportStage(review?.decision||'PENDING')),E('p','',t('سبب التعديل: ','Reason: ')+b.note));
+   detail.append(E('p','lm-pw-muted',t('تاريخ السريان: ','Effective date: ')+b.effectiveDate+' · '+lmTransportStage(review?.decision||'PENDING')+(b.method==='INDIVIDUAL'?' · '+t('قيم فردية جماعية','Individual rates batch'):'')),E('p','',t('سبب التعديل: ','Reason: ')+b.note));
    if(review?.note)detail.append(E('p','lm-pw-muted',t('ملاحظات المراجعة: ','Review notes: ')+review.note));
    if(!admin&&lmTransportAllowed(lmPortalNavigationAccess,'approve')&&ledger.head?.batch===id&&ledger.head.stage==='PENDING'){
     const opts=E('div','lm-pw-actions');opts.append(B(t('اعتماد القيم','Approve rates'),()=>run(async()=>{if(await lmTransportReview(id,'APPROVED','',live))await load();}),true),B(t('إرجاع للمراجعة','Return for review'),()=>run(async()=>{const note=String(window.prompt(t('سبب الإرجاع','Return reason'))||'').trim();if(note&&await lmTransportReview(id,'RETURNED',note,live))await load();})));detail.append(opts);
