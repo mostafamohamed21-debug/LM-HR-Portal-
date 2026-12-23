@@ -118,10 +118,10 @@
   deductions:['تفصيل الاستقطاعات المثبتة في الكشف المعتمد، بما فيها السلف والأقساط؛ لا يُنشئ التقرير أي خصم أو حركة مالية.','Approved register deduction breakdown including loans/installments; no deductions or financial movements are posted.'],
   compare:['المقارنة بين الدورات المؤرشفة المتتالية الفعلية. لا تُعتبر الدورة المفقودة صفرًا.','Actual consecutive archived cycles only. A missing cycle is not zero.'],
   insurance:['اشتراكات من الكشف المعتمد، وليس إقرارًا للتأمينات أو إثبات توريد.','Contributions from approved register, not an insurance filing or remittance receipt.'],
-  slips:['قسائم من النسخة المقفلة؛ صافي الاستحقاق ليس بالضرورة صافي الصرف.','Slips from the locked register; net entitlement may differ from net payable.']
+  slips:['قسائم من النسخة المقفلة؛ اختر الموظفين المطلوبين ثم معاينة وطباعة المحدد. صافي الاستحقاق ليس بالضرورة صافي الصرف.','Select employees, then preview and print selected slips. Net entitlement may differ from net payable.']
  };
  if(closing)Object.assign(notes,closing.notes);
- function printDocument(win,kind,report,rows){
+ function printMarkup(kind,report,rows,embedded=false){
   const esc=escapeHtml,lang=currentLang==='ar'?'ar':'en',label=k=>labels(k,lang),spec=specs[kind],name=t(spec.ar,spec.en),notice=t(...notes[kind]);
   const state=report.testOnly?t('اختبار فقط — غير صالح للصرف','TEST ONLY — NOT PAYABLE'):report.reviewOnly?t('للمراجعة فقط — ليس إقرارًا أو أمر صرف','REVIEW ONLY — NOT A RETURN OR PAYMENT ORDER'):t('نسخة مؤرشفة — للعرض والتوثيق','Archived register — documentation only');
   const coverage=t('الدورات المتحقق منها: ','Verified cycles: ')+report.covered.join(' / ')+(report.missing.length?' · '+t('غير متاحة: ','Unavailable: ')+report.missing.join(' / '):'');
@@ -129,7 +129,22 @@
   const tab=(ks,rs)=>'<table><thead><tr>'+ks.map(k=>'<th>'+esc(label(k))+'</th>').join('')+'</tr></thead><tbody>'+rs.map(r=>'<tr>'+ks.map(k=>'<td>'+esc(String(display(r,k,lang)))+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
   const foot=()=>'<footer>'+esc(notice)+'<p>'+esc(coverage)+'</p><p>'+esc(t('وقت إعداد التقرير: ','Generated: ')+new Date().toLocaleString(lang==='ar'?'ar-EG':'en-GB',{timeZone:'Africa/Cairo'}))+'</p></footer>';
   const slips=kind==='slips'?rows.map(r=>'<section class="slip">'+header()+'<h2>'+esc(r.code+' — '+r.name)+'</h2><p>'+esc(t('مرجع النسخة: ','Revision: ')+r.revision)+'</p><div class="pairs">'+['gross','included','phone','transport','glasses','bonus','meal','overtime','other','deferredGrant','earning','insuranceEmployee','employeeTax','martyrs','penalty','loan','medical','absence','lateness','deductions','netEntitlement','deferredOvertime','net'].map(k=>'<div><span>'+esc(label(k))+'</span><strong>'+esc(String(display(r,k,lang)))+'</strong></div>').join('')+'</div>'+foot()+'</section>').join(''):'';
-  win.document.open();win.document.write('<!doctype html><html lang="'+lang+'" dir="'+(lang==='ar'?'rtl':'ltr')+'"><head><meta charset="utf-8"><title>'+esc(name)+'</title><style>@page{size:A4 '+(kind==='slips'?'portrait':'landscape')+';margin:12mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#111;margin:0;font-size:10pt}header{display:flex;align-items:center;gap:14px;border-bottom:1px solid #888;margin-bottom:12px}header img{max-width:85px;max-height:55px;object-fit:contain}h1{font-size:17pt;margin:4px 0}h2{font-size:13pt}p{margin:5px 0}table{border-collapse:collapse;width:100%;font-size:9pt}thead{display:table-header-group}th,td{padding:5px 4px;border:1px solid #aaa;text-align:start;overflow-wrap:anywhere}th{background:#e9eef4}tr{break-inside:avoid}footer{margin-top:12px;font-size:9pt}.pairs{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}.pairs>div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #ccc;padding:6px;break-inside:avoid}.slip{break-after:page}.slip:last-child{break-after:auto}.test{color:#990000;text-align:center;font-weight:bold}@media print{button{display:none}}</style></head><body><button onclick="window.print()">'+esc(t('طباعة','Print'))+'</button><div class="test">'+(report.testOnly?esc(state):'')+'</div>'+(kind==='slips'?slips:header()+tab([...spec.columns,'revision'],rows.map(r=>({...r,revision:r.revision||report.revision||'—'})))+foot())+'</body></html>');win.document.close();
+  return '<!doctype html><html lang="'+lang+'" dir="'+(lang==='ar'?'rtl':'ltr')+'"><head><meta charset="utf-8"><title>'+esc(name)+'</title><style>@page{size:A4 '+(kind==='slips'?'portrait':'landscape')+';margin:12mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#111;margin:0;font-size:10pt}header{display:flex;align-items:center;gap:14px;border-bottom:1px solid #888;margin-bottom:12px}header img{max-width:85px;max-height:55px;object-fit:contain}h1{font-size:17pt;margin:4px 0}h2{font-size:13pt}p{margin:5px 0}table{border-collapse:collapse;width:100%;font-size:9pt}thead{display:table-header-group}th,td{padding:5px 4px;border:1px solid #aaa;text-align:start;overflow-wrap:anywhere}th{background:#e9eef4}tr{break-inside:avoid}footer{margin-top:12px;font-size:9pt}.pairs{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}.pairs>div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #ccc;padding:6px;break-inside:avoid}.slip{break-after:page}.slip:last-child{break-after:auto}.test{color:#990000;text-align:center;font-weight:bold}@media print{button{display:none}}</style></head><body>'+(embedded?'':'<button onclick="window.print()">'+esc(t('طباعة','Print'))+'</button>')+'<div class="test">'+(report.testOnly?esc(state):'')+'</div>'+(kind==='slips'?slips:header()+tab([...spec.columns,'revision'],rows.map(r=>({...r,revision:r.revision||report.revision||'—'})))+foot())+'</body></html>';
+ }
+ function printDocument(win,kind,report,rows){win.document.open();win.document.write(printMarkup(kind,report,rows));win.document.close();}
+ function previewSlips(report,rows,stillValid,notice){
+  const dialog=document.createElement('dialog'),top=E('div','flex flex-wrap items-center justify-between gap-2'),title=E('h2','text-lg font-bold',t('معاينة قسائم المرتبات — ','Pay slip preview — ')+rows.length+' '+t('موظف','employee(s)')),controls=E('div','flex flex-wrap gap-2'),frame=document.createElement('iframe'),print=E('button','portal-action-btn',t('طباعة المحدد','Print selected')),close=E('button','portal-ghost-btn',t('إغلاق المعاينة','Close preview'));
+  const previous=document.activeElement;
+  dialog.dir=currentLang==='ar'?'rtl':'ltr';dialog.setAttribute('aria-label',title.textContent);
+  dialog.style.cssText='position:fixed;inset:0;margin:auto;width:min(960px,96vw);max-height:94vh;max-width:96vw;background:#101d35;color:#e2e8f0;border:1px solid #285476;border-radius:14px;padding:14px;box-sizing:border-box;overflow:auto';
+  frame.title=t('معاينة القسائم المحددة فقط','Preview selected pay slips only');frame.style.cssText='width:100%;height:72vh;max-height:calc(94vh - 110px);background:white;border:0;border-radius:8px;margin-top:12px';
+  print.type=close.type='button';print.disabled=true;
+  const dismiss=()=>{if(dialog.open)dialog.close();else dialog.remove();};
+  close.onclick=dismiss;dialog.addEventListener('close',()=>{dialog.remove();if(previous?.isConnected)previous.focus();},{once:true});
+  dialog.addEventListener('cancel',e=>{e.preventDefault();dismiss();});
+  frame.onload=()=>{if(stillValid())print.disabled=false;else dismiss();};
+  print.onclick=()=>{if(print.disabled)return;if(!stillValid()){dismiss();notice.textContent=t('تغيّر الكشف أو الصلاحية، أعد اختيار القسائم','Report or permission changed; select slips again');return;}try{frame.contentWindow.focus();frame.contentWindow.print();}catch(e){notice.textContent=t('تعذرت الطباعة، حاول مرة أخرى','Print unavailable; retry');dismiss();}};
+  controls.append(print,close);top.append(title,controls);dialog.append(top,frame);frame.srcdoc=printMarkup('slips',report,rows,true);document.body.append(dialog);dialog.showModal();
  }
  const payKinds={payOT:'overtime',payMilk:'milk',payGrant:'grant'};
  async function requireClosing(kind,action='view'){
@@ -199,7 +214,7 @@
   card.querySelector('p.opacity-70')?.remove();
   lmUnifiedTabsStyle();
   const container=E('section','space-y-3'),bar=E('div','lm-ut-existing'),filters=E('div','lm-dir-filters'),period=E('input','hr-feature-input'),search=E('input','hr-feature-input'),status=E('p','text-sm text-slate-300'),meta=E('p','text-sm text-sky-300'),summary=E('div','lm-dir-kpis'),table=E('div','overflow-x-auto'),pager=E('div','flex flex-wrap items-center gap-2'),actions=E('div','flex flex-wrap gap-2');
-  const uid=portalAuth.currentUser?.uid;let kind='tax',seq=0,report=null,page=0,working=false;
+  const uid=portalAuth.currentUser?.uid;let kind='tax',seq=0,report=null,page=0,working=false,slipBusy=false;const slipCodes=new Set();
   const current=()=>card.isConnected&&hrActivePage==='reports'&&portalAuth.currentUser?.uid===uid&&allowed();
   const button=(text,fn,primary=false)=>{const b=E('button',primary?'portal-action-btn':'portal-ghost-btn',text);b.type='button';b.onclick=fn;return b;};
   const pLabel=E('label',''),qLabel=E('label','',t('بحث بالكود أو الاسم','Search employee code or name'));qLabel.append(search);search.type='search';
@@ -211,17 +226,35 @@
   const blankTemplate=button(t('نموذج المستندات Excel','Excel evidence template'),()=>{try{if(closing?.headers[kind])downloadTemplate(kind);}catch(e){status.textContent=e.message;}});blankTemplate.hidden=true;
   const excel=button(t('تصدير Excel','Export Excel'),()=>void output(false,false,true));
   const deptTemplate=button(t('نموذج إدارات الكشف Excel','Department mapping template Excel'),()=>void output(false,true));deptTemplate.hidden=true;
-  const noData=()=>{report=null;summary.replaceChildren();table.replaceChildren();pager.replaceChildren();actions.hidden=true;meta.textContent='';};
+  const slipTools=E('div','flex flex-wrap items-center gap-2'),slipCount=E('span','text-sm text-sky-200'),pageSelect=button(t('تحديد هذه الصفحة','Select this page'),()=>togglePage()),clearSlips=button(t('إلغاء التحديد','Clear selection'),()=>{slipCodes.clear();draw();}),slipPrint=button(t('معاينة وطباعة المحدد','Preview and print selected'),()=>void output(true),true);
+  slipTools.append(slipCount,pageSelect,clearSlips,slipPrint);slipTools.hidden=true;slipPrint.disabled=true;slipCount.setAttribute('aria-live','polite');
+  const noData=()=>{report=null;slipCodes.clear();slipTools.hidden=true;slipPrint.disabled=true;summary.replaceChildren();table.replaceChildren();pager.replaceChildren();actions.hidden=true;meta.textContent='';};
   const invalidate=()=>{seq++;working=false;noData();status.textContent=t(...(notes[kind]||['','']));loadButton.disabled=false;};
   const labelPeriod=()=>{const old=period.value;period.type=['annual','settlement'].includes(kind)?'number':'month';if(['annual','settlement'].includes(kind)){period.min='1900';period.max='2199';period.step='1';period.value=monthOK(old)?old.slice(0,4):String(old||lmPayCurrentMonth()).slice(0,4);}else{period.removeAttribute('min');period.removeAttribute('max');period.removeAttribute('step');period.value=monthOK(old)?old:/^\d{4}$/.test(old)?old+'-12':lmPayCurrentMonth();}pLabel.replaceChildren(document.createTextNode(['annual','settlement'].includes(kind)?t('السنة','Year'):t('دورة المرتبات','Payroll cycle')),period);};
   const selectedRows=()=>report?filter(report.rows,search.value):[];
+  const chosenSlips=()=>report?.rows.filter(r=>slipCodes.has(String(r.code)))||[];
+  const visibleRows=()=>selectedRows().slice(page*25,(page+1)*25);
+  const selectionKey=()=>JSON.stringify([...slipCodes].sort());
+  function togglePage(){if(!report||kind!=='slips'||!canExport()||!current())return;const rows=visibleRows();if(!rows.length)return;const all=rows.every(r=>slipCodes.has(String(r.code)));for(const r of rows){const c=String(r.code);if(all)slipCodes.delete(c);else slipCodes.add(c);}draw();}
+  function slipCheckbox(r){const box=E('input','accent-sky-400');box.type='checkbox';const c=String(r.code);box.checked=slipCodes.has(c);box.setAttribute('aria-label',t('تحديد قسيمة الموظف ','Select pay slip for ')+c+' — '+r.name);box.onchange=()=>{if(!current()||kind!=='slips'||!report||!canExport())return;if(box.checked)slipCodes.add(c);else slipCodes.delete(c);updateSlipTools();};return box;}
+  function updateSlipTools(){
+   const enabled=kind==='slips'&&!!report&&canExport()&&!report.errors?.length;
+   slipTools.hidden=!enabled;printing.hidden=kind==='slips';
+   if(!enabled){slipPrint.disabled=true;return;}
+   const count=chosenSlips().length,rows=visibleRows(),within=selectedRows().filter(r=>slipCodes.has(String(r.code))).length;
+   slipCount.textContent=t('الموظفون المحددون: ','Selected employees: ')+count+(count>within?' · '+t('خارج نتائج البحث الحالية: ','Outside current search: ')+(count-within):'');
+   slipPrint.textContent=t('معاينة وطباعة المحدد','Preview and print selected')+' ('+count+')';slipPrint.disabled=!count||slipBusy;
+   pageSelect.disabled=!rows.length||slipBusy;pageSelect.textContent=rows.length&&rows.every(r=>slipCodes.has(String(r.code)))?t('إلغاء تحديد هذه الصفحة','Deselect this page'):t('تحديد هذه الصفحة','Select this page');
+   clearSlips.disabled=!count||slipBusy;
+  }
   function draw(){
    if(!current()){noData();return;}if(!report)return;const rows=selectedRows(),spec=specs[kind],pages=Math.max(1,Math.ceil(rows.length/25));page=Math.min(Math.max(0,page),pages-1);
    const lang=currentLang==='ar'?'ar':'en';
    lmDirectorKPIs(summary,spec.totals.map(k=>[labels(k,lang),lmPayMoney(sum(rows.filter(r=>Number.isFinite(r[k])),k))]));
-   lmDirectorTable(table,spec.columns.map(k=>labels(k,lang)),rows.slice(page*25,(page+1)*25).map(r=>spec.columns.map(k=>display(r,k,lang))));
+   const selectable=kind==='slips'&&canExport()&&!report.errors?.length;
+   lmDirectorTable(table,[...(selectable?[t('تحديد','Select')]:[]),...spec.columns.map(k=>labels(k,lang))],visibleRows().map(r=>[...(selectable?[slipCheckbox(r)]:[]),...spec.columns.map(k=>display(r,k,lang))]));
    pager.replaceChildren(button(t('السابق','Previous'),()=>{page--;draw();}),E('span','text-sm',String(page+1)+' / '+pages+' · '+rows.length),button(t('التالي','Next'),()=>{page++;draw();}));
-   actions.hidden=!canExport()||!rows.length||!!report.errors?.length;for(const b of [printing,exporting,excel,deptTemplate]){b.disabled=!canExport()||!!report.errors?.length;b.title=!canExport()?t('لا تملك صلاحية تصدير التقارير','Report export permission required'):report.errors?.length?t('راجع السجلات غير المتاحة قبل التصدير','Resolve unavailable records before exporting'):'';}deptTemplate.hidden=!['dept','termination'].includes(kind)||!report.templateRows?.length;deptTemplate.textContent=kind==='termination'?t('نموذج مطابقة التسويات Excel','Settlement evidence template Excel'):t('نموذج إدارات الكشف Excel','Department mapping template Excel');printing.textContent=kind==='slips'?t('طباعة قسائم النتائج','Print selected pay slips'):t('طباعة النتائج','Print results');
+   actions.hidden=!canExport()||!rows.length||!!report.errors?.length;for(const b of [printing,exporting,excel,deptTemplate]){b.disabled=!canExport()||!!report.errors?.length;b.title=!canExport()?t('لا تملك صلاحية تصدير التقارير','Report export permission required'):report.errors?.length?t('راجع السجلات غير المتاحة قبل التصدير','Resolve unavailable records before exporting'):'';}deptTemplate.hidden=!['dept','termination'].includes(kind)||!report.templateRows?.length;deptTemplate.textContent=kind==='termination'?t('نموذج مطابقة التسويات Excel','Settlement evidence template Excel'):t('نموذج إدارات الكشف Excel','Department mapping template Excel');printing.textContent=t('طباعة النتائج','Print results');exporting.textContent=kind==='slips'?t('CSV — نتائج البحث','CSV — search results'):'CSV';excel.textContent=kind==='slips'?t('Excel — نتائج البحث','Excel — search results'):t('تصدير Excel','Export Excel');updateSlipTools();
   }
   async function load(){
    const n=++seq,choice=kind,selection=period.value;working=true;noData();loadButton.disabled=true;status.textContent=t('جاري التحقق من النسخ المؤرشفة...','Verifying archived revisions...');
@@ -257,18 +290,21 @@
    finally{if(valid()){working=false;loadButton.disabled=false;}}
   }
   async function output(print,template=false,xlsx=false){
-   if(working||!report||report.errors?.length||!canExport()||!current())return;const n=seq,choice=kind,selected=report,query=search.value,rows=selectedRows();
-   const exportReport=portalIsAdmin()?{...selected,reviewOnly:true}:selected;if(!rows.length)return;
-   if(print&&choice==='slips'&&rows.length>20&&!window.confirm(t('طباعة '+rows.length+' قسيمة؟','Print '+rows.length+' pay slips?')))return;
-   const win=print?window.open('','_blank'):null;if(print&&!win){status.textContent=t('اسمح بفتح نافذة الطباعة','Allow the print popup');return;}
+   if(working||!report||report.errors?.length||!canExport()||!current())return;const n=seq,choice=kind,selected=report,query=search.value,slipOutput=print&&choice==='slips',key=selectionKey(),rows=slipOutput?chosenSlips():selectedRows();
+   const exportReport=portalIsAdmin()?{...selected,reviewOnly:true}:selected;
+   if(!rows.length||slipOutput&&slipBusy)return;
+   const valid=()=>current()&&canExport()&&seq===n&&kind===choice&&report===selected&&(slipOutput?key===selectionKey():search.value===query);
+   const win=print&&!slipOutput?window.open('','_blank'):null;if(print&&!slipOutput&&!win){status.textContent=t('اسمح بفتح نافذة الطباعة','Allow the print popup');return;}
+   if(slipOutput){slipBusy=true;updateSlipTools();}
    try{
-    if(await requireReport('export')!==uid||!current()||seq!==n||kind!==choice||report!==selected||search.value!==query)throw Error('ACCESS_DENIED_OR_REPORT_CHANGED');
+    if(await requireReport('export')!==uid||!valid())throw Error('ACCESS_DENIED_OR_REPORT_CHANGED');
     if(closing?.specs[choice])await requireClosing(choice,'export');
     // Recheck archive metadata before releasing a printable/downloadable copy.
     for(const m of selected.covered){const live=await lmPayArchiveMetadata(m);if(!live||live.testOnly!==selected.testOnly||JSON.stringify(selected.versions[m])!==JSON.stringify([live.batch,live.sourceVersion,live.draftVersion]))throw Error('ARCHIVE_CHANGED');}
     if(selected.revalidate)await selected.revalidate();
-    if(await requireReport('export')!==uid||!current()||seq!==n||report!==selected||search.value!==query)throw Error('ACCESS_DENIED_OR_REPORT_CHANGED');
+    if(await requireReport('export')!==uid||!valid())throw Error('ACCESS_DENIED_OR_REPORT_CHANGED');
     if(template){if(!['dept','termination'].includes(choice))throw Error('INVALID_TEMPLATE');downloadTemplate(choice,selected.templateRows);}
+    else if(slipOutput)previewSlips(exportReport,rows,valid,status);
     else if(print)printDocument(win,choice,exportReport,rows);
     else if(xlsx){
      if(!root.XLSX)throw Error('EXCEL_LIBRARY_UNAVAILABLE');
@@ -280,10 +316,11 @@
     }
     else{const blob=new Blob([csv(choice,exportReport,rows,currentLang)],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(selected.testOnly?'TEST_':'')+'payroll_'+choice+'_'+selected.period+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);}
    }catch(e){if(win)win.close();if(current())status.textContent=t('تعذر التصدير: ','Export failed: ')+(e.code||e.message);}
+   finally{if(slipOutput){slipBusy=false;if(current())updateSlipTools();}}
   }
   bar.setAttribute('role','tablist');bar.style.flexWrap='wrap';bar.style.overflowX='visible';bar.style.gap='8px';
   function tabs(){bar.replaceChildren();for(const [key,v] of Object.entries(specs)){if(!closingAllowed(key))continue;const b=button(t(v.ar,v.en),()=>{if(kind===key)return;kind=key;file.value='';fileLabel.hidden=!closing?.headers[key];blankTemplate.hidden=fileLabel.hidden;labelPeriod();invalidate();tabs();});b.className='lm-ut-button';b.style.whiteSpace='normal';b.style.flex='1 1 145px';b.style.minWidth='0';b.style.textAlign='center';b.style.padding='10px 12px';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(key===kind));bar.append(b);}}
-  labelPeriod();tabs();filters.append(pLabel,qLabel,loadButton,fileLabel,blankTemplate);actions.append(printing,exporting,excel,deptTemplate);actions.hidden=true;
+  labelPeriod();tabs();filters.append(pLabel,qLabel,loadButton,fileLabel,blankTemplate,slipTools);actions.append(printing,exporting,excel,deptTemplate);actions.hidden=true;
   container.append(bar,filters,status,meta,summary,table,pager,actions);
   period.onchange=()=>{file.value='';invalidate();};file.onchange=invalidate;search.oninput=()=>{page=0;draw();};status.textContent=t(...notes[kind]);card.append(container);
  }

@@ -38,3 +38,31 @@ test('index loads report script after the existing app',()=>{const html=fs.readF
 test('deductions tab switches and loads; report tabs wrap without horizontal scrolling',async()=>{const h=ui({admin:true});const tabs=h.panel.children[0];assert.equal(tabs.style.flexWrap,'wrap');assert.equal(tabs.style.overflowX,'visible');const b=tabs.children.find(x=>x.textContent==='الاستقطاعات والسلف');assert.ok(b);b.onclick();h.panel.children[1].children[2].onclick();await tick();assert.equal(h.panel.children[5].children[0].rows.length,1);assert.equal(h.panel.children[7].hidden,false);});
 
 test('report center keeps the existing admin audit category and wraps main sections',()=>{const h=ui({admin:true}),heading=node('h2','','الرقابة الإدارية'),open=node('button','','فتح سجل الرقابة'),audit={querySelector:s=>s==='h2,h3'?heading:open},host={querySelector:()=>audit},styles=[];Object.assign(h.ctx.document,{getElementById:id=>id==='hr-reports-view'?host:styles.find(x=>x.id===id)||null,createElement:tag=>node(tag),head:{append:s=>styles.push(s)}});h.ctx.lmReportsCenter();assert.equal(heading.textContent,'سجل الرقابة الإدارية');assert.equal(open.textContent,'فتح سجل الرقابة الإدارية');assert.match(styles[0].textContent,/repeat\(4,minmax\(0,1fr\)\)/);assert.equal(styles.length,1)});
+
+async function slipsUI({admin=true,exporter=true,count=30,testOnly=false}={}){
+ const h=ui({admin,exporter}),dialogs=[],printed=[];let browserMessages=0;
+ const base=h.a.rows['128'];h.a.meta.testOnly=testOnly;h.a.rows=Object.fromEntries(Array.from({length:count},(_,i)=>[String(1001+i),{...base,name:'موظف رقم '+(1001+i)}]));
+ const active={isConnected:true,focus(){}};
+ const createElement=tag=>{
+  const n=node(tag);n.listeners={};n.addEventListener=(type,fn)=>{n.listeners[type]=fn};n.remove=()=>{n.isConnected=false};
+  if(tag==='dialog'){n.showModal=()=>{n.open=true};n.close=()=>{n.open=false;n.listeners.close?.()}}
+  if(tag==='iframe')n.contentWindow={focus(){},print(){printed.push(n.srcdoc)}};
+  return n;
+ };
+ Object.assign(h.ctx.document,{createElement,activeElement:active,body:{append:d=>dialogs.push(d)}});
+ Object.assign(h.ctx,{URL,location:{href:'https://example.test/index.html'},escapeHtml:x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'),window:{confirm:()=>{browserMessages++;throw Error('Unexpected confirm')},open:()=>{browserMessages++;throw Error('Unexpected popup')}}});
+ h.panel.children[0].children.find(x=>x.textContent==='قسائم المرتبات').onclick();h.panel.children[1].children[2].onclick();await tick();
+ const tools=h.panel.children[1].children[5],rows=()=>h.panel.children[5].children[0].rows,search=q=>{const input=h.panel.children[1].children[1].children[0];input.value=q;input.oninput()};
+ const check=(i,value=true)=>{const box=rows()[i][0];box.checked=value;box.onchange()};
+ const preview=async()=>{tools.children[3].onclick();await tick();return dialogs.at(-1)};
+ return {...h,tools,rows,search,check,preview,dialogs,printed,get browserMessages(){return browserMessages}};
+}
+const slipIDs=html=>[...html.matchAll(/<h2>(\d+) — /g)].map(m=>m[1]);
+test('pay slips initially select nobody and cannot print all by default',async()=>{const h=await slipsUI();assert.equal(h.tools.hidden,false);assert.equal(h.tools.children[3].disabled,true);assert.equal(h.rows().length,25);assert.ok(h.rows().every(r=>!r[0].checked));await h.preview();assert.equal(h.dialogs.length,0);assert.equal(h.browserMessages,0)});
+test('single employee preview contains exactly one pay slip and print is in-page',async()=>{const h=await slipsUI();h.check(1);const d=await h.preview();assert.ok(d.open);const iframe=d.children[1],controls=d.children[0].children[1];assert.deepEqual(slipIDs(iframe.srcdoc),['1002']);assert.equal(h.browserMessages,0);assert.equal(controls.children[0].disabled,true);iframe.onload();assert.equal(controls.children[0].disabled,false);controls.children[0].onclick();assert.equal(h.printed.length,1);assert.deepEqual(slipIDs(h.printed[0]),['1002']);controls.children[1].onclick();assert.equal(d.isConnected,false)});
+test('multi-selection survives search and pagination without adding unselected results',async()=>{const h=await slipsUI();h.check(0);h.panel.children[6].children[2].onclick();h.check(0);h.search('1030');h.check(0);assert.match(h.tools.children[0].textContent,/3.*2/);const d=await h.preview();assert.deepEqual(slipIDs(d.children[1].srcdoc),['1001','1026','1030']);assert.equal(h.browserMessages,0)});
+test('select-page deliberately selects 25, can deselect and clear; no large-batch browser warning',async()=>{const h=await slipsUI();h.tools.children[1].onclick();assert.ok(h.rows().every(r=>r[0].checked));const d=await h.preview();assert.equal(slipIDs(d.children[1].srcdoc).length,25);assert.equal(h.browserMessages,0);d.children[0].children[1].children[1].onclick();h.tools.children[1].onclick();assert.equal(h.tools.children[3].disabled,true);h.check(0);h.tools.children[2].onclick();assert.equal(h.tools.children[3].disabled,true)});
+test('selection clears on changing archive month or reloading report',async()=>{const h=await slipsUI();h.check(0);h.panel.children[1].children[2].onclick();await tick();assert.equal(h.tools.children[3].disabled,true);h.check(0);const period=h.panel.children[1].children[0].children[1];period.value='2026-11';period.onchange();assert.equal(h.tools.hidden,true);assert.equal(h.tools.children[3].disabled,true)});
+test('view-only delegated account cannot select or print pay slips',async()=>{const h=await slipsUI({admin:false,exporter:false});assert.equal(h.tools.hidden,true);assert.equal(h.rows()[0][0],'1001');await h.preview();assert.equal(h.dialogs.length,0)});
+test('archive change during selection validation prevents opening preview',async()=>{const h=await slipsUI();h.check(0);h.a.meta.draftVersion=3;await h.preview();assert.equal(h.dialogs.length,0);assert.match(h.panel.children[2].textContent,/ARCHIVE_CHANGED/)});
+test('test-cycle mark is preserved and preview excludes unselected names',async()=>{const h=await slipsUI({testOnly:true});h.check(4);const d=await h.preview();assert.match(d.children[1].srcdoc,/اختبار فقط/);assert.deepEqual(slipIDs(d.children[1].srcdoc),['1005']);assert.doesNotMatch(d.children[1].srcdoc,/موظف رقم 1006/)});
