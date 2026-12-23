@@ -11708,17 +11708,19 @@ async function lmPayArchiveWorkspace(s){
   const search=E('input','hr-feature-input'),table=E('div','overflow-x-auto'),nav=E('div','lm-pw-actions');search.placeholder=t('بحث بالكود أو الاسم','Search code or name');detail.append(search,table,nav);let page=0;
   const render=()=>{const q=search.value.trim().toLowerCase(),filtered=rows.filter(r=>!q||String(r.code).includes(q)||r.displayName.toLowerCase().includes(q)),count=Math.max(1,Math.ceil(filtered.length/25));page=Math.max(0,Math.min(page,count-1));lmDirectorTable(table,columns,filtered.slice(page*25,(page+1)*25).map(map));nav.replaceChildren(B(t('السابق','Previous'),()=>{page--;render();}),E('span','lm-pw-muted',(page+1)+' / '+count+' · '+filtered.length),B(t('التالي','Next'),()=>{page++;render();}));};search.oninput=()=>{page=0;render();};render();
  }
+ const close=()=>{if(!alive()||s.paymentBusy)return;detailSeq++;detail.replaceChildren();};
+ const closeButton=()=>B(t('إغلاق الكشف','Close register'),close);
  const open=async entry=>{
-  const n=++detailSeq;s.archiveMonth=entry.month;detail.replaceChildren(E('p','lm-pw-muted',t('جارٍ تحميل الكشف...','Loading register...')));
+  const n=++detailSeq;s.archiveMonth=entry.month;detail.replaceChildren(closeButton(),E('p','lm-pw-muted',t('جارٍ تحميل الكشف...','Loading register...')));
   try{
    await lmPayArchiveRequire();if(!alive()||n!==detailSeq)return;
    if(entry.legacy){
     const rows=lmPayWorkspacePublishedRows(published,entry.month).map(r=>({...r,displayName:lmPayrollLocalizedName(r.code,{},identities)}));
-    detail.replaceChildren(E('h3','lm-pw-heading',lmPayWorkspaceMonthLabel(entry.month)),E('p','lm-pw-notice',t('سجل منشور سابق — لا يوجد إثبات اعتماد وتصدير مطابق؛ للعرض فقط.','Historical publication — no matching final approval/export receipt; read only.')));
+    detail.replaceChildren(closeButton(),E('h3','lm-pw-heading',lmPayWorkspaceMonthLabel(entry.month)),E('p','lm-pw-notice',t('سجل منشور سابق — لا يوجد إثبات اعتماد وتصدير مطابق؛ للعرض فقط.','Historical publication — no matching final approval/export receipt; read only.')));
     drawRegister(rows,[t('الكود','Code'),t('الموظف','Employee'),t('الشامل','Gross'),t('الصافي','Net')],r=>[r.code,r.displayName,lmPayMoney(r.gross),lmPayMoney(r.net)]);return;
    }
    const data=await lmPayArchiveFinal(entry.month);if(!alive()||n!==detailSeq)return;
-   const {meta,rows,draft}=data;detail.replaceChildren(E('h3','lm-pw-heading',lmPayWorkspaceMonthLabel(meta.month)+(meta.testOnly?' · '+t('اختبار فقط','TEST ONLY'):'')),E('p','lm-pw-notice',t('كشف معتمد ومقفل — للعرض فقط','Approved, locked register — read only')+' · '+meta.start+' — '+meta.end));
+   const {meta,rows,draft}=data;detail.replaceChildren(closeButton(),E('h3','lm-pw-heading',lmPayWorkspaceMonthLabel(meta.month)+(meta.testOnly?' · '+t('اختبار فقط','TEST ONLY'):'')),E('p','lm-pw-notice',t('كشف معتمد ومقفل — للعرض فقط','Approved, locked register — read only')+' · '+meta.start+' — '+meta.end));
    if(!s.admin&&lmPayrollCycleAccess(lmPortalNavigationAccess,'export')){
     detail.append(B(t('إعادة تصدير الكشف المعتمد','Re-export approved register'),async()=>{if(s.paymentBusy||!alive())return;s.paymentBusy=true;try{const x=await lmPayArchiveFinal(meta.month,'export');if(alive()&&n===detailSeq)lmPayFinalRegisterDownload(meta.month,x.meta.batch,x.final,x.rows,x.draft.deferOvertime===true,x.meta.testOnly,x.identities);}catch(e){say(e.message,true);}finally{s.paymentBusy=false;}},true));
    }
@@ -11738,7 +11740,7 @@ async function lmPayArchiveWorkspace(s){
    }
    const mapped=Object.entries(rows).map(([code,r])=>({code,displayName:lmPayrollLocalizedName(code,r,data.identities),gross:r.input.gross,tax:r.calc.tax,net:lmPayCycleCash(r,draft.deferOvertime===true).net}));
    drawRegister(mapped,[t('الكود','Code'),t('الموظف','Employee'),t('الشامل','Gross'),t('ضريبة الدخل','Income tax'),t('الصافي المستحق','Net payable')],r=>[r.code,r.displayName,lmPayMoney(r.gross),lmPayMoney(r.tax),lmPayMoney(r.net)]);
-  }catch(e){if(alive()&&n===detailSeq)detail.replaceChildren(E('p','text-amber-300',t('تعذر التحقق من السجل: ','Unable to verify archive: ')+(e.code||e.message)));}
+  }catch(e){if(alive()&&n===detailSeq)detail.replaceChildren(closeButton(),E('p','text-amber-300',t('تعذر التحقق من السجل: ','Unable to verify archive: ')+(e.code||e.message)));}
  };
  try{
   const uid=await lmPayArchiveRequire(),[receipts,finals,pay,ids]=await Promise.all([val('payroll_cycle_exports'),val('payroll_cycle_final'),val('payroll_published'),lmPayrollReadIdentityDirectory()]);
@@ -11751,7 +11753,7 @@ async function lmPayArchiveWorkspace(s){
   say(t('الدورات: ','Cycles: ')+entries.length+(unverified?' · '+t('سجلات غير متطابقة لم تُعرض: ','Unverified receipts not displayed: ')+unverified:''));
   const dateText=n=>Number.isFinite(n)?new Date(n).toLocaleString(currentLang==='ar'?'ar-EG':'en-GB',{timeZone:'Africa/Cairo',dateStyle:'short',timeStyle:'short'}):'—';
   lmDirectorTable(list,[t('الدورة','Cycle'),t('النوع','Type'),t('تاريخ الاعتماد النهائي','Final approval date'),t('تاريخ الأرشفة / التصدير','Archive / export date'),t('عرض','View')],entries.map(e=>[lmPayWorkspaceMonthLabel(e.month),e.legacy?t('منشورة سابقًا','Historical publication'):e.testOnly?t('دورة اختبار','Test cycle'):t('دورة معتمدة','Approved cycle'),dateText(e.finalAt),dateText(e.exportedAt),B(t('عرض الكشف','View register'),()=>{if(!s.paymentBusy)void open(e);})]));
-  const chosen=entries.find(x=>x.month===s.archiveMonth);if(chosen)void open(chosen);
+  // The archived register stays collapsed until an explicit View register click.
  }catch(e){say(t('تعذر تحميل الدورات المؤرشفة: ','Unable to load archived cycles: ')+(e.code||e.message),true);}
 }
 
