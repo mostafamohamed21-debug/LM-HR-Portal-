@@ -4183,6 +4183,60 @@ async function lmSyncChatPilot(){
  for(const [sender,requests] of Object.entries(rs.val()||{})){if(!active[sender]&&sender!==adminUid)continue;for(const [id,req] of Object.entries(requests||{})){const target=directory[req.targetCode]?.uid;if(!target||target===sender||(!active[target]&&target!==adminUid))continue;const expected='direct_'+[sender,target].sort().map(encode).join('_');if(id!==expected)continue;const old=existing[id];if(old&&(old.type!=='direct'||Object.keys(old.members||{}).length!==2||old.members[sender]!==true||old.members[target]!==true))continue;if(!old)updates['lacto_connect/conversations/'+id]={type:'direct',members:{[sender]:true,[target]:true}};updates['lacto_connect/inbox/'+sender+'/'+id]=true;updates['lacto_connect/inbox/'+target+'/'+id]=true;updates['lacto_connect/direct_requests/'+sender+'/'+id]=null;}}
  await db.ref().update(updates);return ids.length;
 }
+// Privileged ESS Auth operations run only through the local, authenticated Admin SDK service.
+const LM_ESS_ACCOUNT_BRIDGE='http://127.0.0.1:4372';
+function lmEssBridgeError(e){const t=hrText,code=String(e?.message||'');const map={
+ ACCOUNT_CHANGED:t('تغير ربط الحساب، أعد المطابقة.','The account binding changed; reconcile again.'),
+ ACCOUNT_CONFLICT:t('تعارض في ربط الحساب؛ لن يتم تعديل الهوية.','Account binding conflict; identity will not be modified.'),
+ LOGIN_ALIAS_OCCUPIED:t('بريد الدخول الداخلي مرتبط بحساب آخر؛ يلزم فحص إداري.','The internal sign-in address belongs to another account; review required.'),
+ AUTH_ALREADY_EXISTS:t('حساب تسجيل الدخول موجود بالفعل؛ أعد المطابقة.','Authentication account already exists; reconcile again.'),
+ AUTH_MISSING:t('حساب تسجيل الدخول محذوف؛ أعد المطابقة.','Authentication account is missing; reconcile again.'),
+ AUTH_DISABLED:t('تسجيل الدخول معطّل، فعّله أولاً.','Sign-in is disabled; enable it first.'),
+ EMAIL_MISSING:t('لا يوجد عنوان دخول لهذا الحساب؛ يلزم فحص إداري.','This account lacks a sign-in address; review required.'),
+ RESTORED_RETRY_LINK:t('تمت استعادة الهوية القديمة لكن تعذر توليد الرابط. أعد المطابقة ثم اطلب رابط استعادة.','Old identity restored, but link creation failed. Reconcile and request a recovery link.'),
+ REISSUE_RETRY_LINK:t('تم إبطال كلمة المرور السابقة، لكن تعذر إصدار الرابط. اطلب رابط استعادة جديد.','Old password was invalidated, but link creation failed. Request a new recovery link.'),
+ ENABLED_REFRESH:t('أزيل التعطيل؛ أعد المطابقة لمراجعة الحالة.','Sign-in enabled; reconcile again.'),
+ AUTH_INVALID:t('أعد تسجيل الدخول إلى البورتال.','Sign into the Portal again.'),
+ ADMIN_REQUIRED:t('هذه العملية للأدمن فقط.','Only the administrator may perform this action.'),
+ RECOVERY_FAILED:t('تعذرت عملية الاستعادة؛ راجع اتصال الخدمة وصلاحيات Firebase.','Recovery failed; check the service and Firebase access.'),
+ SERVICE_UNAVAILABLE:t('تعذر الاتصال بخدمة الحسابات؛ راجع إعدادها وصلاحياتها.','Account service unavailable; check setup and permissions.')
+ };return map[code]||t('خدمة إدارة الحسابات المحلية غير متصلة أو تعذر التحقق. الحالات الظاهرة من السجل فقط.','Local account service is offline or verification failed. Statuses are registry-only.');
+}
+async function lmEssAccountBridge(action,data){
+ if(!portalIsAdmin()||!['check','recover'].includes(action))throw Error('ADMIN_REQUIRED');
+ const user=portalAuth.currentUser,token=await user.getIdToken();
+ if(!portalIsAdmin()||portalAuth.currentUser?.uid!==user.uid)throw Error('AUTH_INVALID');
+ const response=await fetch(LM_ESS_ACCOUNT_BRIDGE+'/api/ess/accounts/'+action,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(data),cache:'no-store',signal:AbortSignal.timeout(30000)});
+ const result=await response.json();
+ if(!response.ok)throw Error(result.error||'SERVICE_UNAVAILABLE');
+ if(!portalIsAdmin()||portalAuth.currentUser?.uid!==user.uid)throw Error('AUTH_INVALID');
+ return result;
+}
+function lmEssRecoveryDialog(result,code){
+ const t=hrText,d=document.createElement('dialog');d.dir=currentLang==='ar'?'rtl':'ltr';d.style.cssText='width:min(540px,94vw);border:1px solid #24547c;border-radius:18px;background:#101d35;color:#e2e8f0;padding:22px';
+ const title=document.createElement('h2');title.className='font-bold text-sky-300 mb-3';title.textContent=t('رابط استعادة كلمة المرور — موظف ','Password recovery link — employee ')+code;
+ const detail=document.createElement('p');detail.className='mb-3';detail.textContent=t('اسم الدخول: ','Sign-in address: ')+result.email+' · '+t('سلّم الرابط للموظف بصورة خاصة. سيختار كلمة مروره بنفسه، ثم يدخل بالكود وعنوان الدخول.','Share the link privately with the employee. They choose their password, then sign in with the code and address.')+(result.accountStatus==='Suspended'?' '+t('الحساب ما زال موقوفاً في سجل ESS.','The ESS account remains suspended.'):'')+(result.auditWarning?' '+t('راجع اكتمال سجل الرقابة؛ سجل بدء العملية محفوظ.','Review audit completion; operation start was recorded.'):'');
+ const link=document.createElement('textarea');link.readOnly=true;link.rows=3;link.className='w-full p-3 rounded-xl bg-slate-900 mb-3';link.dir='ltr';link.value=result.link;
+ const copy=document.createElement('button');copy.type='button';copy.className='portal-action-btn m-2 p-2';copy.textContent=t('نسخ الرابط','Copy link');copy.onclick=async()=>{try{await navigator.clipboard.writeText(link.value);copy.textContent=t('تم النسخ','Copied');}catch(_){link.select();}};
+ const close=document.createElement('button');close.type='button';close.className='portal-ghost-btn m-2 p-2';close.textContent=t('إغلاق','Close');close.onclick=()=>d.close();
+ d.addEventListener('close',()=>{link.value='';d.remove();});d.append(title,detail,link,copy,close);document.body.append(d);d.showModal();
+}
+async function lmEssRecoverAccount(row,uid,action,button){
+ if(!portalIsAdmin()||button.disabled)return;const actor=portalAuth.currentUser.uid,t=hrText;
+ button.disabled=true;
+ try{
+  const question=action==='restore'?t('استعادة حساب تسجيل الدخول المحذوف بنفس هويته القديمة وإصدار رابط استعادة خاص؟ سيُنشأ عنوان دخول داخلي جديد إذا كان الحساب محذوفاً.','Restore the deleted sign-in account using its original UID and issue a private recovery link? A new internal login address will be used.'):action==='enable'?t('إزالة تعطيل تسجيل الدخول دون تغيير حالة سجل ESS؟','Enable sign-in without changing the ESS registry status?'):action==='reissue'?t('إبطال كلمة المرور السابقة وإلغاء تجديد الجلسات وإصدار رابط خاص جديد؟ إذا أردت منع الوصول فوراً، أوقف الحساب أولاً.','Invalidate the old password, revoke refresh tokens, and issue a new private link? Suspend the account first if immediate access blocking is needed.'):t('إصدار رابط خاص لإعادة تعيين كلمة المرور دون إرسال بريد؟','Generate a private password reset link without sending an email?');
+  if(!await lmDialog(question+' — '+row.code+' '+row.name,true))return;
+  const result=await lmEssAccountBridge('recover',{code:row.code,expectedUid:uid,action});
+  if(!portalIsAdmin()||portalAuth.currentUser?.uid!==actor)return;
+  if(action==='enable')await lmDialog(t('تم إزالة تعطيل تسجيل الدخول. لم تتغير حالة ESS.','Sign-in enabled. ESS status unchanged.'));
+  else if(typeof result.link==='string'&&result.link.startsWith('https://'))lmEssRecoveryDialog(result,row.code);
+  else throw Error('RECOVERY_FAILED');
+  await lmEssAccountsOpen();
+ }catch(e){if(portalIsAdmin()&&portalAuth.currentUser?.uid===actor){await lmDialog(lmEssBridgeError(e));await lmEssAccountsOpen();}}
+ finally{if(button.isConnected)button.disabled=false;}
+}
+
 async function lmEssAccountsOpen(){
  if(!portalIsAdmin())return;
  const host=document.getElementById('lm-ess-account-panel');if(!host)return;
@@ -4193,25 +4247,44 @@ async function lmEssAccountsOpen(){
  if(!portalIsAdmin()||!host.isConnected)return;
  const accounts=as.val()||{},employees=es.val()||{},invites=vs.val()||{};
  const field=(e,...keys)=>{const m=Object.fromEntries(Object.entries(e||{}).map(([k,v])=>[k.trim().toLowerCase(),v]));return String(keys.map(k=>m[k.toLowerCase()]).find(v=>v!=null&&v!=='')||'');};
- const rows=Object.entries(employees).map(([code,e])=>({code,name:field(e,ar?'اسم الموظف':'emp_name _en','اسم الموظف','name'),dept:field(e,ar?'الإدارة':'department','الإدارة'),status:accounts[code]?.status|| (accounts[code]?'Unknown':invites[code]?.status==='Pending'?'Pending':'None')}));
+ const rows=Object.entries(employees).map(([code,e])=>({code,name:field(e,ar?'اسم الموظف':'emp_name _en','اسم الموظف','name'),dept:field(e,ar?'الإدارة':'department','الإدارة'),status:accounts[code]?.status|| (accounts[code]?'Unknown':invites[code]?.status==='Pending'?'Pending':'None'),verification:accounts[code]?'UNVERIFIED':''}));
  host.innerHTML='<div class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4" id="lm-ess-counts"></div><div class="flex flex-wrap gap-2 mb-3"><input id="lm-ess-search" class="hr-feature-input" placeholder="'+t('الكود أو الاسم','Code or name')+'"><select id="lm-ess-dept" class="hr-feature-input"></select><select id="lm-ess-status" class="hr-feature-input"></select></div><div class="overflow-x-auto"><table class="w-full glass-table"><thead><tr>'+[t('تحديد','Select'),t('الكود','Code'),t('الموظف','Employee'),t('الإدارة','Department'),t('الحالة','Status'),t('الإجراءات','Actions')].map(x=>'<th class="p-3">'+x+'</th>').join('')+'</tr></thead><tbody id="lm-ess-rows"></tbody></table></div>';
- const label=v=>({Active:t('نشط','Active'),None:t('بدون حساب','No account'),Pending:t('بانتظار التفعيل','Pending activation'),Inactive:t('غير نشط','Inactive'),Suspended:t('موقوف','Suspended')})[v]||v;
+ const label=v=>({Active:t('نشط','Active'),None:t('بدون حساب','No account'),Pending:t('بانتظار التفعيل','Pending activation'),Inactive:t('غير نشط','Inactive'),Suspended:t('موقوف','Suspended'),ACTIVE_UNVERIFIED:t('نشط بالسجل — لم يُتحقق','Active in registry — unverified'),AUTH_MISSING:t('حساب تسجيل الدخول محذوف','Authentication account missing'),AUTH_DISABLED:t('تسجيل الدخول معطّل','Authentication disabled'),EMAIL_MISSING:t('بريد تسجيل الدخول غير موجود','Sign-in email missing'),CONFLICT:t('تعارض ربط الحساب','Account binding conflict')})[v]||v;
+ const displayStatus=x=>x.verification&&x.verification!=='MATCHED'&&x.verification!=='UNVERIFIED'?x.verification:x.status==='Active'&&x.verification==='UNVERIFIED'?'ACTIVE_UNVERIFIED':x.status;
  const counts=host.querySelector('#lm-ess-counts');const chatSync=document.createElement('button');chatSync.className='portal-ghost-btn m-2';chatSync.textContent=t('مزامنة دليل Lacto Connect التجريبي','Sync Lacto Connect pilot');host.prepend(chatSync);chatSync.onclick=async()=>{chatSync.disabled=true;try{const n=await lmSyncChatPilot();await lmDialog(t('تمت مزامنة الدليل والحسابات التجريبية: ','Directory and pilot accounts synced: ')+n);}catch(e){await lmDialog(t('تعذر المزامنة: ','Sync failed: ')+e.message);}finally{chatSync.disabled=false;}};
- for(const [name,n] of [[t('نشط','Active'),rows.filter(x=>x.status==='Active').length],[t('بدون حساب','No account'),rows.filter(x=>x.status==='None').length],[t('حالات أخرى','Other statuses'),rows.filter(x=>!['Active','None'].includes(x.status)).length]]){const card=document.createElement('div');card.className='glass-card rounded-xl p-4';card.textContent=name+' — '+n;counts.append(card);}
+ function drawCounts(){counts.replaceChildren();for(const [name,n] of [[t('نشط بعد المطابقة','Verified active'),rows.filter(x=>displayStatus(x)==='Active').length],[t('بدون حساب','No account'),rows.filter(x=>x.status==='None').length],[t('حالات تحتاج متابعة / أخرى','Other / review'),rows.filter(x=>!['Active','None'].includes(displayStatus(x))).length]]){const card=document.createElement('div');card.className='glass-card rounded-xl p-4';card.textContent=name+' — '+n;counts.append(card);}}
  const search=host.querySelector('#lm-ess-search'),dept=host.querySelector('#lm-ess-dept'),status=host.querySelector('#lm-ess-status'),body=host.querySelector('#lm-ess-rows');
- dept.add(new Option(t('كل الإدارات','All departments'),''));status.add(new Option(t('كل الحالات','All statuses'),''));
+ dept.add(new Option(t('كل الإدارات','All departments'),''));
  for(const v of [...new Set(rows.map(x=>x.dept).filter(Boolean))].sort())dept.add(new Option(v,v));
- for(const v of [...new Set(rows.map(x=>x.status))])status.add(new Option(label(v),v));
+ function drawStatuses(){const prior=status.value;status.replaceChildren();status.add(new Option(t('كل الحالات','All statuses'),''));for(const v of [...new Set(rows.map(displayStatus))])status.add(new Option(label(v),v));if([...status.options].some(o=>o.value===prior))status.value=prior;}
  const selected=new Set(),eligible=x=>x.code!=='2'&&!accounts[x.code]&&x.status==='None'&&/^\d+$/.test(x.code);
- const visible=()=>{const q=search.value.trim().toLowerCase();return rows.filter(x=>(!q||[x.code,x.name].some(v=>v.toLowerCase().includes(q)))&&(!dept.value||x.dept===dept.value)&&(!status.value||x.status===status.value));};
+ const visible=()=>{const q=search.value.trim().toLowerCase();return rows.filter(x=>(!q||[x.code,x.name].some(v=>v.toLowerCase().includes(q)))&&(!dept.value||x.dept===dept.value)&&(!status.value||displayStatus(x)===status.value));};
  const bar=document.createElement('div');bar.className='flex flex-wrap gap-2 mb-3';body.closest('table').parentElement.before(bar);
  const make=(label,fn)=>{const b=document.createElement('button');b.className='portal-ghost-btn p-2';b.textContent=label;b.onclick=fn;bar.append(b);return b;};
  make(t('تحديد نتائج الفلتر','Select filtered'),()=>{visible().filter(eligible).forEach(x=>selected.add(x.code));draw();});
  make(t('تحديد الكل','Select all'),()=>{rows.filter(eligible).forEach(x=>selected.add(x.code));draw();});
  make(t('إلغاء التحديد','Clear selection'),()=>{selected.clear();draw();});
  const issue=make('',()=>lmEssBulkIssue(rows.filter(x=>selected.has(x.code)&&eligible(x)),issue));
- function draw(){issue.textContent=t('إصدار للمحددين','Issue selected')+' ('+selected.size+')';issue.disabled=!selected.size;body.replaceChildren();for(const x of visible()){const tr=body.insertRow();const pick=tr.insertCell();if(eligible(x)){const c=document.createElement('input');c.type='checkbox';c.checked=selected.has(x.code);c.onchange=()=>{if(c.checked)selected.add(x.code);else selected.delete(x.code);issue.textContent=t('إصدار للمحددين','Issue selected')+' ('+selected.size+')';issue.disabled=!selected.size;};pick.append(c);}for(const v of [x.code,x.name,x.dept,label(x.status)]){const td=tr.insertCell();td.className='p-3';td.textContent=v;}const cell=tr.insertCell();if(x.code!=='2'&&!accounts[x.code]&&/^[0-9]+$/.test(x.code)){for(const action of (invites[x.code]?.status==='Pending'?['issue','cancel']:['issue'])){const b=document.createElement('button');b.className='portal-ghost-btn m-1';b.textContent=action==='cancel'?t('إلغاء الكود','Cancel code'):x.status==='Pending'?t('إعادة الإصدار','Reissue'):t('إصدار كود','Issue code');b.onclick=()=>lmEssInviteChange(x.code,action,b);cell.append(b);}}else if(x.code!=='2'&&accounts[x.code]?.authUid&&['Active','Suspended'].includes(x.status)){const b=document.createElement('button');b.className='portal-ghost-btn m-1';b.textContent=x.status==='Active'?t('إيقاف الحساب','Suspend account'):t('إعادة التنشيط','Reactivate');b.onclick=()=>lmEssSetAccountStatus(x.code,x.status,b);cell.append(b);}}}
- search.oninput=dept.onchange=status.onchange=draw;draw();
+ function draw(){issue.textContent=t('إصدار للمحددين','Issue selected')+' ('+selected.size+')';issue.disabled=!selected.size;body.replaceChildren();for(const x of visible()){const tr=body.insertRow();const pick=tr.insertCell();if(eligible(x)){const c=document.createElement('input');c.type='checkbox';c.checked=selected.has(x.code);c.onchange=()=>{if(c.checked)selected.add(x.code);else selected.delete(x.code);issue.textContent=t('إصدار للمحددين','Issue selected')+' ('+selected.size+')';issue.disabled=!selected.size;};pick.append(c);}for(const v of [x.code,x.name,x.dept,label(displayStatus(x))]){const td=tr.insertCell();td.className='p-3';td.textContent=v;}const cell=tr.insertCell();if(x.code!=='2'&&!accounts[x.code]&&/^[0-9]+$/.test(x.code)){for(const action of (invites[x.code]?.status==='Pending'?['issue','cancel']:['issue'])){const b=document.createElement('button');b.className='portal-ghost-btn m-1';b.textContent=action==='cancel'?t('إلغاء الكود','Cancel code'):x.status==='Pending'?t('إعادة الإصدار','Reissue'):t('إصدار كود','Issue code');b.onclick=()=>lmEssInviteChange(x.code,action,b);cell.append(b);}}else if(x.code!=='2'&&accounts[x.code]?.authUid&&['Active','Suspended'].includes(x.status)){const b=document.createElement('button');b.className='portal-ghost-btn m-1';b.textContent=x.status==='Active'?t('إيقاف الحساب','Suspend account'):t('إعادة التنشيط','Reactivate');b.onclick=()=>lmEssSetAccountStatus(x.code,x.status,b);cell.append(b);}
+ if(accounts[x.code]?.authUid&&['Active','Suspended'].includes(x.status)){
+  const action=x.verification==='AUTH_MISSING'?'restore':x.verification==='MATCHED'?'reset':x.verification==='AUTH_DISABLED'?'enable':'';
+  if(action){const b=document.createElement('button');b.type='button';b.className='portal-action-btn m-1 p-2';b.textContent=action==='restore'?t('استعادة الحساب المحذوف','Restore deleted account'):action==='enable'?t('إزالة تعطيل تسجيل الدخول','Enable sign-in'):t('رابط استعادة كلمة المرور','Password recovery link');b.onclick=()=>lmEssRecoverAccount(x,accounts[x.code].authUid,action,b);cell.append(b);}
+  if(x.verification==='MATCHED'){const b=document.createElement('button');b.type='button';b.className='portal-ghost-btn m-1 p-2';b.textContent=t('إلغاء بيانات الدخول وإعادة الإصدار','Revoke credentials & reissue');b.onclick=()=>lmEssRecoverAccount(x,accounts[x.code].authUid,'reissue',b);cell.append(b);}
+ }
+ }}
+ const verificationBar=document.createElement('div');verificationBar.className='flex flex-wrap items-center gap-2 mb-3';
+ const verificationButton=document.createElement('button');verificationButton.type='button';verificationButton.className='portal-action-btn px-4 py-2';verificationButton.textContent=t('مطابقة الحسابات مع Firebase','Reconcile with Firebase');
+ const verificationMessage=document.createElement('span');verificationMessage.className='text-sm text-slate-300';verificationBar.append(verificationButton,verificationMessage);host.prepend(verificationBar);
+ const mountUid=portalAuth.currentUser.uid;
+ async function verify(){if(verificationButton.disabled)return;verificationButton.disabled=true;verificationMessage.textContent=t('جاري المطابقة...','Checking authentication...');
+  try{const result=await lmEssAccountBridge('check',{});if(!verificationBar.isConnected||portalAuth.currentUser?.uid!==mountUid)return;
+   for(const x of rows){const match=result.rows?.[x.code];if(accounts[x.code])x.verification=match&&match.uid===accounts[x.code].authUid?match.state:'UNVERIFIED';}
+   verificationMessage.textContent=t('تمت المطابقة مع حسابات تسجيل الدخول.','Authentication accounts checked.');
+  }catch(e){if(!verificationBar.isConnected)return;for(const x of rows)if(accounts[x.code])x.verification='UNVERIFIED';verificationMessage.textContent=lmEssBridgeError(e);}
+  finally{if(verificationBar.isConnected){verificationButton.disabled=false;drawStatuses();drawCounts();draw();}}
+ }
+ verificationButton.onclick=verify;
+ search.oninput=dept.onchange=status.onchange=draw;drawStatuses();drawCounts();draw();void verify();
  }catch(e){host.textContent=t('تعذر تحميل الحسابات: ','Unable to load accounts: ')+e.message;}
 }
 
