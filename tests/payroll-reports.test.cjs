@@ -52,7 +52,7 @@ async function slipsUI({admin=true,exporter=true,count=30,testOnly=false}={}){
  Object.assign(h.ctx.document,{createElement,activeElement:active,body:{append:d=>dialogs.push(d)}});
  Object.assign(h.ctx,{URL,location:{href:'https://example.test/index.html'},escapeHtml:x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'),window:{confirm:()=>{browserMessages++;throw Error('Unexpected confirm')},open:()=>{browserMessages++;throw Error('Unexpected popup')}}});
  h.panel.children[0].children.find(x=>x.textContent==='قسائم المرتبات').onclick();h.panel.children[1].children[2].onclick();await tick();
- const tools=h.panel.children[1].children[5],rows=()=>h.panel.children[5].children[0].rows,search=q=>{const input=h.panel.children[1].children[1].children[0];input.value=q;input.oninput()};
+ const tools=h.panel.children[1].children[3],rows=()=>h.panel.children[5].children[0].rows,search=q=>{const input=h.panel.children[1].children[1].children[0];input.value=q;input.oninput()};
  const check=(i,value=true)=>{const box=rows()[i][0];box.checked=value;box.onchange()};
  const preview=async()=>{tools.children[3].onclick();await tick();return dialogs.at(-1)};
  return {...h,tools,rows,search,check,preview,dialogs,printed,get browserMessages(){return browserMessages}};

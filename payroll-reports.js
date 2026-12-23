@@ -51,7 +51,7 @@
     insuranceEmployee:amount(c.insuranceEmployee),employerInsurance:amount(c.employerInsurance),insuranceTotal:round(c.insuranceEmployee+c.employerInsurance),
     excluded:amount(detail.excluded),taxableMonth:amount(detail.taxableMonth),employeeTax,companyTax,tax:amount(c.tax),martyrs:amount(c.martyrs),
     deductions:amount(c.deductions),netEntitlement:amount(payment.netEntitlement),net:amount(payment.net),deferredOvertime:amount(payment.deferredOvertime),deferredGrant:amount(payment.deferredGrant??0),
-    included:i.included!==false&&i.included!==0,cost:round(c.earning+c.employerInsurance+companyTax)};
+    departmentAtFreeze:archive.source.rows?.[code]?.departmentAtFreeze,secondary:i.secondary===true,taxVersion:archive.source.config.taxVersion??1,included:i.included!==false&&i.included!==0,cost:round(c.earning+c.employerInsurance+companyTax)};
    for(const k of ['overtime','other','phone','transport','glasses','bonus','meal','penalty','loan','medical','absence','lateness'])r[k]=amount(i[k]);
    if(round(r.net+r.deferredOvertime+r.deferredGrant)!==r.netEntitlement||round(r.earning-r.deductions)!==r.netEntitlement)throw Error('FROZEN_CASH_MISMATCH: '+code);
    result.push(r);
@@ -112,7 +112,7 @@
   tax:['عرض الضريبة المثبتة في الكشف؛ لا يمثل نموذج الاحتساب الشهري الرسمي ولا إثبات السداد.','Frozen tax figures only; not the official monthly form or proof of payment.'],
   annual:['تجميع الضريبة من الدورات الفعلية المؤرشفة؛ ليس تسوية ضريبية نهائية. الدورات غير المتاحة لا تعتبر صفرًا.','Aggregate verified actual archived cycles; not a final tax settlement. Unavailable cycles are never treated as zero.'],
   cash:['بيان الصافي المعتمد بعد استبعاد الإضافي المؤجل والمنح المستقلة، وليس ملف تحويل بنكي أو إثبات صرف.','Approved net after deferred overtime and independent grants; not a bank transfer file or proof of payment.'],
-  costs:['تكلفة الكشف تشمل الاستحقاقات وتأمينات الشركة والضريبة التي تتحملها؛ لا تشمل مصروفات أو حوافز خارج هذا الكشف. الإدارة التاريخية غير مثبتة في الكشف الحالي.','Register cost includes earnings, employer insurance and employer-borne tax; excludes off-register expenses. Historical department is not frozen in the current register.'],
+  costs:['تكلفة الكشف تشمل الاستحقاقات وتأمينات الشركة والضريبة التي تتحملها؛ لا تشمل مصروفات أو حوافز خارج هذا الكشف.','Register cost includes earnings, employer insurance and employer-borne tax; excludes off-register expenses.'],
   additions:['البدلات المدرجة ضمن الشامل معلومات تفصيلية وليست إضافة ثانية على الأجر.','Included allowances are informational and are not added to gross a second time.'],
   deferred:['مبالغ مثبتة في الكشف وليست تأكيد صرف؛ راجع المستحقات والصرف لمعرفة حالة التنفيذ. حافز اللبن خارج هذا الكشف.','Frozen entitlements, not confirmation of disbursement; see Independent payments for execution. Milk incentive is outside this register.'],
   deductions:['تفصيل الاستقطاعات المثبتة في الكشف المعتمد، بما فيها السلف والأقساط؛ لا يُنشئ التقرير أي خصم أو حركة مالية.','Approved register deduction breakdown including loans/installments; no deductions or financial movements are posted.'],
@@ -160,42 +160,19 @@
   if(kind==='termination')return portalIsAdmin()||lmPortalHasPermission(lmPortalNavigationAccess,'employees','view')&&lmPortalScopeSnapshot?.mode==='all'&&!lmPortalScopeSnapshot?.legacy;
   return true;
  }
- async function evidenceFile(file,kind){
-  if(!file)return [];
-  if(!root.XLSX)throw Error('EXCEL_LIBRARY_UNAVAILABLE');
-  if(file.size>4*1024*1024||!/\.(xlsx|csv)$/i.test(file.name))throw Error('INVALID_EVIDENCE_FILE');
-  const wb=root.XLSX.read(await file.arrayBuffer(),{type:'array',raw:true,cellFormula:true}),sheet=wb.Sheets[wb.SheetNames[0]];
-  if(!sheet||!sheet['!ref'])throw Error('EMPTY_EVIDENCE');
-  const range=root.XLSX.utils.decode_range(sheet['!ref']);if(range.e.r>15000||range.e.c>30)throw Error('EVIDENCE_TOO_LARGE');
-  if(Object.keys(sheet).some(k=>sheet[k]?.f))throw Error('FORMULA_NOT_ALLOWED_IN_EVIDENCE');
-  const data=root.XLSX.utils.sheet_to_json(sheet,{header:1,defval:'',blankrows:false,raw:true});
-  const headers=closing.headers[kind];if(!data.length||data[0].length!==headers.length||headers.some((k,i)=>String(data[0][i]).trim()!==k))throw Error('USE_EVIDENCE_TEMPLATE');
-  return data.slice(1).map(r=>Object.fromEntries(headers.map((k,i)=>[k,r[i]??''])));
- }
- function downloadTemplate(kind,rows=[]){
-  if(!root.XLSX)throw Error('EXCEL_LIBRARY_UNAVAILABLE');
-  const ws=root.XLSX.utils.aoa_to_sheet([closing.headers[kind],...rows]),wb=root.XLSX.utils.book_new();
-  ws['!cols']=closing.headers[kind].map(k=>({wch:Math.max(18,Math.min(52,k.length+3))}));
-  root.XLSX.utils.book_append_sheet(wb,ws,'Evidence');root.XLSX.writeFile(wb,'Fekra_'+kind+'_evidence_template.xlsx');
- }
- async function getClosing(kind,selection,file,valid){
+ async function getClosing(kind,selection,valid){
   await requireClosing(kind);
   const review={period:selection,covered:[],missing:[],testOnly:false,reviewOnly:true,versions:{},revision:''};
   if(kind==='settlement'){
-   const evidence=await evidenceFile(file,kind);
-   const rows=closing.settlement(selection,evidence,lmPayTax,currentLang);
-   // The operational year includes a separate comparison against verifiable archived
-   // accruals. Never turn a missing actual-payment document into a zero tax figure.
-   if(selection==='2026')return {...review,testOnly:true,rows,revision:'TEST — EXTERNAL_EVIDENCE — LAW 7/2024'};
-   const archives=[];for(let i=1;i<=12;i++){if(!valid())throw Error('REPORT_CHANGED');const m=selection+'-'+String(i).padStart(2,'0'),meta=await lmPayArchiveMetadata(m);if(!meta||meta.testOnly)continue;const a=await readArchive(m);if(a.testOnly)throw Error('ARCHIVE_CHANGED');archives.push(a);}
-   const archived=annual(selection,archives);
-   return {...review,rows:closing.compareSettlement(rows,archived.rows,currentLang),covered:archived.covered,missing:archived.missing,versions:Object.fromEntries(archives.map(a=>[a.month,[a.revision,a.sourceVersion,a.draftVersion]])),revision:'EXTERNAL_EVIDENCE — LAW 7/2024 (REVIEW)'};
+   if(!['2026','2027'].includes(selection))throw Error('SUPPORTED_YEARS_2026_2027');
+   const archives=[];for(let i=1;i<=12;i++){if(!valid())throw Error('REPORT_CHANGED');const m=selection+'-'+String(i).padStart(2,'0'),meta=await lmPayArchiveMetadata(m);if(!meta||meta.testOnly&&selection!=='2026')continue;const a=await readArchive(m);if(a.testOnly!==meta.testOnly)throw Error('ARCHIVE_CHANGED');archives.push(a);}
+   return {...review,...closing.autoSettlement(selection,archives,lmPayTax,currentLang),testOnly:selection==='2026',versions:Object.fromEntries(archives.map(a=>[a.month,[a.revision,a.sourceVersion,a.draftVersion]])),archiveTestByMonth:Object.fromEntries(archives.map(a=>[a.month,a.testOnly])),revision:'ARCHIVED_REGISTER_REVIEW'};
   }
   if(!monthOK(selection))throw Error('INVALID_PERIOD');
   if(kind==='dept'||kind==='bank'){
-   const a=await readArchive(selection),evidence=kind==='dept'?await evidenceFile(file,kind):[];
-   const rows=kind==='dept'?closing.department(a,evidence,t('غير موثق','Unmapped')):closing.bank(a);
-   return {...review,...a,rows,covered:[a.month],versions:{[a.month]:[a.revision,a.sourceVersion,a.draftVersion]},templateRows:kind==='dept'?a.rows.map(r=>[a.month,a.revision,r.code,'','']):[]};
+   const a=await readArchive(selection);
+   const rows=kind==='dept'?closing.autoDepartment(a,currentLang):closing.bank(a);
+   return {...review,...a,rows,covered:[a.month],versions:{[a.month]:[a.revision,a.sourceVersion,a.draftVersion]}};
   }
   if(payKinds[kind]){
    const get=async()=>payKinds[kind]==='grant'?await lmGrantReadMonth(selection):[await lmIPRead(payKinds[kind],selection)];
@@ -204,8 +181,8 @@
   }
   if(kind==='termination'){
    const get=async()=>{await requireClosing(kind);const snap=await db.ref('employees_v2').once('value');await requireClosing(kind);return closing.departures(snap.val(),selection,{name:(e,c)=>String(getEmployeeName(e)||c),reason:r=>LM23_REASONS[r]?.[currentLang==='ar'?0:1]||r,review:t('تحتاج مراجعة — لا إثبات صرف','Review required — no payment proof'),test:t('تقديري فقط','Estimate only'),legacy:t('لا يوجد مرجع حركة','No event reference')});};
-   const base=await get(),snapshot=JSON.stringify(base),evidence=await evidenceFile(file,kind),rows=closing.terminationEvidence(base,selection,evidence,currentLang);
-   return {...review,rows,testOnly:selection.startsWith('2026-')||base.some(r=>r.reviewState.startsWith('TEST ONLY')),revision:'SERVICE_HISTORY',templateRows:base.filter(r=>r.revision!=='legacy').map(r=>[selection,r.code,r.endDate,r.reference,'','','','']),revalidate:async()=>{await requireClosing(kind,'export');if(JSON.stringify(await get())!==snapshot)throw Error('SERVICE_HISTORY_CHANGED');}};
+   const rows=await get(),snapshot=JSON.stringify(rows);
+   return {...review,rows,testOnly:selection.startsWith('2026-')||rows.some(r=>r.reviewState.startsWith('TEST ONLY')),revision:'SERVICE_HISTORY',revalidate:async()=>{await requireClosing(kind,'export');if(JSON.stringify(await get())!==snapshot)throw Error('SERVICE_HISTORY_CHANGED');}};
   }
   throw Error('UNKNOWN_REPORT');
  }
@@ -222,10 +199,7 @@
   const loadButton=button(t('عرض التقرير','View report'),()=>void load(),true);
   const printing=button(t('طباعة النتائج','Print results'),()=>void output(true)),exporting=button('CSV',()=>void output(false));
   const canExport=()=>portalIsAdmin()||lmPayrollCycleAccess(lmPortalNavigationAccess,'export')&&(!payKinds[kind]||lmIPAllowed(lmPortalNavigationAccess,payKinds[kind],'export'));
-  const fileLabel=E('label','',t('ملف المستندات (Excel/CSV)','Evidence file (Excel/CSV)')),file=E('input','hr-feature-input');file.type='file';file.accept='.xlsx,.csv';fileLabel.append(file);fileLabel.hidden=true;
-  const blankTemplate=button(t('نموذج المستندات Excel','Excel evidence template'),()=>{try{if(closing?.headers[kind])downloadTemplate(kind);}catch(e){status.textContent=e.message;}});blankTemplate.hidden=true;
-  const excel=button(t('تصدير Excel','Export Excel'),()=>void output(false,false,true));
-  const deptTemplate=button(t('نموذج إدارات الكشف Excel','Department mapping template Excel'),()=>void output(false,true));deptTemplate.hidden=true;
+  const excel=button(t('تصدير Excel','Export Excel'),()=>void output(false,true));
   const slipTools=E('div','flex flex-wrap items-center gap-2'),slipCount=E('span','text-sm text-sky-200'),pageSelect=button(t('تحديد هذه الصفحة','Select this page'),()=>togglePage()),clearSlips=button(t('إلغاء التحديد','Clear selection'),()=>{slipCodes.clear();draw();}),slipPrint=button(t('معاينة وطباعة المحدد','Preview and print selected'),()=>void output(true),true);
   slipTools.append(slipCount,pageSelect,clearSlips,slipPrint);slipTools.hidden=true;slipPrint.disabled=true;slipCount.setAttribute('aria-live','polite');
   const noData=()=>{report=null;slipCodes.clear();slipTools.hidden=true;slipPrint.disabled=true;summary.replaceChildren();table.replaceChildren();pager.replaceChildren();actions.hidden=true;meta.textContent='';};
@@ -254,7 +228,7 @@
    const selectable=kind==='slips'&&canExport()&&!report.errors?.length;
    lmDirectorTable(table,[...(selectable?[t('تحديد','Select')]:[]),...spec.columns.map(k=>labels(k,lang))],visibleRows().map(r=>[...(selectable?[slipCheckbox(r)]:[]),...spec.columns.map(k=>display(r,k,lang))]));
    pager.replaceChildren(button(t('السابق','Previous'),()=>{page--;draw();}),E('span','text-sm',String(page+1)+' / '+pages+' · '+rows.length),button(t('التالي','Next'),()=>{page++;draw();}));
-   actions.hidden=!canExport()||!rows.length||!!report.errors?.length;for(const b of [printing,exporting,excel,deptTemplate]){b.disabled=!canExport()||!!report.errors?.length;b.title=!canExport()?t('لا تملك صلاحية تصدير التقارير','Report export permission required'):report.errors?.length?t('راجع السجلات غير المتاحة قبل التصدير','Resolve unavailable records before exporting'):'';}deptTemplate.hidden=!['dept','termination'].includes(kind)||!report.templateRows?.length;deptTemplate.textContent=kind==='termination'?t('نموذج مطابقة التسويات Excel','Settlement evidence template Excel'):t('نموذج إدارات الكشف Excel','Department mapping template Excel');printing.textContent=t('طباعة النتائج','Print results');exporting.textContent=kind==='slips'?t('CSV — نتائج البحث','CSV — search results'):'CSV';excel.textContent=kind==='slips'?t('Excel — نتائج البحث','Excel — search results'):t('تصدير Excel','Export Excel');updateSlipTools();
+   actions.hidden=!canExport()||!rows.length||!!report.errors?.length;for(const b of [printing,exporting,excel]){b.disabled=!canExport()||!!report.errors?.length;b.title=!canExport()?t('لا تملك صلاحية تصدير التقارير','Report export permission required'):report.errors?.length?t('راجع السجلات غير المتاحة قبل التصدير','Resolve unavailable records before exporting'):'';}printing.textContent=t('طباعة النتائج','Print results');exporting.textContent=kind==='slips'?t('CSV — نتائج البحث','CSV — search results'):'CSV';excel.textContent=kind==='slips'?t('Excel — نتائج البحث','Excel — search results'):t('تصدير Excel','Export Excel');updateSlipTools();
   }
   async function load(){
    const n=++seq,choice=kind,selection=period.value;working=true;noData();loadButton.disabled=true;status.textContent=t('جاري التحقق من النسخ المؤرشفة...','Verifying archived revisions...');
@@ -262,7 +236,7 @@
    try{
     await requireReport();
     let out;
-    if(closing?.specs[choice]){if(!closingAllowed(choice))throw Error('ACCESS_DENIED');out=await getClosing(choice,selection,file.files?.[0],valid);}
+    if(closing?.specs[choice]){if(!closingAllowed(choice))throw Error('ACCESS_DENIED');out=await getClosing(choice,selection,valid);}
     else if(choice==='annual'||choice==='compare'){
      if(choice==='annual'&&!/^\d{4}$/.test(selection)||choice==='compare'&&!monthOK(selection))throw Error('INVALID_PERIOD');
      const months=choice==='annual'?Array.from({length:12},(_,i)=>selection+'-'+String(i+1).padStart(2,'0')):[previous(selection),selection],archives=[],missing=[];
@@ -289,7 +263,7 @@
    }catch(e){if(valid()){noData();status.textContent=t('تعذر إعداد التقرير: ','Unable to prepare report: ')+(e.code||e.message);}}
    finally{if(valid()){working=false;loadButton.disabled=false;}}
   }
-  async function output(print,template=false,xlsx=false){
+  async function output(print,xlsx=false){
    if(working||!report||report.errors?.length||!canExport()||!current())return;const n=seq,choice=kind,selected=report,query=search.value,slipOutput=print&&choice==='slips',key=selectionKey(),rows=slipOutput?chosenSlips():selectedRows();
    const exportReport=portalIsAdmin()?{...selected,reviewOnly:true}:selected;
    if(!rows.length||slipOutput&&slipBusy)return;
@@ -300,11 +274,10 @@
     if(await requireReport('export')!==uid||!valid())throw Error('ACCESS_DENIED_OR_REPORT_CHANGED');
     if(closing?.specs[choice])await requireClosing(choice,'export');
     // Recheck archive metadata before releasing a printable/downloadable copy.
-    for(const m of selected.covered){const live=await lmPayArchiveMetadata(m);if(!live||live.testOnly!==selected.testOnly||JSON.stringify(selected.versions[m])!==JSON.stringify([live.batch,live.sourceVersion,live.draftVersion]))throw Error('ARCHIVE_CHANGED');}
+    for(const m of selected.covered){const live=await lmPayArchiveMetadata(m);if(!live||live.testOnly!==(selected.archiveTestByMonth?.[m]??selected.testOnly)||JSON.stringify(selected.versions[m])!==JSON.stringify([live.batch,live.sourceVersion,live.draftVersion]))throw Error('ARCHIVE_CHANGED');}
     if(selected.revalidate)await selected.revalidate();
     if(await requireReport('export')!==uid||!valid())throw Error('ACCESS_DENIED_OR_REPORT_CHANGED');
-    if(template){if(!['dept','termination'].includes(choice))throw Error('INVALID_TEMPLATE');downloadTemplate(choice,selected.templateRows);}
-    else if(slipOutput)previewSlips(exportReport,rows,valid,status);
+    if(slipOutput)previewSlips(exportReport,rows,valid,status);
     else if(print)printDocument(win,choice,exportReport,rows);
     else if(xlsx){
      if(!root.XLSX)throw Error('EXCEL_LIBRARY_UNAVAILABLE');
@@ -319,10 +292,10 @@
    finally{if(slipOutput){slipBusy=false;if(current())updateSlipTools();}}
   }
   bar.setAttribute('role','tablist');bar.style.flexWrap='wrap';bar.style.overflowX='visible';bar.style.gap='8px';
-  function tabs(){bar.replaceChildren();for(const [key,v] of Object.entries(specs)){if(!closingAllowed(key))continue;const b=button(t(v.ar,v.en),()=>{if(kind===key)return;kind=key;file.value='';fileLabel.hidden=!closing?.headers[key];blankTemplate.hidden=fileLabel.hidden;labelPeriod();invalidate();tabs();});b.className='lm-ut-button';b.style.whiteSpace='normal';b.style.flex='1 1 145px';b.style.minWidth='0';b.style.textAlign='center';b.style.padding='10px 12px';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(key===kind));bar.append(b);}}
-  labelPeriod();tabs();filters.append(pLabel,qLabel,loadButton,fileLabel,blankTemplate,slipTools);actions.append(printing,exporting,excel,deptTemplate);actions.hidden=true;
+  function tabs(){bar.replaceChildren();for(const [key,v] of Object.entries(specs)){if(!closingAllowed(key))continue;const b=button(t(v.ar,v.en),()=>{if(kind===key)return;kind=key;labelPeriod();invalidate();tabs();});b.className='lm-ut-button';b.style.whiteSpace='normal';b.style.flex='1 1 145px';b.style.minWidth='0';b.style.textAlign='center';b.style.padding='10px 12px';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(key===kind));bar.append(b);}}
+  labelPeriod();tabs();filters.append(pLabel,qLabel,loadButton,slipTools);actions.append(printing,exporting,excel);actions.hidden=true;
   container.append(bar,filters,status,meta,summary,table,pager,actions);
-  period.onchange=()=>{file.value='';invalidate();};file.onchange=invalidate;search.oninput=()=>{page=0;draw();};status.textContent=t(...notes[kind]);card.append(container);
+  period.onchange=invalidate;search.oninput=()=>{page=0;draw();};status.textContent=t(...notes[kind]);card.append(container);
  }
  const openReports=lmPayWorkspaceOpenReports;
  lmPayWorkspaceOpenReports=function(s){if(lmPayWorkspaceCurrent(s)&&lmPayWorkspaceReportsAllowed(lmPortalNavigationAccess,s.admin)&&s.active==='archive'&&monthOK(s.archiveMonth)){lmPayrollReportContext={uid:s.uid,month:s.archiveMonth};showHRPage('reports');return;}return openReports(s);};

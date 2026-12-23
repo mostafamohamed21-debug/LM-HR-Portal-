@@ -8690,6 +8690,11 @@ async function lmPayrollTestReplay(month,correction,canContinue=()=>true){
  await db.ref().update({[path+'/publishedAt']:stamp,[path+'/actorUid']:uid,[path+'/correctedFrom']:old.publishedAt,[path+'/correctedBatch']:correction.batch,[path+'/testOnly']:true,[LM_PC_HISTORY+'/'+month+'/'+String(old.publishedAt)]:{source:old}});
  return true;
 }
+// Department is an immutable source attribute, never taken from a draft or current profile for a historical cycle.
+function lmPayrollFrozenDepartment(employee,previousRow){
+ const department=previousRow?previousRow.departmentAtFreeze:lmPortalDept(employee);
+ return typeof department==='string'&&department.trim()&&department.length<=200?{departmentAtFreeze:department}:{};
+}
 async function lmPayrollCyclePublishSource(month,{createOnly=false,canContinue=()=>true,correction=null}={}){
  const uid=portalAuth.currentUser?.uid;
  if(!portalIsAdmin()||!uid||!canContinue())throw Error('ADMIN_REQUIRED');
@@ -8711,7 +8716,7 @@ async function lmPayrollCyclePublishSource(month,{createOnly=false,canContinue=(
  const config={...(correction?allSources[month].config:Object.fromEntries(['taxVersion','taxPhone','taxTransport','taxGlasses','insuranceMin','insuranceMax'].map(k=>[k,lmPayrollState[k]]))),overtimeCapVersion:1},rows={};
  const grantFreeze=await lmGrantFreeze(month,correction?allSources[month]:null);
  if(grantFreeze.head)config.grantVersion=1;
- for(const e of roster.employees){const code=String(getEmployeeCode(e));if(!/^\d+$/.test(code)||rows[code])throw Error('INVALID_EMPLOYEE_CODE');const input=lmPayEmployee(e,true),cap=lmPayOvertimeCap(input.overtime,input.gross);rows[code]={...lmPayrollCycleRow({...input,overtime:cap.overtime,grant:grantFreeze.totals[code]||0},config),overtimeRaw:cap.overtimeRaw,name:String(getEmployeeName(e)||code),...lmPayrollNameFields(e)};}
+ for(const e of roster.employees){const code=String(getEmployeeCode(e));if(!/^\d+$/.test(code)||rows[code])throw Error('INVALID_EMPLOYEE_CODE');const input=lmPayEmployee(e,true),cap=lmPayOvertimeCap(input.overtime,input.gross);rows[code]={...lmPayrollCycleRow({...input,overtime:cap.overtime,grant:grantFreeze.totals[code]||0},config),overtimeRaw:cap.overtimeRaw,name:String(getEmployeeName(e)||code),...lmPayrollNameFields(e),...lmPayrollFrozenDepartment(e,correction?allSources[month]?.rows?.[code]:null)};}
  if(Object.keys(grantFreeze.totals).some(code=>!rows[code]))throw Error(hrText('يوجد مستفيد من المنح خارج كشف الدورة؛ راجع المستحقات قبل اعتماد المؤثرات','Grant recipient absent from cycle roster; reconcile entitlements before approval'));
  const p=l.period,source={start:p.start,endExclusive:p.endExclusive,config,rows,...(grantFreeze.head?{grantHead:grantFreeze.head,...(Object.keys(grantFreeze.batches).length?{grantBatches:grantFreeze.batches}:{})}:{}),publishedAt:firebase.database.ServerValue.TIMESTAMP,actorUid:uid},ref=db.ref('payroll_cycle_sources/'+month);
  if(Object.entries(allSources).some(([m,v])=>m<month&&lmPayCyclePending(v,allRequests[m])))throw Error(hrText('توجد دورة سابقة مرتجعة للموارد البشرية؛ يجب تصحيحها أولاً','An earlier cycle is awaiting HR correction; complete it first'));
