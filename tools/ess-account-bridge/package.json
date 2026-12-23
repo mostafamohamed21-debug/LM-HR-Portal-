@@ -1,0 +1,17 @@
+{
+  "name": "lm-ess-account-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Loopback-only Firebase ESS account administration companion",
+  "main": "server.cjs",
+  "scripts": {
+    "start": "node server.cjs",
+    "test": "node test.cjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}
