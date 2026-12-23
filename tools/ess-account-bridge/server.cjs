@@ -117,11 +117,18 @@ function createService({auth,db,adminUid=ADMIN_UID,origins=ORIGINS}){
 }
 if(require.main===module){
  const {initializeApp,applicationDefault}=require('firebase-admin/app');
- const {getAuth}=require('firebase-admin/auth'),{getDatabase}=require('firebase-admin/database');
+ const {getAuth}=require('firebase-admin/auth'),{getDatabase}=require('firebase-admin/database'),{getMessaging}=require('firebase-admin/messaging');
  if(!process.env.GOOGLE_APPLICATION_CREDENTIALS){console.error('Set GOOGLE_APPLICATION_CREDENTIALS to the private Firebase service account JSON path.');process.exit(1)}
  const key=JSON.parse(require('node:fs').readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS,'utf8'));
  if(key.project_id!==PROJECT){console.error('Credentials do not belong to lm-hr-portal.');process.exit(1)}
  const app=initializeApp({credential:applicationDefault(),projectId:PROJECT,databaseURL:DB_URL});
- createService({auth:getAuth(app),db:getDatabase(app)}).listen(4372,'127.0.0.1',()=>console.log('LM ESS Account Bridge ready at 127.0.0.1:4372'));
+ const auth=getAuth(app),db=getDatabase(app),messaging=getMessaging(app);
+ const {startPushServices}=require('./push.cjs');
+ const server=createService({auth,db});
+ server.listen(4372,'127.0.0.1',()=>{
+  console.log('Fekra HR Services ready at 127.0.0.1:4372');
+  const start=()=>startPushServices({auth,db,messaging,adminUid:ADMIN_UID}).catch(()=>{console.error('FEKRA_PUSH_INIT_FAILED; retrying in 60 seconds');setTimeout(start,60000)});
+  void start();
+ });
 }
 module.exports={createService,PROJECT};

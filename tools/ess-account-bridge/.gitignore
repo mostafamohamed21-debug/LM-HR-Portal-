@@ -3,3 +3,6 @@ node_modules/
 *serviceAccount*.json
 *service-account*.json
 .env
+FirebaseKeys/
+*firebase-adminsdk*.json
+run_bridge_auto.cmd
