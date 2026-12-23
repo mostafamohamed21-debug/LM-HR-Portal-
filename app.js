@@ -1819,7 +1819,7 @@ async function essSendNotification(){
 
 
 // Branded dark dialog; avoids browser alert/confirm windows.
-function lmDialog(message,ask=false){
+function lmDialog(message,ask=false,field=null){
  return new Promise(resolve=>{
   const lang=currentLang==='en'?'en':'ar';
   const overlay=document.createElement('dialog');const previous=document.activeElement;
@@ -1832,15 +1832,23 @@ function lmDialog(message,ask=false){
   const msg=document.createElement('div');msg.style.cssText='line-height:1.8;white-space:pre-wrap;margin-bottom:22px;overflow-wrap:anywhere';
   msg.textContent=message;
   const row=document.createElement('div');row.style.cssText='display:flex;justify-content:center;gap:12px';
-  const close=(result)=>{document.removeEventListener('keydown',onKey,true);overlay.close();overlay.remove();if(previous?.isConnected)previous.focus();resolve(result)};
+  let input=null,feedback=null,finished=false;
+  if(field){input=document.createElement('input');input.type='text';input.className='hr-feature-input';input.style.cssText='width:100%;margin-bottom:10px';input.maxLength=field.max;input.setAttribute('aria-label',message);input.autocomplete='off';feedback=document.createElement('p');feedback.style.cssText='color:#fca5a5;font-size:13px;min-height:20px;margin-bottom:12px';feedback.setAttribute('role','status');}
+  const close=(result)=>{if(finished)return;finished=true;document.removeEventListener('keydown',onKey,true);overlay.close();overlay.remove();if(previous?.isConnected)previous.focus();resolve(result)};
   const onKey=(event)=>{if(event.key==='Escape'){if(document.querySelector('dialog[open]:last-of-type')!==overlay)return;event.preventDefault();event.stopImmediatePropagation();close(false)}};
   document.addEventListener('keydown',onKey,true);
-  function add(label,result,color){const button=document.createElement('button');button.type='button';button.textContent=label;button.style.cssText='padding:11px 22px;border-radius:12px;border:0;background:'+color+';color:white;font-weight:700;cursor:pointer';button.onclick=()=>close(result);row.append(button);return button}
+  function add(label,result,color){const button=document.createElement('button');button.type='button';button.textContent=label;button.style.cssText='padding:11px 22px;border-radius:12px;border:0;background:'+color+';color:white;font-weight:700;cursor:pointer';button.onclick=()=>{if(result&&field){const value=input.value.trim();if(value.length<field.min||value.length>field.max){feedback.textContent=lang==='ar'?'اكتب من '+field.min+' إلى '+field.max+' حرفًا':'Enter '+field.min+'–'+field.max+' characters';input.focus();return;}close(value);}else close(result);};row.append(button);return button}
   if(ask)add(lang==='ar'?'إلغاء':'Cancel',false,'#475569');
   const primary=add(ask?(lang==='ar'?'تأكيد':'Confirm'):(lang==='ar'?'حسنًا':'OK'),true,'#167bb7');
-  card.append(msg,row);overlay.append(card);document.body.append(overlay);overlay.addEventListener('cancel',event=>{event.preventDefault();close(false)});overlay.showModal();primary.focus();
+  card.append(msg);if(input){card.append(input,feedback);input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();primary.click();}});}card.append(row);overlay.append(card);document.body.append(overlay);overlay.addEventListener('cancel',event=>{event.preventDefault();close(false)});overlay.showModal();(input||primary).focus();
  });
 }
+
+// Shared input dialog: no browser prompt, blank/invalid references cannot be confirmed.
+async function lmPortalPrompt(message,min=1,max=290){const value=await lmDialog(message,true,{min,max});return typeof value==='string'?value:null;}
+// Suppress native validation bubbles; preserve form validation and use the Portal toast.
+let lmValidationNotified=false;
+document.addEventListener('invalid',e=>{if(!e.target?.matches?.('input,select,textarea'))return;e.preventDefault();if(lmValidationNotified)return;lmValidationNotified=true;queueMicrotask(()=>{lmValidationNotified=false;});showToast(e.target.validity?.valueMissing?hrText('استكمل الحقول المطلوبة','Complete the required fields'):hrText('راجع قيمة الحقل المحدد','Review the field value'),true);},true);
 
 // Internal notification composer: authorized Portal account and general employee scope.
 let hrSelectedNotificationCodes=new Set();
@@ -2776,42 +2784,69 @@ function lmUpdateQualGauge(value){
 }
 
 
-/* Lacto Misr date picker: presentation-only; input values remain YYYY-MM-DD */
+/* Portal calendar: custom day/month/year chooser. Native values and form constraints stay intact. */
 (function(){
- let active=null;
- const iso=v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))?String(v):'';
- function dateCandidate(key){return /(?:تاريخ|date|dob|birth|hire|joining|expiry|expiration)/i.test(key)&&!/(?:تاريخ.*(رقم|عدد)|update|created|modified|timestamp)/i.test(key);}
- function close(){if(active){active.remove();active=null;}}
- function show(input){
-  if(input.disabled||(input.readOnly&&!input.classList.contains('lm25-calendar-value')))return;
-  close();const pop=document.createElement('div');pop.className='lm-date-pop';pop.dir=typeof currentLang!=='undefined'&&currentLang==='en'?'ltr':'rtl';pop.setAttribute('role','dialog');pop.setAttribute('aria-label',pop.dir==='rtl'?'اختيار التاريخ':'Choose date');
-  const chosen=iso(input.value);const now=new Date();let year=chosen?+chosen.slice(0,4):now.getFullYear(),month=chosen?+chosen.slice(5,7)-1:now.getMonth();
-  const ar=pop.dir==='rtl';const months=ar?['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر']:['January','February','March','April','May','June','July','August','September','October','November','December'];
+ let active=null,trigger=null;
+ const nativeMode=input=>input.dataset.lmCalendar==='year'||input.hasAttribute('data-year')||input.id==='lm-raise-year'?'year':input.type==='month'?'month':input.type==='date'||input.classList.contains('lm25-calendar-value')?'date':null;
+ const iso=v=>/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(v||''));
+ const dateCandidate=key=>/(?:تاريخ|date|dob|birth|hire|joining|expiry|expiration)/i.test(key)&&!/(?:تاريخ.*(رقم|عدد)|update|created|modified|timestamp)/i.test(key);
+ const modeOf=input=>nativeMode(input)||(input.closest('#fahd-fields')&&dateCandidate(input.dataset.fahdKey||input.name||input.id||'')&&(!input.value||iso(input.value))?'date':null);
+ const editable=input=>!input.disabled&&(!input.readOnly||input.classList.contains('lm25-calendar-value'));
+ const permitted=(input,val,mode)=>{const valid=mode==='year'?/^\d{4}$/.test(val):mode==='month'?/^\d{4}-(0[1-9]|1[0-2])$/.test(val):iso(val);return valid&&(!input.min||val>=input.min)&&(!input.max||val<=input.max);};
+ function close(restore=false){if(active){active.remove();active=null;}if(trigger){trigger.setAttribute('aria-expanded','false');if(restore&&trigger.isConnected)trigger.focus();trigger=null;}}
+ function show(input,button){
+  if(!editable(input))return;const mode=modeOf(input);if(!mode)return;
+  if(active&&trigger===button){close(true);return;}close();
+  const ar=currentLang!=='en',t=(a,b)=>ar?a:b,pop=document.createElement('div');pop.className='lm-date-pop';pop.dir=ar?'rtl':'ltr';pop.setAttribute('role','dialog');pop.setAttribute('aria-label',mode==='year'?t('اختيار السنة','Choose year'):mode==='month'?t('اختيار الشهر','Choose month'):t('اختيار التاريخ','Choose date'));
+  const now=new Date(),chosen=String(input.value||''),bound=v=>/^\d{4}/.test(v||'')?Number(String(v).slice(0,4)):null;
+  const min=bound(input.min)??1900,max=bound(input.max)??2200;
+  let year=Math.max(min,Math.min(max,bound(chosen)??now.getFullYear())),month=mode!=='year'&&/^\d{4}-\d{2}/.test(chosen)?Math.max(0,Math.min(11,+chosen.slice(5,7)-1)):now.getMonth(),yearPage=year-((year-min)%12);
+  const months=ar?['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر']:['January','February','March','April','May','June','July','August','September','October','November','December'];
   const week=ar?['ح','ن','ث','ر','خ','ج','س']:['Su','Mo','Tu','We','Th','Fr','Sa'];
-  function draw(){pop.replaceChildren();const top=document.createElement('div');top.className='lm-date-top';
-   const prev=document.createElement('button');prev.type='button';prev.textContent='‹';prev.setAttribute('aria-label',ar?'الشهر السابق':'Previous month');prev.onclick=()=>{month--;if(month<0){month=11;year--;}draw();};
-   const next=document.createElement('button');next.type='button';next.textContent='›';next.setAttribute('aria-label',ar?'الشهر التالي':'Next month');next.onclick=()=>{month++;if(month>11){month=0;year++;}draw();};
-   const m=document.createElement('select');months.forEach((name,i)=>{const o=document.createElement('option');o.value=i;o.textContent=name;o.selected=i===month;m.append(o);});m.onchange=()=>{month=+m.value;draw();};
-   const y=document.createElement('select');for(let n=1900;n<=2100;n++){const o=document.createElement('option');o.value=n;o.textContent=n;o.selected=n===year;y.append(o);}y.onchange=()=>{year=+y.value;draw();};
-   top.append(prev,m,y,next);pop.append(top);
-   const grid=document.createElement('div');grid.className='lm-date-grid';week.forEach(w=>{const el=document.createElement('span');el.className='lm-date-weekday';el.textContent=w;grid.append(el);});
-   const first=new Date(year,month,1).getDay(),total=new Date(year,month+1,0).getDate();for(let i=0;i<first;i++)grid.append(document.createElement('span'));
-   for(let day=1;day<=total;day++){const b=document.createElement('button');b.type='button';b.className='lm-date-day';b.textContent=day;const val=`${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;if(val===chosen)b.classList.add('is-selected');if(year===now.getFullYear()&&month===now.getMonth()&&day===now.getDate())b.classList.add('is-today');b.onclick=()=>{input.value=val;input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));close();};grid.append(b);}pop.append(grid);
-   const footer=document.createElement('div');footer.className='lm-date-footer';const today=document.createElement('button');today.type='button';today.textContent=ar?'اليوم':'Today';today.onclick=()=>{const d=new Date(),v=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;input.value=v;input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));close();};const clear=document.createElement('button');clear.type='button';clear.textContent=ar?'مسح':'Clear';clear.onclick=()=>{input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));close();};footer.append(clear,today);pop.append(footer);
+  const pad=n=>String(n).padStart(2,'0'),ym=()=>String(year)+'-'+pad(month+1),value=day=>mode==='year'?String(year):mode==='month'?ym():ym()+'-'+pad(day);
+  function select(val){if(val!==''&&!permitted(input,val,mode)||val===''&&input.required||!editable(input))return;input.value=val;close(true);input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));}
+  function buttonOf(label,fn,cls='',aria=''){const b=document.createElement('button');b.type='button';b.textContent=label;b.className=cls;if(aria)b.setAttribute('aria-label',aria);b.onclick=fn;return b;}
+  function draw(){
+   pop.replaceChildren();const top=document.createElement('div');top.className='lm-date-top';
+   const move=n=>{if(mode==='year')yearPage+=n*12;else if(mode==='month')year+=n;else{month+=n;if(month<0){month=11;year--;}if(month>11){month=0;year++;}}draw();};
+   const prev=buttonOf('‹',()=>move(-1),'',t('السابق','Previous')),next=buttonOf('›',()=>move(1),'',t('التالي','Next'));
+   prev.disabled=mode==='year'?yearPage<=min:mode==='month'?year<=min:year<=min&&month===0;next.disabled=mode==='year'?yearPage+12>max:mode==='month'?year>=max:year>=max&&month===11;
+   if(mode==='year'){const title=document.createElement('strong');title.textContent=yearPage+' – '+Math.min(yearPage+11,max);top.append(prev,title,next);}
+   else{
+    const y=document.createElement('select');y.setAttribute('aria-label',t('السنة','Year'));for(let n=min;n<=max;n++){const o=document.createElement('option');o.value=n;o.textContent=n;o.selected=n===year;y.append(o);}y.onchange=()=>{year=+y.value;draw();};
+    if(mode==='date'){const m=document.createElement('select');m.setAttribute('aria-label',t('الشهر','Month'));months.forEach((name,i)=>{const o=document.createElement('option');o.value=i;o.textContent=name;o.selected=i===month;m.append(o);});m.onchange=()=>{month=+m.value;draw();};top.append(prev,m,y,next);}else top.append(prev,y,next);
+   }
+   pop.append(top);const grid=document.createElement('div');grid.className='lm-date-grid'+(mode==='date'?'':' lm-date-period-grid');
+   function cell(name,val,isToday){const b=buttonOf(name,()=>select(val),'lm-date-day');b.disabled=!permitted(input,val,mode);if(val===chosen){b.classList.add('is-selected');b.setAttribute('aria-pressed','true');}else b.setAttribute('aria-pressed','false');if(isToday)b.classList.add('is-today');grid.append(b);}
+   if(mode==='year'){for(let n=yearPage;n<=Math.min(yearPage+11,max);n++)cell(n,String(n),n===now.getFullYear());}
+   else if(mode==='month'){months.forEach((name,i)=>cell(name,year+'-'+pad(i+1),year===now.getFullYear()&&i===now.getMonth()));}
+   else{
+    week.forEach(w=>{const el=document.createElement('span');el.className='lm-date-weekday';el.textContent=w;grid.append(el);});
+    const first=new Date(year,month,1).getDay(),total=new Date(year,month+1,0).getDate();for(let i=0;i<first;i++)grid.append(document.createElement('span'));
+    for(let day=1;day<=total;day++)cell(day,value(day),year===now.getFullYear()&&month===now.getMonth()&&day===now.getDate());
+   }
+   pop.append(grid);const footer=document.createElement('div');footer.className='lm-date-footer';
+   const today=mode==='year'?String(now.getFullYear()):now.getFullYear()+'-'+pad(now.getMonth()+1)+(mode==='date'?'-'+pad(now.getDate()):'');
+   const clear=buttonOf(t('مسح','Clear'),()=>select('')),current=buttonOf(mode==='year'?t('السنة الحالية','Current year'):mode==='month'?t('الشهر الحالي','Current month'):t('اليوم','Today'),()=>select(today)),cancel=buttonOf(t('إغلاق','Close'),()=>close(true));
+   clear.disabled=input.required;current.disabled=!permitted(input,today,mode);footer.append(clear,current,cancel);pop.append(footer);
   }
-  draw();const modal=input.closest('dialog[open]');if(modal){modal.append(pop);if(typeof pop.showPopover==='function'){pop.setAttribute('popover','manual');pop.style.margin='0';pop.style.inset='auto';pop.showPopover();}}else document.body.append(pop);active=pop;const r=input.getBoundingClientRect();let left=Math.min(Math.max(12,r.left),Math.max(12,window.innerWidth-pop.offsetWidth-12)),top=r.bottom+6;if(top+pop.offsetHeight>window.innerHeight-8)top=Math.max(8,r.top-pop.offsetHeight-6);pop.style.left=left+'px';pop.style.top=top+'px';
+  draw();const modal=input.closest('dialog[open]');if(modal){modal.append(pop);if(typeof pop.showPopover==='function'){pop.setAttribute('popover','manual');pop.style.margin='0';pop.style.inset='auto';pop.showPopover();}}else document.body.append(pop);
+  active=pop;trigger=button;button.setAttribute('aria-expanded','true');const r=button.parentElement.getBoundingClientRect(),left=Math.min(Math.max(12,r.left),Math.max(12,window.innerWidth-pop.offsetWidth-12));let top=r.bottom+6;if(top+pop.offsetHeight>window.innerHeight-8)top=Math.max(8,r.top-pop.offsetHeight-6);pop.style.left=left+'px';pop.style.top=top+'px';(pop.querySelector('.is-selected:not(:disabled)')||pop.querySelector('button:not(:disabled)'))?.focus();
  }
- function attach(input){if(input.dataset.lmDateReady)return;const key=input.dataset.fahdKey||input.name||input.id||'';if(input.type!=='date'&&!input.classList.contains('lm25-calendar-value')&&!(input.closest('#fahd-fields')&&dateCandidate(key)))return;
-  // Do not change the type of legacy profile fields: they may hold Excel serials or display strings.
-  if(input.type!=='date'&&!input.classList.contains('lm25-calendar-value')&&input.value&&!iso(input.value))return;
-  input.dataset.lmDateReady='1';const wrap=document.createElement('span');wrap.className='lm-date-shell';input.parentNode.insertBefore(wrap,input);wrap.append(input);const btn=document.createElement('button');btn.type='button';btn.className='lm-date-trigger';btn.textContent='▦';btn.setAttribute('aria-label','Choose date / اختيار التاريخ');btn.onclick=()=>show(input);wrap.append(btn);
-  // The calendar opens ONLY from the dedicated button, never from the input.
-  if(input.type==='date'){input.setAttribute('tabindex','-1');input.setAttribute('aria-label',input.getAttribute('aria-label')||'Date selected using calendar button');}
+ const attached=new WeakMap();
+ function attach(input){
+  const mode=modeOf(input);if(!mode)return;let state=attached.get(input);
+  if(state&&input.parentElement===state.wrap){if(state.btn.disabled===editable(input))state.btn.disabled=!editable(input);state.btn.setAttribute('aria-label',mode==='year'?'Choose year / اختيار السنة':mode==='month'?'Choose month / اختيار الشهر':'Choose date / اختيار التاريخ');return;}
+  const wrap=document.createElement('span');wrap.className='lm-date-shell';input.parentNode.insertBefore(wrap,input);wrap.append(input);const btn=document.createElement('button');btn.type='button';btn.className='lm-date-trigger';btn.textContent='▦';btn.setAttribute('aria-haspopup','dialog');btn.setAttribute('aria-expanded','false');btn.onclick=e=>{e.preventDefault();show(input,btn);};wrap.append(btn);attached.set(input,{wrap,btn});
+  btn.disabled=!editable(input);btn.setAttribute('aria-label',mode==='year'?'Choose year / اختيار السنة':mode==='month'?'Choose month / اختيار الشهر':'Choose date / اختيار التاريخ');
+  input.setAttribute('tabindex','-1');wrap.addEventListener('click',e=>{if(e.target===wrap){e.preventDefault();show(input,btn);}});
+  if(!state){input.addEventListener('click',e=>{e.preventDefault();const b=attached.get(input)?.btn;if(b&&!b.disabled)show(input,b);});input.addEventListener('focus',()=>{const b=attached.get(input)?.btn;if(b&&!b.disabled)b.focus();});input.addEventListener('keydown',e=>{e.preventDefault();if(['Enter',' ','ArrowDown'].includes(e.key)){const b=attached.get(input)?.btn;if(b&&!b.disabled)show(input,b);}});}
  }
- function scan(){document.querySelectorAll('input[type="date"],input.lm25-calendar-value,#fahd-fields input[data-fahd-key]').forEach(attach);}
- document.addEventListener('click',e=>{if(active&&!active.contains(e.target)&&!e.target.closest('.lm-date-trigger'))close();},true);
- document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});window.addEventListener('resize',close);window.addEventListener('scroll',close,true);
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>{scan();new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});});else{scan();new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});}
+ function scan(){document.querySelectorAll('input[type="date"],input[type="month"],input[data-lm-calendar="year"],input[data-year],#lm-raise-year,input.lm25-calendar-value,#fahd-fields input[data-fahd-key]').forEach(attach);if(active&&!trigger?.isConnected)close();}
+ document.addEventListener('click',e=>{if(active&&!active.contains(e.target)&&!e.target.closest('.lm-date-shell'))close();},true);
+ document.addEventListener('keydown',e=>{if(active&&e.key==='Escape'){e.preventDefault();e.stopPropagation();close(true);}},true);window.addEventListener('resize',()=>close());window.addEventListener('scroll',e=>{if(active&&!active.contains(e.target))close();},true);
+ function start(){scan();new MutationObserver(scan).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['type','data-lm-calendar','disabled','readonly']});}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
 })();
 
 
@@ -10146,7 +10181,7 @@ async function lmRenewalDecisionForm(d,s,row){
  const status=document.createElement('p');status.role='status';const back=lmRenewalButton(hrText('رجوع','Back'),()=>{delete d.dataset.busy;lmRenewalDraw(d,s);});
  const save=lmRenewalButton(hrText('إرسال الإقرار للموارد البشرية','Send decision to HR'),async()=>{
   const decision=choices.value,note=reason.value.trim();if(!decision||(decision==='NON_RENEW'&&!note)){status.textContent=hrText('حدد الإقرار واكتب سبب عدم التجديد','Select decision and supply non-renewal reason');return;}
-  if(!confirm(hrText('تأكيد إرسال الإقرار؟ لن يتم تعديل العقد أو إنهاء الخدمة.','Confirm decision? Contract and employment status will not be changed.')))return;
+  if(!await lmDialog(hrText('تأكيد إرسال الإقرار؟ لن يتم تعديل العقد أو إنهاء الخدمة.','Confirm decision? Contract and employment status will not be changed.'),true))return;
   save.disabled=true;back.disabled=true;try{
    const access=await lmPortalRequirePermission('contract-renewals','approve');if(!lmRenewalCurrent(s)||access.uid!==s.uid||String(access.code)===row.code)throw Error('ACCESS_DENIED');
    await db.ref('contract_renewal_reviews/'+row.code+'/'+row.period.end).set({decision,reason:note,actorUid:access.uid,actorCode:access.code,at:firebase.database.ServerValue.TIMESTAMP});
@@ -10173,8 +10208,8 @@ function lmRenewalNoticeForm(d,s,row){
  const back=lmRenewalButton(hrText('رجوع','Back'),()=>{delete d.dataset.busy;lmRenewalDraw(d,s);});
  const save=lmRenewalButton(hrText('حفظ إثبات الإخطار','Save notice evidence'),async()=>{
   if(!lmRenewalCurrent(s)||!portalIsAdmin()||!lmRenewalDate(date.value)||date.value>lm23Now()||!method.value.trim()||!reference.value.trim()){status.textContent=hrText('استكمل تاريخ التسليم وطريقته ومرجع الإثبات','Complete delivery date, method and reference');return;}
-  if(!confirm(date.value>row.period.cutoff?hrText('تاريخ التسليم بعد موعد الإخطار. هل تؤكد تسجيل التاريخ الفعلي للمراجعة؟','Delivered after notice date. Record actual date for review?'):hrText('تأكيد تسجيل الإخطار الفعلي؟','Confirm actual notice?')))return;
-  save.disabled=true;back.disabled=true;try{await db.ref('contract_renewal_notices/'+row.code+'/'+row.period.end).set({deliveredDate:date.value,method:method.value.trim(),reference:reference.value.trim(),actorUid:s.uid,at:firebase.database.ServerValue.TIMESTAMP});delete d.dataset.busy;await s.promise;await lmRenewalRefresh();}catch(e){status.textContent=e.message;}finally{save.disabled=false;back.disabled=false;}
+  if(!await lmDialog(date.value>row.period.cutoff?hrText('تاريخ التسليم بعد موعد الإخطار. هل تؤكد تسجيل التاريخ الفعلي للمراجعة؟','Delivered after notice date. Record actual date for review?'):hrText('تأكيد تسجيل الإخطار الفعلي؟','Confirm actual notice?'),true))return;
+  if(!lmRenewalCurrent(s)||!portalIsAdmin())return;save.disabled=true;back.disabled=true;try{await db.ref('contract_renewal_notices/'+row.code+'/'+row.period.end).set({deliveredDate:date.value,method:method.value.trim(),reference:reference.value.trim(),actorUid:s.uid,at:firebase.database.ServerValue.TIMESTAMP});delete d.dataset.busy;await s.promise;await lmRenewalRefresh();}catch(e){status.textContent=e.message;}finally{save.disabled=false;back.disabled=false;}
  });d.append(save,back);
 }
 async function lmRenewalRequireManagerDecision(emp,start){
@@ -11253,7 +11288,7 @@ async function lmIPWorkspace(s,host){
   for(const [next,action,label] of [['SUBMITTED','submit',t('إرسال للاعتماد','Submit')],['FINANCE_APPROVED','finance_approve',t('اعتماد الحسابات','Finance approval')],['FINAL_APPROVED','final_approve',t('اعتماد نهائي','Final approval')],['PAID','execute',t('تسجيل الصرف الفعلي','Record actual payment')],['RETURNED','finance_approve',t('إرجاع للمراجعة','Return for review')],['RETURNED','final_approve',t('إرجاع للمراجعة','Return for review')]]){
    if(can(action)&&picked.length&&picked.every(r=>!!r.testOnly===!!picked[0].testOnly)&&picked.every(r=>lmIPTransition(r.head?.stage||null,next,action)&&(next==='RETURNED'||!r.error)&&(!['finance_approve','final_approve'].includes(action)||r.head?.submitter!==uid)&&(action!=='final_approve'||r.head?.actorUid!==uid)))actions.append(B(next==='PAID'&&picked.every(r=>r.testOnly)?t('تسجيل صرف تجريبي','Record simulated payment'):label,()=>void mutate(next,action),next!=='RETURNED'));
   }
-  if(kind==='grant'&&lmGrantAllowed(lmPortalNavigationAccess,'delete',admin)&&picked.length===1&&picked[0].canVoid)actions.append(B(t('إلغاء المنحة','Cancel grant'),async()=>{const r=picked[0],note=String(window.prompt(t('سبب الإلغاء','Cancellation reason'))||'').trim();if(note.length<8||note.length>250||!alive())return;try{await lmGrantVoid(r.month,r.grantId,note);await load();}catch(e){tell(String(e.message));}}));
+  if(kind==='grant'&&lmGrantAllowed(lmPortalNavigationAccess,'delete',admin)&&picked.length===1&&picked[0].canVoid)actions.append(B(t('إلغاء المنحة','Cancel grant'),async()=>{const r=picked[0],note=(await lmPortalPrompt(t('سبب الإلغاء','Cancellation reason'),8,250))||'';if(note.length<8||note.length>250||!alive())return;try{await lmGrantVoid(r.month,r.grantId,note);await load();}catch(e){tell(String(e.message));}}));
   if(can('export')&&picked.length&&picked.every(r=>!!r.testOnly===!!picked[0].testOnly)&&picked.every(r=>!r.error&&['FINAL_APPROVED','PAID'].includes(r.stage)))actions.append(B(t('تصدير كشف الصرف','Export payment register'),()=>void exportRows()));
  };
  async function load(){const v=++seq,k=kind;selected.clear();grantForm.replaceChildren();filters.hidden=k==='transport';if(k==='transport'){tell('');body.replaceChildren();actions.replaceChildren();await lmTransportRatesWorkspace(s,body,()=>alive()&&seq===v&&kind===k);return;}if(k==='grant'&&lmGrantAllowed(lmPortalNavigationAccess,'create',admin))void lmGrantForm(grantForm,month.value,()=>void load(),()=>alive()&&seq===v&&kind===k,()=>busy);tell(t('جارٍ التحميل...','Loading...'));body.replaceChildren();actions.replaceChildren();
@@ -11261,7 +11296,7 @@ async function lmIPWorkspace(s,host){
  async function mutate(next,action){if(busy||!alive())return;busy=true;s.paymentBusy=true;const k=kind,picked=active();try{
   if(!picked.length||!picked.every(r=>!!r.testOnly===!!picked[0].testOnly))throw Error('TEST_REAL_MIX_NOT_ALLOWED');
   await lmIPRequire(k,action);let note='';
-  if(next==='RETURNED'||next==='PAID'){note=String(window.prompt(next==='PAID'?(picked[0].testOnly?t('مرجع تجربة الصرف — لا يوجد صرف فعلي','Simulated payment reference — no actual transfer'):t('رقم مرجع الصرف الفعلي (بعد إتمامه خارج النظام)','Actual payment reference (after external disbursement)')):t('سبب الإرجاع','Return reason'))||'').trim();if(note.length<(next==='RETURNED'?8:3)||note.length>290)return;if(next==='PAID'&&picked[0].testOnly)note='TEST-'+note;}
+  if(next==='RETURNED'||next==='PAID'){note=(await lmPortalPrompt(next==='PAID'?(picked[0].testOnly?t('مرجع تجربة الصرف — لا يوجد صرف فعلي','Simulated payment reference — no actual transfer'):t('رقم مرجع الصرف الفعلي (بعد إتمامه خارج النظام)','Actual payment reference (after external disbursement)')):t('سبب الإرجاع','Return reason'),next==='RETURNED'?8:3,290))||'';if(note.length<(next==='RETURNED'?8:3)||note.length>290)return;if(next==='PAID'&&picked[0].testOnly)note='TEST-'+note;}
   if(!await lmDialog((picked[0].testOnly?t('اختبار فقط — ','TEST ONLY — '):'')+lmIPStage(next)+' — '+picked.map(r=>r.grantId?r.title+' ('+r.dueDate+')':r.month).join('، ')+' — '+lmPayMoney(picked.reduce((n,r)=>n+(r.total||0),0))+' '+t('ج.م. تأكيد؟','EGP. Confirm?'),true)||!alive())return;
   const fresh=await Promise.all(picked.map(r=>k==='grant'?lmGrantRead(r.month,r.grantId):lmIPRead(k,r.month)));await lmIPRequire(k,action);
   if(!alive()||fresh.some((r,i)=>r.head?.seq!==picked[i].head?.seq||(next!=='RETURNED'&&(r.batch!==picked[i].batch||r.sourceAt!==picked[i].sourceAt||r.total!==picked[i].total))))throw Error('PAYMENT_STATE_CHANGED');
@@ -11657,7 +11692,7 @@ async function lmTransportRatesWorkspace(s,host,alive){
    detail.append(E('p','lm-pw-muted',t('تاريخ السريان: ','Effective date: ')+b.effectiveDate+' · '+lmTransportStage(review?.decision||'PENDING')+(b.method==='INDIVIDUAL'?' · '+t('قيم فردية جماعية','Individual rates batch'):'')),E('p','',t('سبب التعديل: ','Reason: ')+b.note));
    if(review?.note)detail.append(E('p','lm-pw-muted',t('ملاحظات المراجعة: ','Review notes: ')+review.note));
    if(!admin&&lmTransportAllowed(lmPortalNavigationAccess,'approve')&&ledger.head?.batch===id&&ledger.head.stage==='PENDING'){
-    const opts=E('div','lm-pw-actions');opts.append(B(t('اعتماد القيم','Approve rates'),()=>run(async()=>{if(await lmTransportReview(id,'APPROVED','',live))await load();}),true),B(t('إرجاع للمراجعة','Return for review'),()=>run(async()=>{const note=String(window.prompt(t('سبب الإرجاع','Return reason'))||'').trim();if(note&&await lmTransportReview(id,'RETURNED',note,live))await load();})));detail.append(opts);
+    const opts=E('div','lm-pw-actions');opts.append(B(t('اعتماد القيم','Approve rates'),()=>run(async()=>{if(await lmTransportReview(id,'APPROVED','',live))await load();}),true),B(t('إرجاع للمراجعة','Return for review'),()=>run(async()=>{const note=(await lmPortalPrompt(t('سبب الإرجاع','Return reason'),1,290))||'';if(note&&await lmTransportReview(id,'RETURNED',note,live))await load();})));detail.append(opts);
    }
    table(detail,Object.entries(b.rows||{}).map(([code,r])=>({code,...r})),[t('الكود','Code'),t('الموظف','Employee'),t('القيمة السابقة','Previous rate'),t('القيمة اليومية','Daily rate')],r=>[r.code,lmPayrollLocalizedName(r.code,r),r.hadPrevious?lmPayMoney(r.previousRate):'—',lmPayMoney(r.rate)]);
   };picker.onchange=show;show();

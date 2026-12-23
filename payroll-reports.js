@@ -131,20 +131,20 @@
   const slips=kind==='slips'?rows.map(r=>'<section class="slip">'+header()+'<h2>'+esc(r.code+' — '+r.name)+'</h2><p>'+esc(t('مرجع النسخة: ','Revision: ')+r.revision)+'</p><div class="pairs">'+['gross','included','phone','transport','glasses','bonus','meal','overtime','other','deferredGrant','earning','insuranceEmployee','employeeTax','martyrs','penalty','loan','medical','absence','lateness','deductions','netEntitlement','deferredOvertime','net'].map(k=>'<div><span>'+esc(label(k))+'</span><strong>'+esc(String(display(r,k,lang)))+'</strong></div>').join('')+'</div>'+foot()+'</section>').join(''):'';
   return '<!doctype html><html lang="'+lang+'" dir="'+(lang==='ar'?'rtl':'ltr')+'"><head><meta charset="utf-8"><title>'+esc(name)+'</title><style>@page{size:A4 '+(kind==='slips'?'portrait':'landscape')+';margin:12mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#111;margin:0;font-size:10pt}header{display:flex;align-items:center;gap:14px;border-bottom:1px solid #888;margin-bottom:12px}header img{max-width:85px;max-height:55px;object-fit:contain}h1{font-size:17pt;margin:4px 0}h2{font-size:13pt}p{margin:5px 0}table{border-collapse:collapse;width:100%;font-size:9pt}thead{display:table-header-group}th,td{padding:5px 4px;border:1px solid #aaa;text-align:start;overflow-wrap:anywhere}th{background:#e9eef4}tr{break-inside:avoid}footer{margin-top:12px;font-size:9pt}.pairs{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}.pairs>div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #ccc;padding:6px;break-inside:avoid}.slip{break-after:page}.slip:last-child{break-after:auto}.test{color:#990000;text-align:center;font-weight:bold}@media print{button{display:none}}</style></head><body>'+(embedded?'':'<button onclick="window.print()">'+esc(t('طباعة','Print'))+'</button>')+'<div class="test">'+(report.testOnly?esc(state):'')+'</div>'+(kind==='slips'?slips:header()+tab([...spec.columns,'revision'],rows.map(r=>({...r,revision:r.revision||report.revision||'—'})))+foot())+'</body></html>';
  }
- function printDocument(win,kind,report,rows){win.document.open();win.document.write(printMarkup(kind,report,rows));win.document.close();}
- function previewSlips(report,rows,stillValid,notice){
-  const dialog=document.createElement('dialog'),top=E('div','flex flex-wrap items-center justify-between gap-2'),title=E('h2','text-lg font-bold',t('معاينة قسائم المرتبات — ','Pay slip preview — ')+rows.length+' '+t('موظف','employee(s)')),controls=E('div','flex flex-wrap gap-2'),frame=document.createElement('iframe'),print=E('button','portal-action-btn',t('طباعة المحدد','Print selected')),close=E('button','portal-ghost-btn',t('إغلاق المعاينة','Close preview'));
+ function previewReport(kind,report,rows,stillValid,notice){
+  const slips=kind==='slips';
+  const dialog=document.createElement('dialog'),top=E('div','flex flex-wrap items-center justify-between gap-2'),title=E('h2','text-lg font-bold',slips?t('معاينة قسائم المرتبات — ','Pay slip preview — ')+rows.length+' '+t('موظف','employee(s)'):t('معاينة التقرير — ','Report preview — ')+t(specs[kind].ar,specs[kind].en)),controls=E('div','flex flex-wrap gap-2'),frame=document.createElement('iframe'),print=E('button','portal-action-btn',slips?t('طباعة المحدد','Print selected'):t('طباعة التقرير','Print report')),close=E('button','portal-ghost-btn',t('إغلاق المعاينة','Close preview'));
   const previous=document.activeElement;
   dialog.dir=currentLang==='ar'?'rtl':'ltr';dialog.setAttribute('aria-label',title.textContent);
   dialog.style.cssText='position:fixed;inset:0;margin:auto;width:min(960px,96vw);max-height:94vh;max-width:96vw;background:#101d35;color:#e2e8f0;border:1px solid #285476;border-radius:14px;padding:14px;box-sizing:border-box;overflow:auto';
-  frame.title=t('معاينة القسائم المحددة فقط','Preview selected pay slips only');frame.style.cssText='width:100%;height:72vh;max-height:calc(94vh - 110px);background:white;border:0;border-radius:8px;margin-top:12px';
+  frame.title=slips?t('معاينة القسائم المحددة فقط','Preview selected pay slips only'):t('معاينة التقرير','Report preview');frame.style.cssText='width:100%;height:72vh;max-height:calc(94vh - 110px);background:white;border:0;border-radius:8px;margin-top:12px';
   print.type=close.type='button';print.disabled=true;
   const dismiss=()=>{if(dialog.open)dialog.close();else dialog.remove();};
   close.onclick=dismiss;dialog.addEventListener('close',()=>{dialog.remove();if(previous?.isConnected)previous.focus();},{once:true});
   dialog.addEventListener('cancel',e=>{e.preventDefault();dismiss();});
   frame.onload=()=>{if(stillValid())print.disabled=false;else dismiss();};
   print.onclick=()=>{if(print.disabled)return;if(!stillValid()){dismiss();notice.textContent=t('تغيّر الكشف أو الصلاحية، أعد اختيار القسائم','Report or permission changed; select slips again');return;}try{frame.contentWindow.focus();frame.contentWindow.print();}catch(e){notice.textContent=t('تعذرت الطباعة، حاول مرة أخرى','Print unavailable; retry');dismiss();}};
-  controls.append(print,close);top.append(title,controls);dialog.append(top,frame);frame.srcdoc=printMarkup('slips',report,rows,true);document.body.append(dialog);dialog.showModal();
+  controls.append(print,close);top.append(title,controls);dialog.append(top,frame);frame.srcdoc=printMarkup(kind,report,rows,true);document.body.append(dialog);dialog.showModal();
  }
  const payKinds={payOT:'overtime',payMilk:'milk',payGrant:'grant'};
  async function requireClosing(kind,action='view'){
@@ -204,7 +204,7 @@
   slipTools.append(slipCount,pageSelect,clearSlips,slipPrint);slipTools.hidden=true;slipPrint.disabled=true;slipCount.setAttribute('aria-live','polite');
   const noData=()=>{report=null;slipCodes.clear();slipTools.hidden=true;slipPrint.disabled=true;summary.replaceChildren();table.replaceChildren();pager.replaceChildren();actions.hidden=true;meta.textContent='';};
   const invalidate=()=>{seq++;working=false;noData();status.textContent=t(...(notes[kind]||['','']));loadButton.disabled=false;};
-  const labelPeriod=()=>{const old=period.value;period.type=['annual','settlement'].includes(kind)?'number':'month';if(['annual','settlement'].includes(kind)){period.min='1900';period.max='2199';period.step='1';period.value=monthOK(old)?old.slice(0,4):String(old||lmPayCurrentMonth()).slice(0,4);}else{period.removeAttribute('min');period.removeAttribute('max');period.removeAttribute('step');period.value=monthOK(old)?old:/^\d{4}$/.test(old)?old+'-12':lmPayCurrentMonth();}pLabel.replaceChildren(document.createTextNode(['annual','settlement'].includes(kind)?t('السنة','Year'):t('دورة المرتبات','Payroll cycle')),period);};
+  const labelPeriod=()=>{const old=period.value;period.type=['annual','settlement'].includes(kind)?'number':'month';if(['annual','settlement'].includes(kind)){period.setAttribute('data-lm-calendar','year');period.min='1900';period.max='2199';period.step='1';period.value=monthOK(old)?old.slice(0,4):String(old||lmPayCurrentMonth()).slice(0,4);}else{period.removeAttribute('data-lm-calendar');period.removeAttribute('min');period.removeAttribute('max');period.removeAttribute('step');period.value=monthOK(old)?old:/^\d{4}$/.test(old)?old+'-12':lmPayCurrentMonth();}const control=period.parentElement?.classList?.contains('lm-date-shell')?period.parentElement:period;pLabel.replaceChildren(document.createTextNode(['annual','settlement'].includes(kind)?t('السنة','Year'):t('دورة المرتبات','Payroll cycle')),control);};
   const selectedRows=()=>report?filter(report.rows,search.value):[];
   const chosenSlips=()=>report?.rows.filter(r=>slipCodes.has(String(r.code)))||[];
   const visibleRows=()=>selectedRows().slice(page*25,(page+1)*25);
@@ -268,7 +268,6 @@
    const exportReport=portalIsAdmin()?{...selected,reviewOnly:true}:selected;
    if(!rows.length||slipOutput&&slipBusy)return;
    const valid=()=>current()&&canExport()&&seq===n&&kind===choice&&report===selected&&(slipOutput?key===selectionKey():search.value===query);
-   const win=print&&!slipOutput?window.open('','_blank'):null;if(print&&!slipOutput&&!win){status.textContent=t('اسمح بفتح نافذة الطباعة','Allow the print popup');return;}
    if(slipOutput){slipBusy=true;updateSlipTools();}
    try{
     if(await requireReport('export')!==uid||!valid())throw Error('ACCESS_DENIED_OR_REPORT_CHANGED');
@@ -277,8 +276,7 @@
     for(const m of selected.covered){const live=await lmPayArchiveMetadata(m);if(!live||live.testOnly!==(selected.archiveTestByMonth?.[m]??selected.testOnly)||JSON.stringify(selected.versions[m])!==JSON.stringify([live.batch,live.sourceVersion,live.draftVersion]))throw Error('ARCHIVE_CHANGED');}
     if(selected.revalidate)await selected.revalidate();
     if(await requireReport('export')!==uid||!valid())throw Error('ACCESS_DENIED_OR_REPORT_CHANGED');
-    if(slipOutput)previewSlips(exportReport,rows,valid,status);
-    else if(print)printDocument(win,choice,exportReport,rows);
+    if(print)previewReport(choice,exportReport,rows,valid,status);
     else if(xlsx){
      if(!root.XLSX)throw Error('EXCEL_LIBRARY_UNAVAILABLE');
      const lang=currentLang==='ar'?'ar':'en',ks=specs[choice].columns,mark=exportReport.testOnly?'TEST ONLY — NOT PAYABLE':exportReport.reviewOnly?'REVIEW ONLY — NOT A RETURN OR PAYMENT ORDER':'ARCHIVED — NOT PROOF OF PAYMENT';
@@ -288,7 +286,7 @@
      root.XLSX.writeFile(wb,(selected.testOnly?'TEST_':'')+'payroll_'+choice+'_'+selected.period+'.xlsx');
     }
     else{const blob=new Blob([csv(choice,exportReport,rows,currentLang)],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(selected.testOnly?'TEST_':'')+'payroll_'+choice+'_'+selected.period+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);}
-   }catch(e){if(win)win.close();if(current())status.textContent=t('تعذر التصدير: ','Export failed: ')+(e.code||e.message);}
+   }catch(e){if(current())status.textContent=t('تعذر التصدير: ','Export failed: ')+(e.code||e.message);}
    finally{if(slipOutput){slipBusy=false;if(current())updateSlipTools();}}
   }
   bar.setAttribute('role','tablist');bar.style.flexWrap='wrap';bar.style.overflowX='visible';bar.style.gap='8px';
