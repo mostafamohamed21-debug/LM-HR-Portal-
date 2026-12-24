@@ -1,4 +1,5 @@
 const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm');
+assert.match(process.env.FIREBASE_DATABASE_EMULATOR_HOST||'',/^(localhost|127\.0\.0\.1):[0-9]+$/, 'Run against a local database emulator only');
 const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
 const {ref,get,set,update,serverTimestamp}=require('firebase/database');
 const ADMIN='iwiAJHISsqaMAVtT3NG3SNqaQ7m2',ROLE='commercial_technical_director',cycle='2026-11',id='revision0001',id2='revision0002';
@@ -9,7 +10,7 @@ const app=fs.readFileSync('app.js','utf8');function extract(n){const start=app.i
 const ctx={lmPayrollState:config,lmPayNum:(v,d=0)=>Number.isFinite(Number(v))?Number(v):d,console};
 vm.createContext(ctx);
 for(const n of ['lmPayTax','lmPayInsuredWage','lmPayCalc'])vm.runInContext(extract(n),ctx);
-vm.runInContext('function lmPayRound(n){return Math.round((Number(n)+Number.EPSILON)*100)/100;}'+app.slice(app.indexOf('const LM_PC_INPUT='),app.indexOf('function lmPayrollCycleAllowedAction'))+extract('lmPayrollCycleRow')+extract('lmPayrollCycleRows'),ctx);
+vm.runInContext('function lmPayRound(n){return Math.round((Number(n)+Number.EPSILON)*100)/100;}'+app.slice(app.indexOf('const LM_PC_INPUT='),app.indexOf('function lmPayrollCycleAllowedAction'))+extract('lmPayCalcWithGrants')+extract('lmPayrollCycleRow')+extract('lmPayrollCycleRows'),ctx);
 const row=(other=0)=>JSON.parse(JSON.stringify(ctx.lmPayrollCycleRow({gross:9500,insurance:7400,phone:0,transport:0,glasses:0,bonus:0,meal:0,overtime:0,other,penalty:0,loan:0,medical:0,absence:0,lateness:0,included:true,insured:true,secondary:false},config)));
 assert.equal(row().calc.net,8132.50);console.log('PASS calculation: existing gross 9500 / insured 7400 regression');
 const permissions=(code)=>({payroll:{view:true},'payroll-cycle':{view:true,create:true,edit:true,delete:true,...(code==='122'?{}:{approve:true})}});
