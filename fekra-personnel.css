@@ -1,0 +1,8 @@
+#fahd-tab-personnel .fahd-movement-card{display:grid;gap:12px;padding:18px;margin-bottom:16px;border:1px solid #2e93cb55;border-radius:16px;background:var(--hr-card-bg,transparent)}
+#fahd-tab-personnel .fahd-movement-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}
+#fahd-tab-personnel .fahd-movement-field{display:grid;gap:6px;min-width:0;font-size:14px}
+#fahd-tab-personnel .hr-feature-input{width:100%;min-width:0;box-sizing:border-box}
+#fahd-tab-personnel .fahd-movement-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border-top:1px solid #64748b55;padding-top:12px}
+#fahd-tab-personnel .fahd-movement-row strong,#fahd-tab-personnel .fahd-movement-detail{flex:1 0 100%;white-space:pre-line;overflow-wrap:anywhere}
+#fahd-tab-personnel .portal-action-btn,#fahd-tab-personnel .portal-ghost-btn{justify-self:start}
+#fahd-tab-personnel[hidden]{display:none!important}

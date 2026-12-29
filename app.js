@@ -2278,7 +2278,7 @@ const FAHD_FIELDS=[
  ['governorate','المحافظة / Governorate',['governorate','المحافظة']]
 ];
 let fahdEditing=null, fahdBusy=false, fahdIsEditing=false;
-const FAHD_TAB_NAMES={overview:['نظرة عامة','Overview'],personal:['البيانات الشخصية والوظيفية','Personal & Job'],financial:['المالية','Financial'],attendance:['الحضور','Attendance'],leaves:['الإجازات','Leaves'],performance:['الأداء','Performance'],disciplinary:['الجزاءات والمخالفات','Disciplinary record'],loans:['السلف المالية','Financial advances']};
+const FAHD_TAB_NAMES={overview:['نظرة عامة','Overview'],personal:['البيانات الشخصية والوظيفية','Personal & Job'],financial:['المالية','Financial'],attendance:['الحضور','Attendance'],leaves:['الإجازات','Leaves'],performance:['الأداء','Performance'],disciplinary:['الجزاءات والمخالفات','Disciplinary record'],loans:['السلف المالية','Financial advances'],personnel:['الحركة الوظيفية','Personnel movements']};
 // Identify tabs by their stable action, not their position: extra tabs may be added by modules.
 function fahdTabKey(button){
  if(button.dataset.profileTab)return button.dataset.profileTab;
@@ -7457,16 +7457,7 @@ async function lmDecisionSaveInternal(){
   d.holidayCorrection={approved:true,originalId,action,from:action==='replace'?from:'',to:action==='replace'?to:'',effectiveDate:rows[0].effectiveDate,beforeFrom:original.from,beforeTo:original.to};
   rows[0].executionStatus='ATTENDANCE_CORRECTION_REGISTERED';
  }
- let n=0;snap.forEach(c=>{const v=c.val();if(v.year===d.year)n=Math.max(n,Number(v.number)||0);});
- let saved;
- for(let attempt=0;attempt<20;attempt++){
- d.number=String(++n);const key=d.year+'-'+d.number;
- const stamp=firebase.database.ServerValue.TIMESTAMP;
- const record={...d,workstationIP:await lmAuditWorkstation(),status:'REGISTERED',revision:1,createdBy:uid,createdAt:stamp,updatedBy:uid,updatedAt:stamp};
- const res=await db.ref('administrative_decisions/'+key).transaction(old=>old===null?{...record,history:{1:record}}:undefined,undefined,false);
- if(res.committed){saved={key,data:res.snapshot.val()};break;}
- }
- if(!saved)throw Error('NUMBER_CONFLICT');
+ const saved=await lmDecisionRegisterRecord(d,uid,snap);
  lmDecisionDrafts.set(saved.key,saved.data);lmDecisionList();
  lmAttReadCache=null;
  try{await lmAttAfterShiftSave();}catch(e){console.warn('Attendance refresh after decision',e);}
@@ -7477,14 +7468,29 @@ async function lmDecisionSaveInternal(){
  }catch(e){out.textContent=t('تعذر التسجيل: ','Registration failed: ')+(e.code||e.message);console.error('Decision registration',e);await lmDialog(out.textContent);}
  finally{if(btn&&!btn.dataset.registered)btn.disabled=false;}
 }
+async function lmDecisionRegisterRecord(d,uid,snap,guard=()=>true){
+ let n=0;snap.forEach(c=>{const v=c.val();if(v.year===d.year)n=Math.max(n,Number(v.number)||0);});
+ let saved;
+ for(let attempt=0;attempt<20;attempt++){
+ d.number=String(++n);const key=d.year+'-'+d.number;
+ const stamp=firebase.database.ServerValue.TIMESTAMP;
+ const record={...d,workstationIP:await lmAuditWorkstation(),status:'REGISTERED',revision:1,createdBy:uid,createdAt:stamp,updatedBy:uid,updatedAt:stamp};
+ if(!portalIsAdmin()||portalAuth.currentUser?.uid!==uid||!guard())throw Error('STALE_PROFILE');
+ const res=await db.ref('administrative_decisions/'+key).transaction(old=>old===null?{...record,history:{1:record}}:undefined,undefined,false);
+ if(res.committed){saved={key,data:res.snapshot.val()};break;}
+ }
+ if(!saved)throw Error('NUMBER_CONFLICT');
+ return saved;
+}
 async function lmDecisionDeliver(key,d){
  if(!portalIsAdmin()||d.status!=='REGISTERED')throw Error('UNAUTHORIZED');
+ if(d.personnelEntry||d.personnelCorrection)return FekraPersonnel.deliverRecord(key,d);
  const ref=db.ref('notifications/2/decision-'+key);
  const ip=await lmAuditWorkstation();
  const result=await ref.transaction(old=>old===null?{title:(d.documentType==='instruction'?'تعليمات إدارية ':'قرار إداري ')+d.number+'/'+d.year+' — '+d.title,body:[d.recitals,d.body,d.type==='holiday'?d.from+' — '+d.to:''].filter(Boolean).join('\n'),requiresAcknowledgement:true,createdAt:firebase.database.ServerValue.TIMESTAMP,senderUid:portalAuth.currentUser.uid,portalSenderUid:portalAuth.currentUser.uid,batchId:'decision-'+key,decisionId:key,testMode:d.testMode===true,workstationIP:ip}:undefined,undefined,false);
  await lmDecisionAudit(result.committed?'DECISION_SEND':'DECISION_DELIVERY_CHECK',key,d,ip,'2');
 }
-function lmDecisionCanRemove(key,d){return essCairoDay(Date.now())<'2027-01-01' && d?.year==='2026' && (d.testMode===true || ['2026-1','2026-2'].includes(key));}
+function lmDecisionCanRemove(key,d){return !d?.personnelEntry && essCairoDay(Date.now())<'2027-01-01' && d?.year==='2026' && (d.testMode===true || ['2026-1','2026-2'].includes(key));}
 async function lmDecisionRemoveDraft(key){
  if(!portalIsAdmin()||!lmDecisionCanRemove(key,lmDecisionDrafts.get(key)))return;
  if(!await lmDialog(hrText('حذف القرار التجريبي وإشعاره وإقراره نهائيًا؟','Permanently delete test decision and its notification and acknowledgement?'),true))return;
@@ -7502,6 +7508,7 @@ async function lmDecisionRemoveDraft(key){
  const related=linked.filter(([id,v])=>v.personnelCorrection?.effectId===e.id);
  if(!applied){if(related.length)throw Error(hrText('يوجد تصحيح غير مكتمل','Incomplete correction'));continue;}
  const c=applied.correction;
+ if((await db.ref(FekraPersonnel.notificationPath(e.scope,originalKey,e.id)).once('value')).exists())throw Error(hrText('الحركة لها إشعار فعلي للموظف؛ احتفظ بسجل القرار','Movement has an actual employee notification; retain decision history'));
  if(!c||c.mode!=='cancel'||related.length!==1||related[0][0]!==c.decisionId||Object.keys(applied.before||{}).some(k=>emp[k]!==applied.before[k]))throw Error(hrText('يلزم إلغاء الأثر واستعادة القيم الأصلية قبل التنظيف','Cancel effect and restore original values before cleanup'));
  markers.push(path+'/hr_decision_executions/'+marker);
  }
@@ -7532,23 +7539,29 @@ function lmDecisionPersonnelPlan(emp,type,ar,en){
  if(keys.some(k=>!k.length))throw Error('BILINGUAL_FIELDS_MISSING');
  const before={},after={};keys.forEach((ks,i)=>ks.forEach(k=>{before[k]=emp[k];after[k]=i?en.trim():ar.trim();}));return {before,after};
 }
-async function lmDecisionApplyPersonnel(key,effectId,ar,en){
- const t=hrText;
- if(!portalIsAdmin())return;
+async function lmDecisionApplyPersonnel(key,effectId,ar,en,profile=null){
+ const t=hrText,uid=portalAuth.currentUser?.uid;
+ const currentSession=()=>portalIsAdmin()&&portalAuth.currentUser?.uid===uid&&(!profile||profile.current());
+ if(!currentSession())return;
  try{
  const d=(await db.ref('administrative_decisions/'+key).once('value')).val();
  const e=Object.values(d?.reviewedEffects||{}).find(x=>x.id===effectId);
- if(d?.status!=='REGISTERED'||d.documentType!=='decision'||e?.reviewStatus!=='accepted'||!['promotion','transfer'].includes(e.type)||!/^\d+$/.test(e.scope)||!e.effectiveDate||e.effectiveDate>essCairoDay(Date.now()))throw Error(t('الأثر غير مستحق التنفيذ أو غير معتمد','Effect not due or not approved'));
+ if(d?.status!=='REGISTERED'||d.documentType!=='decision'||e?.reviewStatus!=='accepted'||!['promotion','transfer'].includes(e.type)||!/^\d+$/.test(e.scope)||!FekraPersonnel.validDate(e.effectiveDate)||e.effectiveDate>essCairoDay(Date.now())||(profile&&profile.code!==e.scope))throw Error(t('الأثر غير مستحق التنفيذ أو غير معتمد','Effect not due or not approved'));
  const ref=db.ref(PORTAL_EMPLOYEE_COLLECTION+'/'+e.scope),emp=(await ref.once('value')).val(),marker=key+'_'+effectId;
- if(!emp||String(getEmployeeCode(emp))!==e.scope)throw Error(t('تعذر مطابقة الموظف','Employee mismatch'));
+ if(!emp||String(getEmployeeCode(emp))!==e.scope||lm23IsArchived(emp)||!currentSession())throw Error(t('تعذر مطابقة الموظف','Employee mismatch'));
  if(emp.hr_decision_executions?.[marker]){const saved=emp.hr_decision_executions[marker];await lmDialog(t('تم تنفيذ الأثر سابقًا. القيم الحالية: ','Effect already executed. Current values: ')+Object.keys(saved.after||{}).map(k=>k+': '+emp[k]).join(' | '));return;}
- const p=lmDecisionPersonnelPlan(emp,e.type,ar,en);
+ const p=e.personnelTarget?await FekraPersonnel.structuredPlan(emp,e):{...lmDecisionPersonnelPlan(emp,e.type,ar,en),missingBefore:[]};
  if(!await lmDialog(t('تأكيد التنفيذ للموظف ','Confirm execution for employee ')+e.scope+' | '+JSON.stringify(p.before)+' → '+JSON.stringify(p.after),true))return;
- const uid=portalAuth.currentUser.uid,ip=await lmAuditWorkstation();
+ const ip=await lmAuditWorkstation();
+ if(!currentSession())throw Error('STALE_PROFILE');
+ const liveDecision=(await db.ref('administrative_decisions/'+key).once('value')).val();
+ if(!currentSession()||liveDecision?.status!=='REGISTERED'||JSON.stringify(Object.values(liveDecision.reviewedEffects||{}).find(x=>x.id===effectId))!==JSON.stringify(e))throw Error('STALE_DECISION');
+ if(e.personnelTarget?.managerCode&&JSON.stringify(await FekraPersonnel.structuredPlan(emp,e))!==JSON.stringify(p))throw Error('STALE_MANAGER');
+ if(!currentSession())throw Error('STALE_PROFILE');
  const result=await ref.transaction(current=>{
  if(current===null)return null; // Firebase transaction may initially see an empty local cache; allow server retry.
- if(current.hr_decision_executions?.[marker]||Object.keys(p.before).some(k=>current[k]!==p.before[k]))return;
- return {...current,...p.after,hr_decision_executions:{...(current.hr_decision_executions||{}),[marker]:{decisionId:key,effectId,type:e.type,effectiveDate:e.effectiveDate,before:p.before,after:p.after,actorUid:uid,workstationIP:ip||'',at:firebase.database.ServerValue.TIMESTAMP}}};
+ if(!currentSession()||String(getEmployeeCode(current))!==e.scope||lm23IsArchived(current)||current.hr_decision_executions?.[marker]||!FekraPersonnel.matches(current,p))return;
+ return {...current,...p.after,hr_decision_executions:{...(current.hr_decision_executions||{}),[marker]:{decisionId:key,effectId,type:e.type,effectiveDate:e.effectiveDate,before:p.before,after:p.after,...(p.missingBefore?.length?{missingBefore:p.missingBefore}:{}),actorUid:uid,workstationIP:ip||'',at:firebase.database.ServerValue.TIMESTAMP}}};
  },undefined,false);
  if(!result.committed){
  const live=(await ref.once('value')).val();
@@ -7559,12 +7572,17 @@ async function lmDecisionApplyPersonnel(key,effectId,ar,en){
  }
  const verified=(await ref.once('value')).val();
  if(!verified?.hr_decision_executions?.[marker]||Object.keys(p.after).some(k=>verified[k]!==p.after[k]))throw Error(t('لم تتطابق القراءة بعد الحفظ؛ راجع السجل قبل إعادة التنفيذ','Read-back mismatch; review record before retry'));
+ const warnings=[];
+ try{await FekraPersonnel.notify(key,e,uid);}catch(err){warnings.push(t('تعذر إرسال الإشعار؛ أعد المحاولة من سجل الحركة','Notification failed; retry from movement history'));}
+ try{if(portalIsAdmin()&&portalAuth.currentUser?.uid===uid)await lmPortalPublishDirectory();else throw Error('STALE_PROFILE');}catch(err){warnings.push(t('تعذرت مزامنة دليل المديرين؛ أعد تحميل البورتال','Manager directory sync failed; reload portal'));}
+ if(!portalIsAdmin()||portalAuth.currentUser?.uid!==uid)return;
  const fresh=portalSafeRecord(verified,e.scope,PORTAL_EMPLOYEE_COLLECTION+'/'+e.scope);
  await loadEmployeesFromFirebase();
+ if(!portalIsAdmin()||portalAuth.currentUser?.uid!==uid)return;
  allEmployees=allEmployees.map(x=>String(getEmployeeCode(x))===e.scope?fresh:x);
  filterEmployees();updateDashboardStats();
- if(String(activeEmployeeCode)===e.scope&&!fahdHasUnsavedChanges())fahdRender(fresh);
- await lmDecisionLoad();await lmDialog(t('تم التحقق من الحفظ في Firebase للموظف ','Firebase save verified for employee ')+e.scope+' | '+Object.values(p.after).join(' / '));
+ if(portalIsAdmin()&&portalAuth.currentUser?.uid===uid&&String(activeEmployeeCode)===e.scope&&!fahdHasUnsavedChanges()){fahdRender(fresh);if(profile)document.querySelector('.fahd-tabs [data-profile-tab="personnel"]')?.click();}
+ await lmDecisionLoad();await lmDialog(t('تم التحقق من الحفظ في Firebase للموظف ','Firebase save verified for employee ')+e.scope+' | '+Object.values(p.after).join(' / ')+(warnings.length?'\n'+warnings.join('\n'):''));
  }catch(err){await lmDialog(t('تعذر تنفيذ الأثر: ','Effect execution failed: ')+(err.code||err.message));}
 }
 
@@ -7572,6 +7590,7 @@ async function lmDecisionApplyPersonnel(key,effectId,ar,en){
 async function lmDecisionCorrectPersonnel(key,effectId,reason,mode,ar,en){
  const t=hrText;
  if(!portalIsAdmin()||!reason.trim())return lmDialog(t('سبب التصحيح إجباري','Correction reason required'));
+ const sessionUid=portalAuth.currentUser.uid;
  let stage='READ_DECISIONS';
  try{
  const records=(await db.ref('administrative_decisions').once('value')).val()||{},d=records[key],e=Object.values(d?.reviewedEffects||{}).find(x=>x.id===effectId);
@@ -7582,19 +7601,22 @@ async function lmDecisionCorrectPersonnel(key,effectId,reason,mode,ar,en){
  const applied=emp.hr_decision_executions?.[marker];
  if(applied?.correction)throw Error(t('سبق تصحيح الأثر','Already corrected'));
  if(!applied&&mode!=='cancel')throw Error(t('الأثر غير منفذ؛ اختر الإلغاء','Pending effect: select cancel'));
- const before=applied?.after||{},after=applied?(mode==='cancel'?applied.before:lmDecisionPersonnelPlan(emp,e.type,ar,en).after):{};
+ if(e.personnelTarget&&mode==='replace')throw Error(t('ألغِ الحركة المصححة ثم سجل حركة جديدة بالقيم المطلوبة','Cancel the movement then register a new movement with the desired values'));
+ const before=applied?.after||{},after=applied?(mode==='cancel'?FekraPersonnel.restored(applied):lmDecisionPersonnelPlan(emp,e.type,ar,en).after):{};
+ const storedAfter=Object.fromEntries(Object.entries(after).filter(([,v])=>v!==null)),removedFields=Object.keys(after).filter(k=>after[k]===null);
  if(Object.keys(before).some(k=>emp[k]!==before[k]))throw Error(t('تغيرت البيانات بعد القرار؛ يلزم مراجعة يدوية','Fields changed since execution; manual review required'));
  if(!await lmDialog(t('تأكيد التصحيح للموظف ','Confirm correction for employee ')+e.scope+' | '+JSON.stringify(before)+' → '+JSON.stringify(after)+' | '+reason,true))return;
- const year=essCairoDay(Date.now()).slice(0,4),uid=portalAuth.currentUser.uid,ip=await lmAuditWorkstation(),stamp=firebase.database.ServerValue.TIMESTAMP;
+ const year=essCairoDay(Date.now()).slice(0,4),uid=sessionUid,ip=await lmAuditWorkstation(),stamp=firebase.database.ServerValue.TIMESTAMP;
+ if(!portalIsAdmin()||portalAuth.currentUser?.uid!==uid)throw Error('STALE_PROFILE');
  let correctionId='',record;
  // Reuse an existing pending correction on retry rather than allocate another.
  const existing=Object.entries(records).find(([k,v])=>v.personnelCorrection?.originalId===key&&v.personnelCorrection?.effectId===effectId);
- if(existing){[correctionId,record]=existing;if(record.personnelCorrection.mode!==mode||record.personnelCorrection.reason!==reason||JSON.stringify(record.personnelCorrection.after)!==JSON.stringify(after))throw Error(t('يوجد تصحيح مسجل؛ أعد المحاولة بنفس البيانات','Existing correction; retry with identical values'));}
+ if(existing){[correctionId,record]=existing;if(record.personnelCorrection.mode!==mode||record.personnelCorrection.reason!==reason||JSON.stringify(record.personnelCorrection.after||{})!==JSON.stringify(storedAfter)||JSON.stringify(record.personnelCorrection.removedFields||[])!==JSON.stringify(removedFields))throw Error(t('يوجد تصحيح مسجل؛ أعد المحاولة بنفس البيانات','Existing correction; retry with identical values'));}
  else{
  let n=Math.max(0,...Object.values(records).filter(v=>v.year===year).map(v=>Number(v.number)||0));
  for(let i=0;i<20;i++){
  const number=String(++n),id=year+'-'+number;
- const rec={number,year,issued:essCairoDay(Date.now()),title:t('تصحيح القرار ','Correction of decision ')+key,body:reason,authority:d.authority||'',documentType:'decision',type:'general',status:'REGISTERED',testMode:year==='2026',requiresAcknowledgement:true,createdBy:uid,createdAt:stamp,workstationIP:ip||'',personnelCorrection:{originalId:key,effectId,scope:e.scope,mode,reason,before,after}};
+ const rec={number,year,issued:essCairoDay(Date.now()),title:t('تصحيح القرار ','Correction of decision ')+key,body:reason,authority:d.authority||'',documentType:'decision',type:'general',status:'REGISTERED',testMode:!d.personnelEntry&&year==='2026',...(d.personnelEntry?{personnelEntry:true}:{}),requiresAcknowledgement:true,createdBy:uid,createdAt:stamp,workstationIP:ip||'',personnelCorrection:{originalId:key,effectId,scope:e.scope,mode,reason,before,after:storedAfter,...(removedFields.length?{removedFields}:{} )}};
  stage='REGISTER_CORRECTION';
  const full={...rec,original:'',from:'',to:'',recitals:'',recall:false,executionEffect:'none',reviewVersion:2,revision:1,updatedBy:uid,updatedAt:stamp};
  const res=await db.ref('administrative_decisions/'+id).transaction(old=>old===null?{...full,history:{1:full}}:undefined,undefined,false);
@@ -7606,8 +7628,8 @@ async function lmDecisionCorrectPersonnel(key,effectId,reason,mode,ar,en){
  const res=await ref.transaction(current=>{
  if(current===null)return null;
  const old=current.hr_decision_executions?.[marker];
- if(old?.correction||Boolean(old)!==Boolean(applied)||Object.keys(before).some(k=>current[k]!==before[k]))return;
- return {...current,...after,hr_decision_executions:{...(current.hr_decision_executions||{}),[marker]:{...(old||{decisionId:key,effectId,type:e.type,executionStatus:'CANCELLED_BEFORE_EXECUTION'}),correction:{decisionId:correctionId,mode,reason,before,after,actorUid:uid,at:stamp,workstationIP:ip||''}}}};
+ if(!portalIsAdmin()||portalAuth.currentUser?.uid!==uid||old?.correction||Boolean(old)!==Boolean(applied)||Object.keys(before).some(k=>current[k]!==before[k]))return;
+ return {...current,...after,hr_decision_executions:{...(current.hr_decision_executions||{}),[marker]:{...(old||{decisionId:key,effectId,type:e.type,executionStatus:'CANCELLED_BEFORE_EXECUTION'}),correction:{decisionId:correctionId,mode,reason,before,after:storedAfter,...(removedFields.length?{removedFields}:{}),actorUid:uid,at:stamp,workstationIP:ip||''}}}};
  },undefined,false);
  if(!res.committed||res.snapshot.val()?.hr_decision_executions?.[marker]?.correction?.decisionId!==correctionId)throw Error(t('تم تسجيل التصحيح لكن لم ينفذ؛ راجع البيانات وأعد المحاولة','Correction registered but not applied; review and retry'));
  stage='REFRESH';
@@ -7646,9 +7668,9 @@ function lmDecisionList(){
    const panel=document.createElement('div');panel.className='w-full border border-sky-500/30 rounded p-3';
    const emp=allEmployees.find(x=>String(getEmployeeCode(x))===e.scope),done=emp?.hr_decision_executions?.[key+'_'+e.id];
    const title=document.createElement('p');title.textContent=e.type+' | '+e.scope+' | '+e.effectiveDate+' | '+(done?hrText('تم التنفيذ','Executed'):hrText('تنفيذ يدوي بعد السريان','Manual execution after effective date'));panel.append(title);
-   if(!done){const hint=document.createElement('p');hint.textContent=hrText('تسجيل القرار وحده لا يعدل الملف؛ أدخل القيمتين واضغط معاينة وتنفيذ.','Registration alone does not update the profile; enter both values and apply.');panel.append(hint);const ar=document.createElement('input'),en=document.createElement('input');for(const [el,ph] of [[ar,'القيمة العربية'],[en,'English value']]){el.className='hr-feature-input';el.placeholder=ph;panel.append(el);}ar.value=e.detail||'';const apply=document.createElement('button');apply.className='portal-action-btn';apply.textContent=hrText('معاينة وتنفيذ','Preview and apply');apply.disabled=!e.effectiveDate||e.effectiveDate>essCairoDay(Date.now());apply.onclick=()=>lmDecisionApplyPersonnel(key,e.id,ar.value,en.value);panel.append(apply);}if(!done?.correction){const reason=document.createElement('input');reason.className='hr-feature-input';reason.placeholder=hrText('سبب الإلغاء أو التصحيح','Cancellation or correction reason');panel.append(reason);const cancel=document.createElement('button');cancel.className='portal-ghost-btn';cancel.textContent=hrText('إلغاء الأثر','Cancel effect');cancel.onclick=()=>lmDecisionCorrectPersonnel(key,e.id,reason.value,'cancel','','');panel.append(cancel);if(done){const ar=document.createElement('input'),en=document.createElement('input');ar.placeholder='القيمة العربية المصححة';en.placeholder='Corrected English value';ar.className=en.className='hr-feature-input';panel.append(ar,en);const fix=document.createElement('button');fix.className='portal-ghost-btn';fix.textContent=hrText('تصحيح الأثر','Correct effect');fix.onclick=()=>lmDecisionCorrectPersonnel(key,e.id,reason.value,'replace',ar.value,en.value);panel.append(fix);}}else{const note=document.createElement('p');note.textContent=hrText('تم الإلغاء / التصحيح بالقرار ','Cancelled / corrected by ')+done.correction.decisionId;panel.append(note);}row.append(panel);
+   if(!done){const hint=document.createElement('p');hint.textContent=hrText('تسجيل القرار وحده لا يعدل الملف؛ أدخل القيمتين واضغط معاينة وتنفيذ.','Registration alone does not update the profile; enter both values and apply.');panel.append(hint);if(e.personnelTarget)hint.textContent=e.detail;const ar=document.createElement('input'),en=document.createElement('input');for(const [el,ph] of [[ar,'القيمة العربية'],[en,'English value']]){el.className='hr-feature-input';el.placeholder=ph;if(!e.personnelTarget)panel.append(el);}ar.value=e.detail||'';const apply=document.createElement('button');apply.className='portal-action-btn';apply.textContent=hrText('معاينة وتنفيذ','Preview and apply');apply.disabled=!e.effectiveDate||e.effectiveDate>essCairoDay(Date.now());apply.onclick=()=>lmDecisionApplyPersonnel(key,e.id,ar.value,en.value);panel.append(apply);}if(!done?.correction){const reason=document.createElement('input');reason.className='hr-feature-input';reason.placeholder=hrText('سبب الإلغاء أو التصحيح','Cancellation or correction reason');panel.append(reason);const cancel=document.createElement('button');cancel.className='portal-ghost-btn';cancel.textContent=hrText('إلغاء الأثر','Cancel effect');cancel.onclick=()=>lmDecisionCorrectPersonnel(key,e.id,reason.value,'cancel','','');panel.append(cancel);if(done&&!e.personnelTarget){const ar=document.createElement('input'),en=document.createElement('input');ar.placeholder='القيمة العربية المصححة';en.placeholder='Corrected English value';ar.className=en.className='hr-feature-input';panel.append(ar,en);const fix=document.createElement('button');fix.className='portal-ghost-btn';fix.textContent=hrText('تصحيح الأثر','Correct effect');fix.onclick=()=>lmDecisionCorrectPersonnel(key,e.id,reason.value,'replace',ar.value,en.value);panel.append(fix);}}else{const note=document.createElement('p');note.textContent=hrText('تم الإلغاء / التصحيح بالقرار ','Cancelled / corrected by ')+done.correction.decisionId;panel.append(note);}row.append(panel);
   }
-  const btn=document.createElement('button');btn.className='portal-ghost-btn';btn.textContent=d.status==='DRAFT'?hrText('حذف المسودة','Delete draft'):hrText('إعادة إرسال / متابعة الإقرار','Retry delivery / check acknowledgement');btn.onclick=async()=>{if(d.status==='DRAFT')return lmDecisionRemoveDraft(key);try{await lmDecisionDeliver(key,d);const a=(await db.ref('notifications/2/decision-'+key+'/acknowledgement').once('value')).val();await lmDialog(a?.status==='ACKNOWLEDGED'?hrText('تم الإقرار بالاطلاع','Acknowledged'):hrText('لم يتم الإقرار بالاطلاع بعد','Not acknowledged yet'));}catch(e){await lmDialog(e.code||e.message);}};
+  const btn=document.createElement('button');btn.className='portal-ghost-btn';btn.textContent=d.status==='DRAFT'?hrText('حذف المسودة','Delete draft'):hrText('إعادة إرسال / متابعة الإقرار','Retry delivery / check acknowledgement');btn.onclick=async()=>{if(d.status==='DRAFT')return lmDecisionRemoveDraft(key);try{const deliveryPath=await lmDecisionDeliver(key,d);const a=(await db.ref((deliveryPath||'notifications/2/decision-'+key)+'/acknowledgement').once('value')).val();await lmDialog(a?.status==='ACKNOWLEDGED'?hrText('تم الإقرار بالاطلاع','Acknowledged'):hrText('لم يتم الإقرار بالاطلاع بعد','Not acknowledged yet'));}catch(e){await lmDialog(e.code||e.message);}};
   if(lmDecisionCanRemove(key,d)){label.append(document.createTextNode(' — '+hrText('تجريبي','TEST')));const del=document.createElement('button');del.className='portal-ghost-btn';del.textContent=hrText('حذف تجريبي','Delete test');del.onclick=()=>lmDecisionRemoveDraft(key);row.append(label);if(d.status!=='DRAFT')row.append(btn);row.append(del);}else{row.append(label);if(d.status!=='DRAFT')row.append(btn);}const compact=listing.insertRow();compact.dataset.search=[d.number,d.year,d.number+'/'+d.year,d.title,d.issued,d.documentType].join(' ').toLowerCase();const cell=()=>{const td=compact.insertCell();td.style.cssText='padding:10px;border-bottom:1px solid #64748b33;vertical-align:middle';return td;};const number=cell();number.textContent=d.number+'/'+d.year;number.style.whiteSpace='nowrap';const subject=cell();subject.textContent=d.title||'';subject.style.width='100%';const iconButton=(title,svg,fn)=>{const btn=document.createElement('button');btn.type='button';btn.className='portal-ghost-btn';btn.title=title;btn.setAttribute('aria-label',title);btn.style.cssText='display:inline-flex;align-items:center;justify-content:center;width:36px;height:34px;padding:6px';btn.innerHTML=svg;btn.onclick=fn;return btn;};const preview=iconButton(hrText('معاينة / PDF','Preview / PDF'),'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg>',()=>lmDecisionDocument(d));const actions=iconButton(hrText('الإجراءات','Actions'),'<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',()=>{const dlg=lmDecisionWindow(d.number+'/'+d.year+' — '+(d.title||''));dlg.append(row);dlg.showModal();});cell().append(preview);cell().append(actions);
  }
  filter.oninput=()=>{const q=filter.value.trim().toLowerCase();for(const el of listing.children)el.hidden=!(el.dataset.search||'').includes(q);};
@@ -8387,6 +8409,7 @@ function lmProfileMountSections(emp,root,tabs,base){
    if(!tabs||!base)throw Error('PROFILE_TABS_MISSING');
    lmProfileMountSections(emp,root,tabs,base);
    root.dataset.renderedCode=String(getEmployeeCode(emp));
+   if(window.FekraPersonnel)FekraPersonnel.mount(emp,root,tabs,base);
    return true;
   }catch(e){
    console.error('Employee profile render failed',e);
