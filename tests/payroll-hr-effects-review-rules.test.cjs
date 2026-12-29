@@ -1,0 +1,40 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
+const {ref,get,set,update,serverTimestamp}=require('firebase/database');
+assert.match(process.env.FIREBASE_DATABASE_EMULATOR_HOST||'',/^(localhost|127\.0\.0\.1):[0-9]+$/);
+const rules=JSON.parse(fs.readFileSync('FEKRA-Firebase-HR-Effects-Approval-rules.json','utf8')),admin=rules.rules.employees_v2['.write'].match(/auth.uid === '([^']+)'/)[1];
+const config={taxVersion:2,taxPhone:.2,taxTransport:0,taxGlasses:0,insuranceMin:2700,insuranceMax:16700,overtimeCapVersion:1};
+const app=fs.readFileSync('app.js','utf8'),extract=(a,b)=>app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a)));
+const engine=vm.createContext({lmPayNum:(v,d=0)=>v==null||v===''||!Number.isFinite(Number(v))?d:Number(v)});
+vm.runInContext(extract('function lmPayTax(','/* Live attendance')+extract('const LM_PC_INPUT=','const LM_PC_INPUT_RETURNS=')+extract('function lmPayCalcWithGrants(','function lmPayrollCycleRows('),engine);
+const cycle='2027-01',head='hr_effects_review_heads/'+cycle,basePath='hr_effects_review_batches/'+cycle+'/',sourcePath='payroll_cycle_sources/'+cycle;
+const id1='01234567890123456789',id2='11234567890123456789',id3='21234567890123456789';
+const source=(id,late=19.38)=>({start:'2026-12-21',endExclusive:'2027-01-21',publishedAt:serverTimestamp(),actorUid:admin,config,...(id?{effectsReviewId:id}:{}),rows:{128:{...JSON.parse(JSON.stringify(engine.lmPayrollCycleRow({gross:9000,insurance:7400,lateness:late,penalty:0},config))),name:'Test',departmentAtFreeze:'HR',overtimeRaw:0}}});
+const batch=()=>({month:cycle,start:'2026-12-21',endExclusive:'2027-01-21',preparedBy:admin,preparedAt:serverTimestamp(),rows:{128:{name:'Test',lateMinutes:31,lateness:19.38,penaltyDays:0,penalty:0,lateVerified:true,penaltyVerified:true,details:'Evidence'}}});
+const actor=(uid,code)=>({uid,code,at:serverTimestamp(),note:'Reviewed'});
+test('full isolated Firebase rules: stage order, separate scope/grants, immutable review, returns and approved matching source',async()=>{
+ const env=await initializeTestEnvironment({projectId:'demo-fekra-government',database:{rules:JSON.stringify(rules)}});
+ const d=u=>env.authenticatedContext(u).database(),adb=d(admin),staff=d('staff'),alias=d('alias'),chief=d('chief'),mgr=d('manager'),outsider=d('outsider'),scoped=d('scoped');
+ const w=(db,p,v)=>set(ref(db,p),v),r=(db,p)=>get(ref(db,p));
+ const access=(code,actions)=>({code,role:'staff',status:'Active',permissions:{disciplinary:{view:true},'hr-effects-review':{view:true,...actions}}});
+ const prepare=(id,b=batch())=>update(ref(adb),{[head]:id,[basePath+id]:b});
+ const stage=(db,id,s,uid,code)=>w(db,basePath+id+'/'+s,actor(uid,code));
+ try{
+ await env.clearDatabase();await env.withSecurityRulesDisabled(c=>w(c.database(),'/',{employees_v2:{128:{code:'128'}},portal_access:{staff:access('101',{submit:true,approve:true}),alias:access('101',{approve:true}),chief:access('102',{approve:true}),manager:access('103',{final_approve:true}),scoped:access('104',{submit:true}),outsider:{code:'105',role:'staff',status:'Active',permissions:{disciplinary:{view:true}}}},portal_scope_drafts:{101:{mode:'all'},102:{mode:'all'},103:{mode:'all'},104:{mode:'department'},105:{mode:'all'}}}));
+ await assertSucceeds(w(adb,'portal_access/staff/permissions/hr-effects-review/final_approve',true));await assertFails(w(adb,'portal_access/staff/permissions/hr-effects-review/create',true));await assertFails(w(staff,'portal_access/staff/permissions/hr-effects-review/delete',true));await assertFails(w(adb,sourcePath,source()));await assertFails(w(adb,head,id1));await assertSucceeds(prepare(id1));
+ await assertFails(r(outsider,basePath+id1));await assertFails(r(scoped,basePath+id1));await assertSucceeds(r(staff,basePath+id1));await assertFails(r(staff,sourcePath));
+ await assertFails(stage(mgr,id1,'manager','manager','103'));await assertFails(stage(chief,id1,'head','chief','102'));await assertFails(stage(adb,id1,'staff',admin,'778'));await assertFails(stage(scoped,id1,'staff','scoped','104'));
+ await assertSucceeds(stage(staff,id1,'staff','staff','101'));await assertFails(stage(staff,id1,'head','staff','101'));await assertFails(stage(alias,id1,'head','alias','101'));await assertFails(w(adb,basePath+id1+'/rows/128/lateness',20));await assertFails(w(staff,basePath+id1+'/staff/note','Changed'));
+ await assertFails(w(adb,sourcePath,source(id1)));await assertSucceeds(w(chief,basePath+id1+'/returned',{...actor('chief','102'),stage:'head'}));await assertFails(stage(chief,id1,'head','chief','102'));
+ await assertSucceeds(prepare(id2));await assertFails(stage(staff,id1,'staff','staff','101'));await assertSucceeds(stage(staff,id2,'staff','staff','101'));await assertSucceeds(stage(chief,id2,'head','chief','102'));await assertSucceeds(stage(mgr,id2,'manager','manager','103'));
+ await assertFails(w(adb,sourcePath,source(id1)));await assertFails(w(adb,sourcePath,source(id2,20)));await assertSucceeds(w(adb,sourcePath,source(id2)));await assertFails(prepare(id3));assert.equal((await r(adb,sourcePath+'/effectsReviewId')).val(),id2);
+ const old=(await r(adb,sourcePath)).val(),version=String(old.publishedAt),archive='payroll_cycle_source_history/'+cycle+'/'+version;
+ await env.withSecurityRulesDisabled(c=>w(c.database(),'payroll_cycle_input_returns/'+cycle+'/'+version,{batch:'revision0001'}));
+ await assertSucceeds(prepare(id3));await assertSucceeds(stage(staff,id3,'staff','staff','101'));await assertSucceeds(stage(chief,id3,'head','chief','102'));await assertSucceeds(stage(mgr,id3,'manager','manager','103'));
+ const correction={...source(id3),correctedFrom:old.publishedAt,correctedBatch:'revision0001'};
+ await assertFails(update(ref(adb),{[sourcePath]:correction,[archive]:{source:{...old,effectsReviewId:id3}}}));
+ await assertSucceeds(update(ref(adb),{[sourcePath]:correction,[archive]:{source:old}}));
+ assert.equal((await r(adb,sourcePath+'/effectsReviewId')).val(),id3);assert.equal((await r(adb,archive+'/source/effectsReviewId')).val(),id2);
+ }finally{await env.cleanup();}
+});
