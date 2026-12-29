@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl" id="html-root">
+<html lang="ar" dir="rtl" id="html-root" class="fekra-company-pending">
 <head>
 <script>try{if(performance.getEntriesByType('navigation')[0]?.type==='reload'&&sessionStorage.getItem('lacto_active_code'))document.documentElement.classList.add('lm-auth-pending')}catch(e){}</script>
 <style>
@@ -24,7 +24,15 @@ html.lm-auth-pending #lm-auth-loader{display:flex;flex-direction:column;gap:28px
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="stylesheet" href="payroll-tools.css?v=20261229-2">
-    <title id="page-title">مركز التحكم - شؤون العاملين | Lacto Misr</title>
+    <title id="page-title">FEKRA | فكرة</title>
+    <style>
+    /* First paint: company identity is hidden until company selection or a verified session restore. */
+    html.fekra-company-pending{background:#111827}
+    html.fekra-company-pending body{overflow:hidden!important;background:#111827!important}
+    html.fekra-company-pending body>:not(#fekra-company-gate),html.fekra-company-pending body>:not(#fekra-company-gate) *{visibility:hidden!important}
+    #fekra-company-gate[hidden]{display:none!important}
+    </style>
+    <link rel="stylesheet" href="fekra-portal-gate.css?v=20261229-1">
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
@@ -904,7 +912,26 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
 </style><style id="lm-first-paint-guard">body:not(.portal-signed-in) > div.flex.flex-1.overflow-hidden > main, body:not(.portal-signed-in) > header {visibility:hidden!important} body.lm-page-restoring > div.flex.flex-1.overflow-hidden > main {visibility:hidden!important}</style>
 <link rel="stylesheet" href="portal-settings.css?v=20261224-v2">
 </head>
-<body class="min-h-screen flex flex-col"><div id="lm-auth-loader" role="status" aria-label="Loading"><div class="lm-auth-brand" aria-hidden="true"><div class="lm-auth-logo-stage" style="background:none;box-shadow:none"><canvas id="lm-auth-globe" width="296" height="296" style="width:148px;height:148px;display:block"></canvas></div><div class="lm-auth-logo-shadow"></div></div><div class="lm-auth-segments" aria-hidden="true"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i><i style="--i:9"></i><i style="--i:10"></i><i style="--i:11"></i></div></div>
+<body class="min-h-screen flex flex-col">
+    <section id="fekra-company-gate" aria-labelledby="fekra-company-heading" lang="ar" dir="rtl">
+        <div class="fpg-scroll">
+            <div class="fpg-fit">
+                <div class="fpg-panel">
+                    <div class="fpg-logo"><img src="fekra-portal-logo.webp" alt="FEKRA | فكرة — BEYOND HR MANAGEMENT" width="1024" height="1024"></div>
+                    <p class="fpg-tag" aria-label="من حلم... لفكرة... لحقيقة"><span>من حلم...</span><span>لفكرة...</span><span>لحقيقة</span></p>
+                    <form id="fekra-company-form" novalidate>
+                        <h1 id="fekra-company-heading"><label for="fekra-company-code">أدخل كود الشركة</label></h1>
+                        <input id="fekra-company-code" type="text" inputmode="numeric" enterkeyhint="go" autocomplete="off" maxlength="20" placeholder="كود الشركة" required aria-describedby="fekra-company-error">
+                        <button type="submit" id="fekra-company-continue">متابعة</button>
+                        <p id="fekra-company-error" role="alert" aria-live="polite"></p>
+                    </form>
+                    <noscript><p class="fpg-noscript">يرجى تفعيل JavaScript للمتابعة.</p></noscript>
+                </div>
+            </div>
+        </div>
+    </section>
+    <script src="fekra-portal-gate.js?v=20261229-1"></script>
+<div id="lm-auth-loader" role="status" aria-label="Loading"><div class="lm-auth-brand" aria-hidden="true"><div class="lm-auth-logo-stage" style="background:none;box-shadow:none"><canvas id="lm-auth-globe" width="296" height="296" style="width:148px;height:148px;display:block"></canvas></div><div class="lm-auth-logo-shadow"></div></div><div class="lm-auth-segments" aria-hidden="true"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i><i style="--i:9"></i><i style="--i:10"></i><i style="--i:11"></i></div></div>
 
     <!-- ESS-style Intro -->
     <div id="intro-screen">
@@ -972,6 +999,7 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
 
                     <button onclick="handleLogin()" class="portal-action-btn w-full py-3 font-bold rounded-xl transition" data-translate="login_btn">دخول للنظام</button>
                     <div id="login-error" class="login-error"></div>
+                    <button type="button" id="fekra-company-change" class="fpg-change" data-ar="تغيير الشركة" data-en="Change company">تغيير الشركة</button>
                 </div>
             </div>
         </div>
@@ -1357,19 +1385,26 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
         if (brand) brand.classList.add('intro-ready', 'compact');
         if (panel) panel.classList.add('visible', 'compact-mode');
       }
-      window.addEventListener('load', function () { setTimeout(recoverIntro, 11500); });
+      function scheduleRecovery(delay) {
+        if (document.documentElement.classList.contains('fekra-company-pending')) {
+          window.addEventListener('fekra:company-selected', function () {
+            setTimeout(recoverIntro, delay);
+          }, {once:true});
+        } else setTimeout(recoverIntro, delay);
+      }
+      window.addEventListener('load', function () { scheduleRecovery(11500); });
       document.addEventListener('DOMContentLoaded', function () {
-        setTimeout(recoverIntro, 13000);
+        scheduleRecovery(13000);
       });
       window.addEventListener('error', function (event) {
-        if (event.target && event.target.tagName === 'SCRIPT') recoverIntro();
+        if (event.target && event.target.tagName === 'SCRIPT' && !document.documentElement.classList.contains('fekra-company-pending')) recoverIntro();
       }, true);
     }());
     </script>
 
     <!-- ربط ملف الـ JS -->
     <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
-    <script src="app.js?v=20261229-payroll-tools-v2"></script>
+    <script src="app.js?v=20261229-company-gate-v1"></script>
     <script src="payroll-closing-reports.js?v=20261224-auto-reports-v1"></script>
     <script src="hr-effects-review.js?v=20261229-tools-v2"></script>
     <script src="payroll-reports.js?v=20261229-report-clean-v4"></script>

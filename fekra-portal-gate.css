@@ -1,0 +1,44 @@
+/* FEKRA entry screen only — no shared portal styles are overridden. */
+#fekra-company-gate{position:fixed;z-index:2147483647;inset:0;height:100vh;height:100dvh;height:var(--fpg-height,100dvh);top:var(--fpg-top,0px);bottom:auto;background:radial-gradient(ellipse at 50% 28%,#202b40 0%,#111827 66%,#0d1421 100%);color:#f8fafc;font-family:'Cairo',system-ui,sans-serif;overflow:hidden;isolation:isolate;transition:opacity .3s ease}
+#fekra-company-gate *,#fekra-company-gate *::before{box-sizing:border-box}
+#fekra-company-gate .fpg-scroll{position:absolute;inset:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+#fekra-company-gate .fpg-fit{min-height:100%;padding:30px 24px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#fekra-company-gate .fpg-panel{flex:none;width:min(100%,420px);margin:auto;text-align:center}
+#fekra-company-gate .fpg-logo{position:relative;isolation:isolate;width:min(310px,76vw,42dvh);margin:0 auto}
+#fekra-company-gate .fpg-logo::before{content:"";position:absolute;inset:14%;background:radial-gradient(ellipse,#e9ad4630,transparent 72%);filter:blur(22px);animation:fpg-glow 3s ease-in-out infinite alternate;z-index:-1}
+#fekra-company-gate .fpg-logo img{display:block;width:100%;height:auto;mask-image:radial-gradient(ellipse closest-side,#000 70%,transparent 100%);-webkit-mask-image:radial-gradient(ellipse closest-side,#000 70%,transparent 100%);animation:fpg-logo 1.15s cubic-bezier(.2,.7,.2,1) both}
+#fekra-company-gate .fpg-tag{display:flex;justify-content:center;flex-wrap:wrap;gap:.48em;margin:0 0 30px;font-size:clamp(15px,2.4vw,19px);line-height:1.7}
+#fekra-company-gate .fpg-tag span{animation:fpg-in .55s both;animation-delay:.5s}
+#fekra-company-gate .fpg-tag span:nth-child(2){animation-delay:.75s}
+#fekra-company-gate .fpg-tag span:nth-child(3){animation-delay:1s}
+#fekra-company-gate form{display:grid;gap:14px;margin:0}
+#fekra-company-gate h1{margin:0;font:600 19px/1.6 'Cairo',system-ui,sans-serif;animation:fpg-in .55s .85s both}
+#fekra-company-gate input,#fekra-company-gate button{display:block;width:100%;min-height:55px;padding:12px 18px;border-radius:14px;font:inherit;letter-spacing:normal;animation:fpg-in .55s 1s both}
+#fekra-company-gate input{border:1px solid #64748b!important;background:#172235!important;color:#fff!important;text-align:center;font-size:18px!important;box-shadow:none!important}
+#fekra-company-gate input::placeholder{color:#a4b0c0}
+#fekra-company-gate input:focus{outline:2px solid #e9ad46!important;outline-offset:3px}
+#fekra-company-gate input[aria-invalid=true]{border-color:#fb7185!important}
+#fekra-company-gate button{border:0!important;background:linear-gradient(110deg,#dba03d,#f5cc76,#e9ad46)!important;color:#111827!important;font-weight:800;box-shadow:0 12px 34px #e9ad4622;cursor:pointer;animation-delay:1.2s;transition:filter .18s,transform .18s}
+#fekra-company-gate button:not(:disabled):hover{filter:brightness(1.08);transform:translateY(-2px)}
+#fekra-company-gate button:not(:disabled):active{transform:scale(.98)}
+#fekra-company-gate button:focus-visible{outline:2px solid #fff;outline-offset:4px}
+#fekra-company-gate button:disabled{cursor:default;opacity:.8}
+#fekra-company-error{min-height:24px;margin:0;color:#fecaca;font-size:14px;line-height:1.5}
+#fekra-company-gate .fpg-noscript{color:#fecaca;font-size:14px}
+#fekra-company-gate.fpg-leaving{opacity:0;pointer-events:none}
+#fekra-company-gate.fpg-compact .fpg-fit{padding:14px 20px}
+#fekra-company-gate.fpg-compact .fpg-logo{width:min(132px,34vw)}
+#fekra-company-gate.fpg-compact .fpg-tag{margin-bottom:12px;font-size:14px}
+#fekra-company-gate.fpg-compact form{gap:8px}
+#fekra-company-gate.fpg-compact input,#fekra-company-gate.fpg-compact button{min-height:44px;padding:8px}
+#fekra-company-gate.fpg-compact *{animation:none!important}
+#fekra-company-gate.fpg-compact #fekra-company-error:empty{display:none}
+#fekra-company-gate.fpg-editing .fpg-fit{min-height:calc(100% + 64px);justify-content:flex-start}
+#fekra-company-gate.fpg-editing .fpg-panel{margin:0 auto}
+#login-panel .fpg-change{display:block;margin:0 auto;padding:5px 10px;border:0;background:transparent;color:#7dd3fc;font:600 12px/1.5 'Cairo',system-ui,sans-serif;cursor:pointer;border-radius:6px}
+#login-panel .fpg-change:hover{text-decoration:underline}
+#login-panel .fpg-change:focus-visible{outline:2px solid #7dd3fc;outline-offset:3px}
+@keyframes fpg-logo{from{opacity:0;transform:scale(.9);filter:brightness(.7)}to{opacity:1;transform:scale(1);filter:brightness(1)}}
+@keyframes fpg-glow{from{opacity:.3;transform:scale(.9)}to{opacity:.9;transform:scale(1.12)}}
+@keyframes fpg-in{from{opacity:0;transform:translateY(15px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){#fekra-company-gate,#fekra-company-gate *,#fekra-company-gate *::before{animation:none!important;transition:none!important}}

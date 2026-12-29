@@ -1432,8 +1432,13 @@ window.addEventListener('click',(e)=>{
 window.addEventListener('DOMContentLoaded',async()=>{
     setLanguage(currentLang);
     prepareRememberedLogin();
-    if(performance.getEntriesByType('navigation')[0]?.type==='reload'&&sessionStorage.getItem('lacto_active_code')===PORTAL_ADMIN_CODE){document.getElementById('intro-screen')?.classList.add('fade-out');revealLoginAfterIntro();return;}
-    try { runPortalIntro(); } catch (err) { console.error("Intro error", err); document.getElementById("intro-screen")?.classList.add("fade-out"); revealLoginAfterIntro(); }
+    const startCompanyIntro=()=>{
+        if(document.body.classList.contains('portal-signed-in'))return;
+        if(performance.getEntriesByType('navigation')[0]?.type==='reload'&&sessionStorage.getItem('lacto_active_code')===PORTAL_ADMIN_CODE){document.getElementById('intro-screen')?.classList.add('fade-out');revealLoginAfterIntro();return;}
+        try { runPortalIntro(); } catch (err) { console.error("Intro error", err); document.getElementById("intro-screen")?.classList.add("fade-out"); revealLoginAfterIntro(); }
+    };
+    if(document.documentElement.classList.contains('fekra-company-pending'))window.addEventListener('fekra:company-selected',startCompanyIntro,{once:true});
+    else startCompanyIntro();
 });
 
 
