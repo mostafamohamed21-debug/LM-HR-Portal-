@@ -13,7 +13,7 @@
  const closing=typeof module!=='undefined'&&module.exports?require('./payroll-closing-reports.js'):root.FekraPayrollClosing;
  const fields={
   code:['الكود','Employee code'],name:['الموظف','Employee'],month:['الدورة','Cycle'],revision:['مرجع النسخة','Revision'],state:['حالة النسخة','Revision status'],
-  gross:['الأجر الشامل','Gross'],earning:['إجمالي الاستحقاقات','Total earnings'],insuredWage:['أجر الاشتراك التأميني المستخدم','Insured wage used'],insured:['مؤمّن عليه','Insured'],
+  basicWage:['الأجر الأساسي','Basic wage'],emergencyFund:['إعانة الطوارئ — الشركة (1%)','Emergency relief — employer (1%)'],governmentTotal:['إجمالي المدفوعات الحكومية المحددة','Total specified government payments'],basicWageStatus:['حالة الأجر الأساسي','Basic wage status'],gross:['الأجر الشامل','Gross'],earning:['إجمالي الاستحقاقات','Total earnings'],insuredWage:['أجر الاشتراك التأميني المستخدم','Insured wage used'],insured:['مؤمّن عليه','Insured'],
   insuranceEmployee:['تأمينات الموظف','Employee insurance'],employerInsurance:['تأمينات الشركة','Employer insurance'],insuranceTotal:['إجمالي الاشتراكات','Total contributions'],
   excluded:['الإعفاءات والمزايا المستبعدة بالمحرك','Engine benefit exclusions'],taxableMonth:['الوعاء الشهري بالمحرك','Engine monthly taxable base'],employeeTax:['ضريبة الموظف','Employee tax'],companyTax:['ضريبة تتحملها الشركة','Company-borne tax'],tax:['إجمالي ضريبة الدخل','Total income tax'],
   martyrs:['صندوق الشهداء','Martyrs fund'],deductions:['إجمالي خصم الموظف','Employee deductions'],netEntitlement:['صافي الاستحقاق','Net entitlement'],net:['الصافي المستحق للصرف','Net payable'],
@@ -22,6 +22,7 @@
   cost:['تكلفة الكشف على الشركة','Register employer cost'],cycles:['الدورات المتاحة للموظف','Employee covered cycles'],count:['عدد الموظفين','Employees'],change:['تغير التكلفة %','Cost change %'],coverage:['الدورات المتحقق منها','Verified cycles'],missing:['الدورات غير المتاحة','Unavailable cycles']
  };
  const specs={
+  government:{ar:'المدفوعات الحكومية',en:'Government payments',columns:['code','name','basicWage','insuranceEmployee','employerInsurance','insuranceTotal','emergencyFund','employeeTax','companyTax','tax','governmentTotal','basicWageStatus'],totals:['insuranceEmployee','employerInsurance','insuranceTotal','emergencyFund','employeeTax','companyTax','tax','governmentTotal']},
   tax:{ar:'ضريبة كسب العمل',en:'Income tax',columns:['code','name','gross','earning','excluded','insuranceEmployee','taxableMonth','employeeTax','companyTax','tax'],totals:['earning','excluded','taxableMonth','employeeTax','companyTax','tax']},
   annual:{ar:'تجميع ضريبة العام',en:'Annual tax reconciliation support',columns:['code','name','cycles','earning','excluded','insuranceEmployee','taxableMonth','employeeTax','companyTax','tax'],totals:['earning','employeeTax','companyTax','tax']},
   insurance:{ar:'التأمينات الاجتماعية',en:'Social insurance',columns:['code','name','gross','insured','insuredWage','insuranceEmployee','employerInsurance','insuranceTotal'],totals:['insuredWage','insuranceEmployee','employerInsurance','insuranceTotal']},
@@ -46,18 +47,36 @@
    for(const k of ['earning','tax','insuranceEmployee','employerInsurance','deductions','net','martyrs'])if(amount(c[k])!==amount(detail[k]))throw Error('FROZEN_BREAKDOWN_MISMATCH: '+code);
    const employeeTax=amount(c.employeeTax??c.tax),companyTax=amount(c.companyTax??0);
    if(round(employeeTax+companyTax)!==c.tax||employeeTax!==(detail.employeeTax??detail.tax)||companyTax!==(detail.companyTax??0))throw Error('FROZEN_TAX_MISMATCH');
+   const basic=archive.source.rows?.[code]?.basicWageAtFreeze;
    const r={code,name:localizedName(code,row,archive.identities||{}),month:archive.meta.month,revision:archive.meta.batch,testOnly:archive.meta.testOnly===true,
     gross:amount(i.gross),earning:amount(c.earning),insured:i.insured!==false,insuredWage:i.insured===false?0:amount(detail.insuredWage),
     insuranceEmployee:amount(c.insuranceEmployee),employerInsurance:amount(c.employerInsurance),insuranceTotal:round(c.insuranceEmployee+c.employerInsurance),
     excluded:amount(detail.excluded),taxableMonth:amount(detail.taxableMonth),employeeTax,companyTax,tax:amount(c.tax),martyrs:amount(c.martyrs),
     deductions:amount(c.deductions),netEntitlement:amount(payment.netEntitlement),net:amount(payment.net),deferredOvertime:amount(payment.deferredOvertime),deferredGrant:amount(payment.deferredGrant??0),
-    departmentAtFreeze:archive.source.rows?.[code]?.departmentAtFreeze,secondary:i.secondary===true,taxVersion:archive.source.config.taxVersion??1,included:i.included!==false&&i.included!==0,cost:round(c.earning+c.employerInsurance+companyTax)};
+    basicWage:basic==null?null:amount(basic),departmentAtFreeze:archive.source.rows?.[code]?.departmentAtFreeze,secondary:i.secondary===true,taxVersion:archive.source.config.taxVersion??1,included:i.included!==false&&i.included!==0,cost:round(c.earning+c.employerInsurance+companyTax)};
    for(const k of ['overtime','other','phone','transport','glasses','bonus','meal','penalty','loan','medical','absence','lateness'])r[k]=amount(i[k]);
    if(round(r.net+r.deferredOvertime+r.deferredGrant)!==r.netEntitlement||round(r.earning-r.deductions)!==r.netEntitlement)throw Error('FROZEN_CASH_MISMATCH: '+code);
    result.push(r);
   }
   if(!result.length)throw Error('EMPTY_FINAL_REGISTER');
   return result.sort(order);
+ }
+ // The requested internal review rate; not a statutory remittance instruction.
+ function government(rows,lang='ar'){
+  return rows.map(r=>{
+   const basic=r.basicWage==null?null:amount(r.basicWage);
+   const emergencyFund=basic===null?null:Math.round(cents(basic)/100)/100;
+   return {...r,basicWage:basic,emergencyFund,governmentTotal:emergencyFund===null?null:(cents(amount(r.insuranceTotal))+cents(amount(r.tax))+cents(emergencyFund))/100,basicWageStatus:lang==='ar'?(basic===null?'غير مسجل':'مثبت'):(basic===null?'Not recorded':'Frozen')};
+  });
+ }
+ function reportTotal(kind,rows,key){
+  if(kind==='government'&&rows.some(r=>!Number.isFinite(r[key])))return null;
+  return sum(rows.filter(r=>Number.isFinite(r[key])),key);
+ }
+ function governmentTotalRow(rows,lang='ar'){
+  const out={name:lang==='ar'?'الإجمالي':'Total',basicWageStatus:rows.filter(r=>r.basicWage===null).length+' / '+rows.length+(lang==='ar'?' غير مسجل':' not recorded')};
+  for(const k of specs.government.totals)out[k]=reportTotal('government',rows,k);
+  return out;
  }
  function annual(year,archives){
   if(!/^\d{4}$/.test(String(year)))throw Error('INVALID_YEAR');
@@ -91,10 +110,11 @@
   const spec=specs[kind],ar=lang==='ar',t=(a,b)=>ar?a:b;
   const header=[...spec.columns.map(k=>labels(k,lang)),labels('revision',lang),labels('state',lang),labels('coverage',lang),labels('missing',lang)];
   const quote=v=>{let s=String(v??'');if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
-  const lines=[header,...rows.map(r=>[...spec.columns.map(k=>display(r,k,lang)),r.revision||report.revision||'—',report.testOnly?t('اختبار فقط — غير صالح للصرف','TEST ONLY — NOT PAYABLE'):(kind==='annual'||report.reviewOnly)?t('للمراجعة فقط — ليس إقرارًا أو أمر صرف','REVIEW ONLY — NOT A RETURN OR PAYMENT ORDER'):t('كشف مؤرشف — ليس إثبات صرف','Archived register — not proof of payment'),report.covered.join(' / '),report.missing.join(' / ')])];
+  const allRows=kind==='government'?[...rows,governmentTotalRow(rows,lang)]:rows;
+  const lines=[header,...allRows.map(r=>[...spec.columns.map(k=>display(r,k,lang)),r.revision||report.revision||'—',report.testOnly?t('اختبار فقط — غير صالح للصرف','TEST ONLY — NOT PAYABLE'):(kind==='annual'||report.reviewOnly)?t('للمراجعة فقط — ليس إقرارًا أو أمر صرف','REVIEW ONLY — NOT A RETURN OR PAYMENT ORDER'):t('كشف مؤرشف — ليس إثبات صرف','Archived register — not proof of payment'),report.covered.join(' / '),report.missing.join(' / ')])];
   return '\uFEFF'+lines.map(r=>r.map(quote).join(',')).join('\r\n');
  }
- const core={specs,labels,project,annual,compare,previous,filter,display,csv,sum,money,monthOK};
+ const core={specs,labels,project,government,reportTotal,governmentTotalRow,annual,compare,previous,filter,display,csv,sum,money,monthOK};
  if(typeof module!=='undefined'&&module.exports){module.exports=core;return;}
  root.FekraPayrollReports=core;
  const t=(a,b)=>hrText(a,b),E=(tag,cls='',text='')=>lmPayWorkspaceEl(tag,cls,text);
@@ -109,6 +129,7 @@
   return {month,revision:a.meta.batch,sourceVersion:a.meta.sourceVersion,draftVersion:a.meta.draftVersion,testOnly:a.meta.testOnly===true,rows:project(a,{calculate:lmPayCalcWithGrants,cash:lmPayCycleCash,localizedName:lmPayrollLocalizedName})};
  }
  const notes={
+  government:['حصر للمراجعة من النسخة المؤرشفة: اشتراكات التأمينات للموظف والشركة، ضريبة الدخل، و1% من الأجر الأساسي المثبت لكل موظف وفق الإعداد المطلوب (تتحملها الشركة). لا خصم على الموظف؛ عند نقص أي أجر أساسي لا يظهر إجمالي الإعانة أو إجمالي المدفوعات. راجع نطاق الخاضعين والأساس القانوني قبل التوريد.','Archived review: employee and employer social insurance, income tax, and 1% of each employee’s frozen basic wage under the requested internal policy (employer-paid). No employee deduction. Missing basic wages block the fund and government totals. Verify statutory coverage and basis before remittance.'],
   tax:['عرض الضريبة المثبتة في الكشف؛ لا يمثل نموذج الاحتساب الشهري الرسمي ولا إثبات السداد.','Frozen tax figures only; not the official monthly form or proof of payment.'],
   annual:['تجميع الضريبة من الدورات الفعلية المؤرشفة؛ ليس تسوية ضريبية نهائية. الدورات غير المتاحة لا تعتبر صفرًا.','Aggregate verified actual archived cycles; not a final tax settlement. Unavailable cycles are never treated as zero.'],
   cash:['بيان الصافي المعتمد بعد استبعاد الإضافي المؤجل والمنح المستقلة، وليس ملف تحويل بنكي أو إثبات صرف.','Approved net after deferred overtime and independent grants; not a bank transfer file or proof of payment.'],
@@ -129,7 +150,7 @@
   const tab=(ks,rs)=>'<table><thead><tr>'+ks.map(k=>'<th>'+esc(label(k))+'</th>').join('')+'</tr></thead><tbody>'+rs.map(r=>'<tr>'+ks.map(k=>'<td>'+esc(String(display(r,k,lang)))+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
   const foot=()=>'<footer>'+esc(notice)+'<p>'+esc(coverage)+'</p><p>'+esc(t('وقت إعداد التقرير: ','Generated: ')+new Date().toLocaleString(lang==='ar'?'ar-EG':'en-GB',{timeZone:'Africa/Cairo'}))+'</p></footer>';
   const slips=kind==='slips'?rows.map(r=>'<section class="slip">'+header()+'<h2>'+esc(r.code+' — '+r.name)+'</h2><p>'+esc(t('مرجع النسخة: ','Revision: ')+r.revision)+'</p><div class="pairs">'+['gross','included','phone','transport','glasses','bonus','meal','overtime','other','deferredGrant','earning','insuranceEmployee','employeeTax','martyrs','penalty','loan','medical','absence','lateness','deductions','netEntitlement','deferredOvertime','net'].map(k=>'<div><span>'+esc(label(k))+'</span><strong>'+esc(String(display(r,k,lang)))+'</strong></div>').join('')+'</div>'+foot()+'</section>').join(''):'';
-  return '<!doctype html><html lang="'+lang+'" dir="'+(lang==='ar'?'rtl':'ltr')+'"><head><meta charset="utf-8"><title>'+esc(name)+'</title><style>@page{size:A4 '+(kind==='slips'?'portrait':'landscape')+';margin:12mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#111;margin:0;font-size:10pt}header{display:flex;align-items:center;gap:14px;border-bottom:1px solid #888;margin-bottom:12px}header img{max-width:85px;max-height:55px;object-fit:contain}h1{font-size:17pt;margin:4px 0}h2{font-size:13pt}p{margin:5px 0}table{border-collapse:collapse;width:100%;font-size:9pt}thead{display:table-header-group}th,td{padding:5px 4px;border:1px solid #aaa;text-align:start;overflow-wrap:anywhere}th{background:#e9eef4}tr{break-inside:avoid}footer{margin-top:12px;font-size:9pt}.pairs{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}.pairs>div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #ccc;padding:6px;break-inside:avoid}.slip{break-after:page}.slip:last-child{break-after:auto}.test{color:#990000;text-align:center;font-weight:bold}@media print{button{display:none}}</style></head><body>'+(embedded?'':'<button onclick="window.print()">'+esc(t('طباعة','Print'))+'</button>')+'<div class="test">'+(report.testOnly?esc(state):'')+'</div>'+(kind==='slips'?slips:header()+tab([...spec.columns,'revision'],rows.map(r=>({...r,revision:r.revision||report.revision||'—'})))+foot())+'</body></html>';
+  return '<!doctype html><html lang="'+lang+'" dir="'+(lang==='ar'?'rtl':'ltr')+'"><head><meta charset="utf-8"><title>'+esc(name)+'</title><style>@page{size:A4 '+(kind==='slips'?'portrait':'landscape')+';margin:12mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#111;margin:0;font-size:10pt}header{display:flex;align-items:center;gap:14px;border-bottom:1px solid #888;margin-bottom:12px}header img{max-width:85px;max-height:55px;object-fit:contain}h1{font-size:17pt;margin:4px 0}h2{font-size:13pt}p{margin:5px 0}table{border-collapse:collapse;width:100%;font-size:9pt}thead{display:table-header-group}th,td{padding:5px 4px;border:1px solid #aaa;text-align:start;overflow-wrap:anywhere}th{background:#e9eef4}tr{break-inside:avoid}footer{margin-top:12px;font-size:9pt}.pairs{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}.pairs>div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid #ccc;padding:6px;break-inside:avoid}.slip{break-after:page}.slip:last-child{break-after:auto}.test{color:#990000;text-align:center;font-weight:bold}@media print{button{display:none}}</style></head><body>'+(embedded?'':'<button onclick="window.print()">'+esc(t('طباعة','Print'))+'</button>')+'<div class="test">'+(report.testOnly?esc(state):'')+'</div>'+(kind==='slips'?slips:header()+tab([...spec.columns,'revision'],(kind==='government'?[...rows,governmentTotalRow(rows,lang)]:rows).map(r=>({...r,revision:r.revision||report.revision||'—'})))+foot())+'</body></html>';
  }
  function previewReport(kind,report,rows,stillValid,notice){
   const slips=kind==='slips';
@@ -224,7 +245,7 @@
   function draw(){
    if(!current()){noData();return;}if(!report)return;const rows=selectedRows(),spec=specs[kind],pages=Math.max(1,Math.ceil(rows.length/25));page=Math.min(Math.max(0,page),pages-1);
    const lang=currentLang==='ar'?'ar':'en';
-   lmDirectorKPIs(summary,spec.totals.map(k=>[labels(k,lang),lmPayMoney(sum(rows.filter(r=>Number.isFinite(r[k])),k))]));
+   lmDirectorKPIs(summary,spec.totals.map(k=>[labels(k,lang),reportTotal(kind,rows,k)===null?'—':lmPayMoney(reportTotal(kind,rows,k))]));
    const selectable=kind==='slips'&&canExport()&&!report.errors?.length;
    lmDirectorTable(table,[...(selectable?[t('تحديد','Select')]:[]),...spec.columns.map(k=>labels(k,lang))],visibleRows().map(r=>[...(selectable?[slipCheckbox(r)]:[]),...spec.columns.map(k=>display(r,k,lang))]));
    pager.replaceChildren(button(t('السابق','Previous'),()=>{page--;draw();}),E('span','text-sm',String(page+1)+' / '+pages+' · '+rows.length),button(t('التالي','Next'),()=>{page++;draw();}));
@@ -253,7 +274,7 @@
     }else{
      if(!monthOK(selection))throw Error('INVALID_PERIOD');
      const a=await readArchive(selection);
-     out={...a,rows:choice==='deferred'?a.rows.filter(r=>r.deferredOvertime>0||r.deferredGrant>0):a.rows,covered:[a.month],missing:[],period:a.month,versions:{[a.month]:[a.revision,a.sourceVersion,a.draftVersion]}};
+     out={...a,rows:choice==='government'?government(a.rows,currentLang):choice==='deferred'?a.rows.filter(r=>r.deferredOvertime>0||r.deferredGrant>0):a.rows,reviewOnly:choice==='government',covered:[a.month],missing:[],period:a.month,versions:{[a.month]:[a.revision,a.sourceVersion,a.draftVersion]}};
     }
     if(closing?.specs[choice])await requireClosing(choice);
     if(await requireReport()!==uid||!valid())return;report=out;page=0;
@@ -280,7 +301,7 @@
     else if(xlsx){
      if(!root.XLSX)throw Error('EXCEL_LIBRARY_UNAVAILABLE');
      const lang=currentLang==='ar'?'ar':'en',ks=specs[choice].columns,mark=exportReport.testOnly?'TEST ONLY — NOT PAYABLE':exportReport.reviewOnly?'REVIEW ONLY — NOT A RETURN OR PAYMENT ORDER':'ARCHIVED — NOT PROOF OF PAYMENT';
-     const ws=root.XLSX.utils.aoa_to_sheet([[...ks.map(k=>labels(k,lang)),labels('revision',lang),labels('state',lang),labels('coverage',lang),labels('missing',lang)],...rows.map(r=>[...ks.map(k=>typeof r[k]==='number'?r[k]:typeof r[k]==='boolean'?display(r,k,lang):String(r[k]??'')),String(r.revision||selected.revision||''),mark,selected.covered.join(' / '),selected.missing.join(' / ')])]);
+     const ws=root.XLSX.utils.aoa_to_sheet([[...ks.map(k=>labels(k,lang)),labels('revision',lang),labels('state',lang),labels('coverage',lang),labels('missing',lang)],...(choice==='government'?[...rows,governmentTotalRow(rows,lang)]:rows).map(r=>[...ks.map(k=>typeof r[k]==='number'?r[k]:typeof r[k]==='boolean'?display(r,k,lang):String(r[k]??'')),String(r.revision||selected.revision||''),mark,selected.covered.join(' / '),selected.missing.join(' / ')])]);
      ws['!cols']=[...ks.map(k=>({wch:k==='name'?32:24})),{wch:35},{wch:40},{wch:35},{wch:35}];
      const wb=root.XLSX.utils.book_new();root.XLSX.utils.book_append_sheet(wb,ws,'Review');root.XLSX.utils.book_append_sheet(wb,root.XLSX.utils.aoa_to_sheet([[mark],[t(...(notes[choice]||['','']))]]),'Instructions');
      root.XLSX.writeFile(wb,(selected.testOnly?'TEST_':'')+'payroll_'+choice+'_'+selected.period+'.xlsx');

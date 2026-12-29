@@ -2363,17 +2363,28 @@ async function fahdGuardNavigation(continueNavigation){
 window.addEventListener('beforeunload',event=>{
  if(fahdHasUnsavedChanges()){event.preventDefault();event.returnValue='';}
 });
+// Explicit monthly basic wage; never derived from gross or insured wage.
+function lmPayrollBasicWage(value){
+ if(value==null||String(value).trim()==='')return null;
+ if(typeof value!=='number'&&typeof value!=='string'||!/^\d+(?:\.\d{1,2})?$/.test(String(value).trim()))throw Error('INVALID_BASIC_WAGE');
+ const n=Number(value);if(!Number.isFinite(n)||n<0||n>1e9)throw Error('INVALID_BASIC_WAGE');return n;
+}
+function lmPayrollFrozenBasicWage(employee){
+ const value=lmPayrollBasicWage(employee.basicWage);
+ return value===null?{}:{basicWageAtFreeze:value};
+}
 function fahdRenderCompleteFields(emp,fields){
  const shown=new Set();
- for(const schemaKey of [...FAHD_ALL_PROFILE_KEYS,...Object.keys(emp)]){
+ for(const schemaKey of [...FAHD_ALL_PROFILE_KEYS,"basicWage",...Object.keys(emp)]){
   if(['code','الكود','photoUrl','photo','password','authUid','hr_custom_fields','_firebasePath'].includes(schemaKey)||schemaKey.startsWith('_')||Object.hasOwn(lmCustomFieldDefinitions,schemaKey))continue;
   const key=fahdActualKey(emp,schemaKey);
   if(lmIsSalaryKey(key)&&!portalIsAdmin()&&!lmPortalHasPermission(lmPortalNavigationAccess,'payroll','view'))continue;
   if(shown.has(key)||typeof emp[key]==='object'&&emp[key]!==null)continue;
   shown.add(key);
-  const lang=fahdProfileLanguage(key);
+  const basic=key==='basicWage',lang=basic?'common':fahdProfileLanguage(key);
   const card=document.createElement('div');card.className='fahd-field';card.dataset.fieldLanguage=lang;
-  const label=document.createElement('label');label.textContent=fahdProfileKeyLabel(key)+' ('+lang.toUpperCase()+')';
+  const label=document.createElement('label');label.textContent=basic?fahdLang('الأجر الأساسي','Basic wage'):fahdProfileKeyLabel(key)+' ('+lang.toUpperCase()+')';
+  if(basic){label.dataset.labelAr='الأجر الأساسي';label.dataset.labelEn='Basic wage';}
   const input=document.createElement('input');input.type='text';input.dataset.fahdKey=key;
   input.value=fahdIsMojibake(emp[key])?'':(lmIsSalaryKey(key)?lmSalaryDisplay(emp[key]):String(emp[key]??''));input.disabled=true;input.maxLength=2000;
   // Phase 21: The complete-profile cards previously displayed a stale imported
@@ -2387,7 +2398,8 @@ function fahdRenderCompleteFields(emp,fields){
   }
 
   if(/(?:^n_id$|الرقم القومى|الرقم التأمينى|insurance number)/.test(key))input.autocomplete='off';
-  if(lmIsSalaryKey(key))input.dataset.salaryOriginal=String(emp[key]??'');
+  if(basic){input.type='number';input.min='0';input.max='1000000000';input.step='0.01';input.value=String(emp[key]??'');input.placeholder=fahdLang('غير مسجل','Not recorded');}
+  else if(lmIsSalaryKey(key))input.dataset.salaryOriginal=String(emp[key]??'');
   card.append(label,input);fields.append(card);fahdEditing.original[key]=input.value;
  }
 }
@@ -2479,6 +2491,10 @@ async function fahdSave(skipConfirm=false){
   const value=input.type==='date'?fahdStoredDate(input.value):input.value.trim();updates[key]=value;
   // Each translated field is independent; never overwrite its counterpart.
  });
+ if(Object.hasOwn(updates,'basicWage')){
+  if(!portalIsAdmin()){status.textContent=fahdLang('لا تملك صلاحية تعديل الأجر الأساسي','Basic wage edit is not permitted');return false;}
+  try{updates.basicWage=lmPayrollBasicWage(updates.basicWage);}catch(e){status.textContent=fahdLang('أدخل أجرًا أساسيًا صحيحًا غير سالب بمنزلتين عشريتين كحد أقصى','Enter a non-negative basic wage with at most two decimals');return false;}
+ }
  const dob=updates['تاريخ الميلاد'];if(dob){const age=fahdAge(dob);if(age){updates['السن حتى تاريخه ']=age;updates['age to date']=age;}}
  if(!Object.keys(updates).length){status.textContent=fahdLang('لا توجد تغييرات للحفظ','No changes to save');return true;}
  if(!skipConfirm && !await fahdDialog(fahdLang('حفظ التعديلات','Save changes'),fahdLang('هل تريد حفظ التغييرات؟','Save these changes?')))return false;
@@ -2488,7 +2504,7 @@ async function fahdSave(skipConfirm=false){
  catch(err){status.textContent=fahdLang('فشل الحفظ: ','Save failed: ')+(err?.message||'Permission denied');return false;}
  finally{fahdBusy=false;document.getElementById('fahd-save').disabled=false;}
 }
-function fahdSetEditing(on){fahdIsEditing=on;document.querySelectorAll('#fahd-fields [data-salary-original]').forEach(el=>{el.value=on?el.dataset.salaryOriginal:lmSalaryDisplay(el.dataset.salaryOriginal);fahdEditing.original[el.dataset.fahdKey]=el.value;});document.querySelectorAll('#fahd-fields [data-fahd-key],#fahd-fields [data-lm-custom-key],#fahd-fields [data-five-input]').forEach(el=>el.disabled=el.dataset.calculatedAge==='true'||!on);fahdRefreshFieldVisibility();for(const [id,visible] of [['fahd-edit',!on],['fahd-save',on],['fahd-cancel',on]]){const el=document.getElementById(id);if(el)el.hidden=!visible;}}
+function fahdSetEditing(on){fahdIsEditing=on;document.querySelectorAll('#fahd-fields [data-salary-original]').forEach(el=>{el.value=on?el.dataset.salaryOriginal:lmSalaryDisplay(el.dataset.salaryOriginal);fahdEditing.original[el.dataset.fahdKey]=el.value;});document.querySelectorAll('#fahd-fields [data-fahd-key],#fahd-fields [data-lm-custom-key],#fahd-fields [data-five-input]').forEach(el=>el.disabled=el.dataset.calculatedAge==='true'||!on||el.dataset.fahdKey==='basicWage'&&!portalIsAdmin());fahdRefreshFieldVisibility();for(const [id,visible] of [['fahd-edit',!on],['fahd-save',on],['fahd-cancel',on]]){const el=document.getElementById(id);if(el)el.hidden=!visible;}}
 async function fahdStartEdit(){const binding=fahdEditing;if(!fahdCurrentBinding(binding))return;try{await lmPortalRequirePermission('employees','edit');if(fahdCurrentBinding(binding))fahdSetEditing(true);}catch(e){await lmDialog(hrText('ليس لديك صلاحية تعديل الموظفين','Employee edit permission required'));}}
 async function fahdCancelEdit(){
  if(fahdHasUnsavedChanges()){
@@ -8785,7 +8801,7 @@ async function lmPayrollCyclePublishSource(month,{createOnly=false,canContinue=(
  const config={...(correction?allSources[month].config:Object.fromEntries(['taxVersion','taxPhone','taxTransport','taxGlasses','insuranceMin','insuranceMax'].map(k=>[k,lmPayrollState[k]]))),overtimeCapVersion:1},rows={};
  const grantFreeze=await lmGrantFreeze(month,correction?allSources[month]:null);
  if(grantFreeze.head)config.grantVersion=1;
- for(const e of roster.employees){const code=String(getEmployeeCode(e));if(!/^\d+$/.test(code)||rows[code])throw Error('INVALID_EMPLOYEE_CODE');const input=lmPayEmployee(e,true),cap=lmPayOvertimeCap(input.overtime,input.gross);rows[code]={...lmPayrollCycleRow({...input,overtime:cap.overtime,grant:grantFreeze.totals[code]||0},config),overtimeRaw:cap.overtimeRaw,name:String(getEmployeeName(e)||code),...lmPayrollNameFields(e),...lmPayrollFrozenDepartment(e,correction?allSources[month]?.rows?.[code]:null)};}
+ for(const e of roster.employees){const code=String(getEmployeeCode(e));if(!/^\d+$/.test(code)||rows[code])throw Error('INVALID_EMPLOYEE_CODE');const input=lmPayEmployee(e,true),cap=lmPayOvertimeCap(input.overtime,input.gross);rows[code]={...lmPayrollCycleRow({...input,overtime:cap.overtime,grant:grantFreeze.totals[code]||0},config),overtimeRaw:cap.overtimeRaw,name:String(getEmployeeName(e)||code),...lmPayrollNameFields(e),...lmPayrollFrozenDepartment(e,correction?allSources[month]?.rows?.[code]:null),...lmPayrollFrozenBasicWage(e)};}
  if(Object.keys(grantFreeze.totals).some(code=>!rows[code]))throw Error(hrText('يوجد مستفيد من المنح خارج كشف الدورة؛ راجع المستحقات قبل اعتماد المؤثرات','Grant recipient absent from cycle roster; reconcile entitlements before approval'));
  const p=l.period,source={start:p.start,endExclusive:p.endExclusive,config,rows,...(grantFreeze.head?{grantHead:grantFreeze.head,...(Object.keys(grantFreeze.batches).length?{grantBatches:grantFreeze.batches}:{})}:{}),publishedAt:firebase.database.ServerValue.TIMESTAMP,actorUid:uid},ref=db.ref('payroll_cycle_sources/'+month);
  if(Object.entries(allSources).some(([m,v])=>m<month&&lmPayCyclePending(v,allRequests[m])))throw Error(hrText('توجد دورة سابقة مرتجعة للموارد البشرية؛ يجب تصحيحها أولاً','An earlier cycle is awaiting HR correction; complete it first'));
@@ -9195,7 +9211,7 @@ async function lmPayrollCycleWorkspace(host,context=null){
    const kpis=lmPayWorkspaceEl('div','lm-sheet-detail-kpis'),tabs=lmPayWorkspaceEl('div','lm-pw-tabs'),grid=lmPayWorkspaceEl('div','lm-sheet-detail-grid'),foot=lmPayWorkspaceEl('div','lm-pw-actions'),status=lmPayWorkspaceEl('p','lm-pw-muted');
    let section='wage',draft=row,invalid=new Set(),values={};const buttons={};
    const valid=()=>active()&&dialog.isConnected&&v===version&&id===selected&&cycle===month.value;
-   const detailGroups=()=>{const groups=lmPaySheetDetailGroups({input:draft.input,calc:lmPayCalcWithGrants(draft.input,source.config)});const raw=source.rows[code]?.overtimeRaw;
+   const detailGroups=()=>{const groups=lmPaySheetDetailGroups({input:draft.input,calc:lmPayCalcWithGrants(draft.input,source.config)});const raw=source.rows[code]?.overtimeRaw;groups.find(x=>x.key==='wage').fields.push({label:t('الأجر الأساسي المثبت','Frozen basic wage'),value:source.rows[code]?.basicWageAtFreeze??null});
     if(source.config?.grantVersion===1){const g=groups.find(x=>x.key==='earnings');g.fields.push({label:t('المنح مستقلة الصرف','Independent grants'),value:draft.input.grant});groups.find(x=>x.key==='tax').fields.push({label:t('ضريبة الموظف','Employee tax'),value:draft.calc.employeeTax},{label:t('ضريبة الشركة','Company-borne tax'),value:draft.calc.companyTax});}
     if(Number.isFinite(raw)){const g=groups.find(x=>x.key==='earnings');g.fields.push({label:t('الإضافي قبل الحد الرقابي','Measured overtime before cap'),value:raw},{label:t('الفرق فوق الحد (للمراجعة الرقابية فقط)','Amount above cap (audit only)'),value:lmPayRound(raw-draft.input.overtime)});}
     return groups;};

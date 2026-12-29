@@ -30,7 +30,7 @@ function ui({admin=false,reports=true,payroll=true,exporter=true}={}){
  const card=node('article'),calls=[],a=fixture(),ctx={hrText:(x,y)=>x,lmPayWorkspaceEl:node,portalAuth:{currentUser:{uid:'u'}},portalIsAdmin:()=>admin,lmPortalHasPermission:(_,m)=>m==='reports'?reports:payroll,lmPayArchiveAllowed:()=>payroll,lmPortalNavigationAccess:{},hrActivePage:'reports',currentLang:'ar',lmPayrollReportContext:{uid:'u',month:'2026-12'},lmActiveCycleMonth:()=> '2027-01',lmPayCurrentMonth:()=> '2026-12',lmReportsCenter(){card.children=[]},lmPayWorkspaceOpenReports(){calls.push('old')},lmPayWorkspaceCurrent:()=>true,lmPayWorkspaceReportsAllowed:()=>reports,showHRPage:p=>calls.push(p),lmUnifiedTabsStyle(){},document:{querySelector:()=>card,createTextNode:x=>x},lmPayrollCycleAccess:()=>exporter,lmPayMoney:String,lmDirectorKPIs:(el,rows)=>el.replaceChildren(rows),lmDirectorTable:(el,columns,rows)=>el.replaceChildren({columns,rows}),lmPortalRequirePermission:async(m)=>{calls.push(m);if(!reports&&!admin)throw Error('ACCESS_DENIED');return {uid:'u'}},lmPayArchiveRequire:async(action)=>{calls.push(action);if(!payroll&&!admin)throw Error('ACCESS_DENIED');return 'u'},lmPayArchiveFinal:async()=>{calls.push('archive');return a},lmPayArchiveMetadata:async()=>a.meta,lmPayCalcWithGrants:deps.calculate,lmPayCycleCash:deps.cash,lmPayrollLocalizedName:deps.localizedName};
  vm.createContext(ctx);vm.runInContext(script,ctx);ctx.lmReportsCenter();return {ctx,card,calls,a,get panel(){return card.children[0]}};
 }
-test('report mounts only for dual report/payroll scope',()=>{assert.equal(ui({reports:false}).card.children.length,0);assert.equal(ui({payroll:false}).card.children.length,0);assert.equal(ui().panel.children[0].children.length,10)});
+test('report mounts only for dual report/payroll scope',()=>{assert.equal(ui({reports:false}).card.children.length,0);assert.equal(ui({payroll:false}).card.children.length,0);assert.equal(ui().panel.children[0].children.length,11)});
 test('monthly selector initialized from payroll link; load is explicit and permission-gated',async()=>{const h=ui();assert.equal(h.panel.children[1].children[0].children[1].value,'2026-12');assert.deepEqual(h.calls,[]);h.panel.children[1].children[2].onclick();await tick();assert.ok(h.calls.includes('archive'));assert.equal(h.panel.children[5].children[0].rows.length,1);assert.equal(h.panel.children[7].hidden,false)});
 test('admin may print/export review reports but view-only delegated role cannot',async()=>{for(const [h,hidden] of [[ui({admin:true}),false],[ui({exporter:false}),true]]){h.panel.children[1].children[2].onclick();await tick();assert.equal(h.panel.children[7].hidden,hidden);assert.equal(h.panel.children[5].children[0].rows.length,1)}});
 test('archive report navigation carries selected archive month instead of active month',()=>{const h=ui();h.ctx.lmPayWorkspaceOpenReports({active:'archive',archiveMonth:'2026-11',month:'2027-01',uid:'u'});assert.equal(h.ctx.lmPayrollReportContext.month,'2026-11');assert.deepEqual(h.calls,['reports'])});
@@ -66,3 +66,30 @@ test('selection clears on changing archive month or reloading report',async()=>{
 test('view-only delegated account cannot select or print pay slips',async()=>{const h=await slipsUI({admin:false,exporter:false});assert.equal(h.tools.hidden,true);assert.equal(h.rows()[0][0],'1001');await h.preview();assert.equal(h.dialogs.length,0)});
 test('archive change during selection validation prevents opening preview',async()=>{const h=await slipsUI();h.check(0);h.a.meta.draftVersion=3;await h.preview();assert.equal(h.dialogs.length,0);assert.match(h.panel.children[2].textContent,/ARCHIVE_CHANGED/)});
 test('test-cycle mark is preserved and preview excludes unselected names',async()=>{const h=await slipsUI({testOnly:true});h.check(4);const d=await h.preview();assert.match(d.children[1].srcdoc,/اختبار فقط/);assert.deepEqual(slipIDs(d.children[1].srcdoc),['1005']);assert.doesNotMatch(d.children[1].srcdoc,/موظف رقم 1006/)});
+
+test('government report uses explicit frozen basic wage and never changes payroll net',()=>{
+ const a=fixture('2026-12',{gross:15000,insurance:10000,grant:1000});a.source.rows={'128':{basicWageAtFreeze:5234.56}};
+ const [r]=core.government(verified(a).rows);assert.equal(r.basicWage,5234.56);assert.equal(r.emergencyFund,52.35);assert.equal(r.insuranceTotal,2975);assert.ok(r.companyTax>0);
+ assert.equal(r.governmentTotal,Math.round((r.insuranceTotal+r.employeeTax+r.companyTax+52.35)*100)/100);assert.equal(r.net,a.rows['128'].calc.net-1000);
+});
+test('government missing wages never become zero; explicit zero is valid and totals fail closed',()=>{
+ const a=fixture(),r=core.government(verified(a).rows)[0];assert.equal(r.basicWage,null);assert.equal(r.emergencyFund,null);assert.equal(r.governmentTotal,null);
+ const [zero]=core.government([{...r,basicWage:0}]);assert.equal(zero.emergencyFund,0);assert.equal(zero.governmentTotal,zero.insuranceTotal+zero.tax);
+ assert.equal(core.reportTotal('government',[r,zero],'emergencyFund'),null);assert.equal(core.reportTotal('government',[r,zero],'insuranceTotal'),2*r.insuranceTotal);
+ assert.match(core.csv('government',{covered:['2026-12'],missing:[],reviewOnly:true},[r,zero],'ar'),/الإجمالي/);
+});
+test('basic wage is explicit, validated, and independent of insurance and gross',()=>{
+ vm.runInContext(extract('function lmPayrollBasicWage(','function fahdRenderCompleteFields('),engine);
+ for(const v of [null,undefined,''])assert.equal(engine.lmPayrollBasicWage(v),null);
+ for(const v of [-1,'bad','12.345',true,Infinity,1000000001])assert.throws(()=>engine.lmPayrollBasicWage(v),/INVALID_BASIC_WAGE/);
+ assert.equal(engine.lmPayrollBasicWage('1000.25'),1000.25);
+ assert.equal(JSON.stringify(engine.lmPayrollFrozenBasicWage({grossSalary:9500,insuranceWage:7400})),'{}');
+ assert.equal(JSON.stringify(engine.lmPayrollFrozenBasicWage({basicWage:0})),'{"basicWageAtFreeze":0}');
+});
+test('government report loads via same permission-gated tab, preserves view-only permissions',async()=>{
+ const h=ui({exporter:false});h.a.source.rows={'128':{basicWageAtFreeze:4000}};
+ h.panel.children[0].children.find(x=>x.textContent==='المدفوعات الحكومية').onclick();
+ h.panel.children[1].children[2].onclick();await tick();
+ assert.equal(h.panel.children[5].children[0].rows.length,1);assert.equal(h.panel.children[7].hidden,true);
+ assert.ok(h.panel.children[5].children[0].rows[0].includes('40.00'));
+});
