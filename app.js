@@ -5903,6 +5903,73 @@ function lmPayCalc(input,config=lmPayrollState){
  const deductions=lmPayRound(insuranceEmployee+tax+martyrs+penalty+loan+medical+absence+lateness);
  return {earning,insuredWage,insuranceEmployee,employerInsurance,excluded,benefitExclusions,taxVersion,taxableMonth,annualTaxable,tax,martyrs,deductions,net:lmPayRound(earning-deductions),penalty,loan,medical,absence,lateness};
 }
+/* Standalone wage calculator: exact same payroll engine, no employee data or writes.
+ * Inversion splits at insurance changes and high-income tax cliffs; within
+ * each segment the rounded tax/martyrs steps can cause small local dips. */
+function lmWageCalculator(mode,target,options,config){
+ const keys=['insurance','phone','transport','glasses','meal','bonus','overtime','other','penalty','loan','medical','absence','lateness'];
+ const cash=(v,required=false)=>{if(v===''||v==null){if(required)throw Error('INVALID_WAGE_AMOUNT');return 0;}if(typeof v==='boolean'||!/^\d+(?:\.\d{1,2})?$/.test(String(v).trim())||!Number.isFinite(Number(v))||Number(v)<0||Number(v)>1e9)throw Error('INVALID_WAGE_AMOUNT');return Number(v);};
+ const input={...Object.fromEntries(keys.map(k=>[k,cash(options?.[k])])),included:options?.included!==false,insured:options?.insured!==false,secondary:options?.secondary===true};
+ const amount=cash(target,true),wanted=Math.round(amount*100),max=100000000000;
+ const cfg={...config};
+ if(![1,2].includes(cfg.taxVersion)||!['taxPhone','taxTransport','taxGlasses'].every(k=>Number.isFinite(cfg[k])&&cfg[k]>=0&&cfg[k]<=1)||!Number.isFinite(cfg.insuranceMin)||!Number.isFinite(cfg.insuranceMax)||cfg.insuranceMin<0||cfg.insuranceMax<cfg.insuranceMin||cfg.insuranceMax>1e9)throw Error('INVALID_WAGE_CONFIG');
+ const evaluate=grossCents=>{const gross=grossCents/100,calc=lmPayCalc({...input,gross},cfg);return {gross,calc,cents:Math.round(calc.net*100)};};
+ const result=x=>({...x,exact:x.cents===wanted,difference:lmPayRound(x.calc.net-amount)});
+ if(mode==='gross'){const x=evaluate(wanted);return {...x,exact:true,difference:0};}
+ if(mode!=='net')throw Error('INVALID_WAGE_MODE');
+ const first=(lo,hi,predicate)=>{while(lo<hi){const mid=Math.floor((lo+hi)/2);if(predicate(mid))hi=mid;else lo=mid+1;}return lo;};
+ let best=null,loops=0;
+ const check=x=>{const d=Math.abs(x.cents-wanted),bd=best?Math.abs(best.cents-wanted):Infinity;if(d<bd||d===bd&&x.gross<best.gross)best=x;};
+ const search=(lo,hi)=>{
+  if(lo>hi)return;
+  const l=evaluate(lo),h=evaluate(hi);check(l);check(h);
+  // Rounded tax jumps are at most 23 cents within one tax band; martyrs
+  // rounding adds at most a cent. Examine a full pound around the crossing.
+  if(wanted<Math.min(l.cents,h.cents)-100||wanted>Math.max(l.cents,h.cents)+100)return;
+  const mid=first(lo,hi,x=>evaluate(x).cents>=wanted);
+  for(let c=Math.max(lo,mid-100);c<=Math.min(hi,mid+100);c++)check(evaluate(c));
+ };
+ const cliff=(lo,hi)=>{
+  let start=lo;
+  if(cfg.taxVersion===2&&!input.secondary){
+   for(const threshold of [600000,700000,800000,900000,1200000]){
+    if(evaluate(start).calc.annualTaxable>threshold||evaluate(hi).calc.annualTaxable<=threshold)continue;
+    const cut=first(start,hi,x=>evaluate(x).calc.annualTaxable>threshold);search(start,cut-1);start=cut;
+   }
+  }
+  search(start,hi);
+ };
+ // Gross zero is its own discontinuity (derived insured wage is zero).
+ let lo=0;
+ while(lo<=max){
+  if(++loops>2500)throw Error('INSURANCE_RANGE_TOO_WIDE');
+  const insured=x=>input.insured?lmPayInsuredWage(x/100,input.insurance,cfg):0;
+  const wage=insured(lo),hi=insured(max)===wage?max:first(lo,max,x=>insured(x)!==wage)-1;
+  cliff(lo,hi);lo=hi+1;
+ }
+ if(!best)throw Error('NET_NOT_REACHABLE');
+ return result(best);
+}
+function lmOpenWageCalculator(s){
+ if(!lmPayWorkspaceCurrent(s))return;
+ const t=hrText,E=lmPayWorkspaceEl,dialog=document.createElement('dialog'),previous=document.activeElement;
+ dialog.className='lm-sheet-dialog';dialog.dir=currentLang==='ar'?'rtl':'ltr';dialog.style.cssText='position:fixed;inset:0;margin:auto;width:min(820px,94vw);max-height:90vh;overflow:auto;padding:20px;background:#101d35;color:#e2e8f0;border:1px solid #64748b;border-radius:14px;box-sizing:border-box';
+ const top=E('div','lm-pw-actions'),title=E('h2','text-xl font-bold',t('حاسبة الأجر','Wage calculator')),close=lmPayWorkspaceButton(t('إغلاق','Close'),()=>dialog.close());top.append(title,close);dialog.append(top);dialog.setAttribute('aria-label',title.textContent);
+ const grid=E('div','lm-sheet-detail-grid'),output=E('div','lm-pw-panel'),note=E('p','lm-pw-muted');grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin:16px 0';
+ const field=(label,input)=>{const l=E('label','',label);l.append(input);grid.append(l);return l;};
+ const select=(label,items)=>{const e=E('select','hr-feature-input block w-full');for(const [v,a,b] of items){const o=E('option','',t(a,b));o.value=v;e.append(o);}e.value=items[0][0];field(label,e);return e;};
+ const mode=select(t('طريقة الحساب','Calculation direction'),[['gross','الشامل ← الصافي','Gross to net'],['net','الصافي ← الشامل','Net to gross']]);
+ const amount=E('input','hr-feature-input block w-full');amount.type='number';amount.min='0';amount.step='0.01';amount.required=true;const amountLabel=field(t('الأجر الشامل','Gross wage'),amount);
+ mode.onchange=()=>{amountLabel.replaceChildren(document.createTextNode(mode.value==='gross'?t('الأجر الشامل','Gross wage'):t('الصافي المطلوب','Target net')),amount);output.replaceChildren();note.textContent='';};
+ const nums={};for(const [key,ar,en] of [['insurance','أجر الاشتراك التأميني (اختياري)','Insured wage (optional)'],['phone','بدل الهاتف','Phone allowance'],['transport','بدل الانتقال','Transport allowance'],['glasses','بدل النظارة','Glasses allowance'],['meal','الوجبة','Meal'],['bonus','الحوافز','Incentives'],['overtime','الإضافي','Overtime'],['other','استحقاقات أخرى','Other earnings'],['penalty','الجزاءات','Sanctions'],['loan','السلف','Loans'],['medical','الخصم الطبي','Medical deduction'],['absence','الغياب','Absence'],['lateness','التأخير','Lateness']]){const n=E('input','hr-feature-input block w-full');n.type='number';n.min='0';n.step='0.01';n.value=key==='insurance'?'':'0';field(t(ar,en),n);nums[key]=n;}
+ nums.insurance.placeholder=t('تلقائي إذا لم يُحدد','Automatic if blank');
+ const included=select(t('البدلات','Allowances'),[['yes','ضمن الشامل','Included in gross'],['no','تضاف على الشامل','Paid in addition']]);
+ const insured=select(t('التأمين الاجتماعي','Social insurance'),[['yes','مؤمن عليه','Insured'],['no','غير مؤمن عليه','Uninsured']]);
+ const secondary=select(t('جهة العمل','Employer type'),[['no','جهة العمل الأصلية','Primary employer'],['yes','جهة عمل أخرى','Secondary employer']]);
+ const calculate=lmPayWorkspaceButton(t('احسب','Calculate'),()=>{output.replaceChildren();note.textContent='';if(!lmPayWorkspaceCurrent(s)){dialog.close();return;}try{const options={...Object.fromEntries(Object.entries(nums).map(([k,n])=>[k,n.value])),included:included.value==='yes',insured:insured.value==='yes',secondary:secondary.value==='yes'},r=lmWageCalculator(mode.value,amount.value,options,lmPayrollState),c=r.calc;for(const [ar,en,value] of [['الأجر الشامل','Gross wage',r.gross],['إجمالي الاستحقاقات','Total earnings',c.earning],['أجر الاشتراك التأميني','Insured wage',options.insured?c.insuredWage:0],['حصة الموظف في التأمين','Employee insurance',c.insuranceEmployee],['ضريبة الدخل','Income tax',c.tax],['صندوق الشهداء','Martyrs fund',c.martyrs],['إجمالي الاستقطاعات','Total deductions',c.deductions],['صافي المرتب','Net wage',c.net]]){const row=E('div','flex justify-between gap-3 py-1');row.append(E('span','',t(ar,en)),E('strong','',lmPayMoney(value)));output.append(row);}if(mode.value==='net'&&!r.exact)note.textContent=t('أقرب صافي متاح وفق تقريب المحرك: ','Nearest reachable net under engine rounding: ')+lmPayMoney(c.net);}catch(e){note.textContent=t('تحقق من القيم المدخلة: ','Check entered values: ')+(e.code||e.message);}},true);
+ note.setAttribute('aria-live','polite');dialog.append(grid,calculate,note,output);dialog.addEventListener('close',()=>{dialog.remove();if(previous?.isConnected)previous.focus();},{once:true});s.shell.append(dialog);dialog.showModal();
+}
+
 /* Live attendance -> payroll draft: cycle-scoped, read-only, fail closed. */
 const lmPayAttendanceLink={month:null,byCode:{},issues:[],status:'NOT_LOADED',period:null,cycleComplete:false,dayCount:0};
 let lmPayAttendanceGeneration=0,lmDashboardOtGeneration=0;
@@ -9730,6 +9797,7 @@ function lmPayWorkspaceRender(){
  const header=lmPayWorkspaceEl('header','lm-pw-header'),titleBox=lmPayWorkspaceEl('div','');s.subtitle=lmPayWorkspaceEl('p','lm-pw-sub',lmPayWorkspaceCycleInfo(month));titleBox.append(lmPayWorkspaceEl('h1','lm-pw-title',hrText('إدارة المرتبات','Payroll management')),s.subtitle);
  const actions=lmPayWorkspaceEl('div','lm-pw-actions');s.monthButton=lmPayWorkspaceButton(lmPayWorkspaceMonthLabel(month)+' ▾',()=>lmPayMonthPickerOpen(s.monthButton,s.month,v=>void lmPayWorkspaceSelectMonth(s,v)));s.monthButton.id='lm-pw-month';actions.append(s.monthButton);
  if(admin)actions.append(lmPayWorkspaceButton(hrText('⚙ إعدادات الدورة','⚙ Cycle settings'),()=>s.settings?.showModal()));
+ actions.append(lmPayWorkspaceButton(hrText('حاسبة الأجر','Wage calculator'),()=>lmOpenWageCalculator(s)));
  if(lmPayWorkspaceReportsAllowed(access,admin))actions.append(lmPayWorkspaceButton(hrText('التقارير ↗','Reports ↗'),()=>lmPayWorkspaceOpenReports(s),true));header.append(titleBox,actions);
  const tabbar=lmPayWorkspaceEl('div','lm-pw-tabs');tabbar.setAttribute('role','tablist');tabbar.setAttribute('aria-label',hrText('أقسام المرتبات','Payroll sections'));const body=lmPayWorkspaceEl('div','lm-pw-body');
  for(const [key,ar,en] of LM_PAY_WORKSPACE_TABS){if(!tabs.includes(key))continue;const button=lmPayWorkspaceEl('button','lm-pw-tab',hrText(ar,en));button.type='button';button.id='lm-pw-button-'+key;button.setAttribute('role','tab');button.setAttribute('aria-controls','lm-pay-tab-'+key);button.onclick=()=>lmPayWorkspaceSelectTab(s,key);s.buttons[key]=button;tabbar.append(button);const panel=lmPayWorkspaceEl('section','lm-pw-pane');panel.id='lm-pay-tab-'+key;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',button.id);s.panes[key]=panel;body.append(panel);}

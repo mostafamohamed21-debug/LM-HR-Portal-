@@ -90,8 +90,7 @@
  function withTotals(kind,rows,lang='ar'){return rows.length?[...rows,totalRow(kind,rows,lang)]:rows;}
  function reportMarkers(report,lang='ar'){
   const ar=lang==='ar',out=[];
-  if(report.testOnly)out.push(ar?'اختبار فقط':'TEST ONLY');
-  else if(report.reviewOnly)out.push(ar?'للمراجعة فقط':'REVIEW ONLY');
+  if(!report.testOnly&&report.reviewOnly)out.push(ar?'للمراجعة فقط':'REVIEW ONLY');
   if(report.missing?.length)out.push((ar?'دورات غير متاحة: ':'Unavailable cycles: ')+report.missing.join(' / '));
   return out;
  }
