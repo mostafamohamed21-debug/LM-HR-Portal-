@@ -22,7 +22,7 @@
   cost:['تكلفة الكشف على الشركة','Register employer cost'],cycles:['الدورات المتاحة للموظف','Employee covered cycles'],count:['عدد الموظفين','Employees'],change:['تغير التكلفة %','Cost change %'],coverage:['الدورات المتحقق منها','Verified cycles'],missing:['الدورات غير المتاحة','Unavailable cycles']
  };
  const specs={
-  government:{ar:'المدفوعات الحكومية',en:'Government payments',columns:['code','name','basicWage','insuranceEmployee','employerInsurance','insuranceTotal','emergencyFund','employeeTax','companyTax','tax','governmentTotal','basicWageStatus'],totals:['insuranceEmployee','employerInsurance','insuranceTotal','emergencyFund','employeeTax','companyTax','tax','governmentTotal']},
+  government:{ar:'المدفوعات الحكومية',en:'Government payments',columns:['code','name','insured','basicWage','insuranceEmployee','employerInsurance','insuranceTotal','emergencyFund','employeeTax','companyTax','tax','governmentTotal','basicWageStatus'],totals:['insuranceEmployee','employerInsurance','insuranceTotal','emergencyFund','employeeTax','companyTax','tax','governmentTotal']},
   tax:{ar:'ضريبة كسب العمل',en:'Income tax',columns:['code','name','gross','earning','excluded','insuranceEmployee','taxableMonth','employeeTax','companyTax','tax'],totals:['earning','excluded','taxableMonth','employeeTax','companyTax','tax']},
   annual:{ar:'تجميع ضريبة العام',en:'Annual tax reconciliation support',columns:['code','name','cycles','earning','excluded','insuranceEmployee','taxableMonth','employeeTax','companyTax','tax'],totals:['earning','employeeTax','companyTax','tax']},
   insurance:{ar:'التأمينات الاجتماعية',en:'Social insurance',columns:['code','name','gross','insured','insuredWage','insuranceEmployee','employerInsurance','insuranceTotal'],totals:['insuredWage','insuranceEmployee','employerInsurance','insuranceTotal']},
@@ -65,8 +65,9 @@
  function government(rows,lang='ar'){
   return rows.map(r=>{
    const basic=r.basicWage==null?null:amount(r.basicWage);
-   const emergencyFund=basic===null?null:Math.round(cents(basic)/100)/100;
-   return {...r,basicWage:basic,emergencyFund,governmentTotal:emergencyFund===null?null:(cents(amount(r.insuranceTotal))+cents(amount(r.tax))+cents(emergencyFund))/100,basicWageStatus:lang==='ar'?(basic===null?'غير مسجل':'مثبت'):(basic===null?'Not recorded':'Frozen')};
+   if(typeof r.insured!=='boolean')throw Error('MISSING_FROZEN_INSURANCE_STATUS');
+   const emergencyFund=!r.insured?0:basic===null?null:Math.round(cents(basic)/100)/100;
+   return {...r,basicWage:basic,emergencyFund,governmentTotal:emergencyFund===null?null:(cents(amount(r.insuranceTotal))+cents(amount(r.tax))+cents(emergencyFund))/100,basicWageStatus:!r.insured?(lang==='ar'?'غير خاضع — غير مؤمن عليه':'Not subject — uninsured'):lang==='ar'?(basic===null?'غير مسجل':'مثبت'):(basic===null?'Not recorded':'Frozen')};
   });
  }
  function reportTotal(kind,rows,key){
@@ -74,7 +75,7 @@
   return sum(rows.filter(r=>Number.isFinite(r[key])),key);
  }
  function governmentTotalRow(rows,lang='ar'){
-  const out={name:lang==='ar'?'الإجمالي':'Total',basicWageStatus:rows.filter(r=>r.basicWage===null).length+' / '+rows.length+(lang==='ar'?' غير مسجل':' not recorded')};
+  const out={name:lang==='ar'?'الإجمالي':'Total',basicWageStatus:rows.filter(r=>r.insured&&r.basicWage===null).length+' / '+rows.filter(r=>r.insured).length+(lang==='ar'?' مؤمن عليهم — أجر أساسي غير مسجل':' insured — basic wage not recorded')};
   for(const k of specs.government.totals)out[k]=reportTotal('government',rows,k);
   return out;
  }
@@ -129,7 +130,7 @@
   return {month,revision:a.meta.batch,sourceVersion:a.meta.sourceVersion,draftVersion:a.meta.draftVersion,testOnly:a.meta.testOnly===true,rows:project(a,{calculate:lmPayCalcWithGrants,cash:lmPayCycleCash,localizedName:lmPayrollLocalizedName})};
  }
  const notes={
-  government:['حصر للمراجعة من النسخة المؤرشفة: اشتراكات التأمينات للموظف والشركة، ضريبة الدخل، و1% من الأجر الأساسي المثبت لكل موظف وفق الإعداد المطلوب (تتحملها الشركة). لا خصم على الموظف؛ عند نقص أي أجر أساسي لا يظهر إجمالي الإعانة أو إجمالي المدفوعات. راجع نطاق الخاضعين والأساس القانوني قبل التوريد.','Archived review: employee and employer social insurance, income tax, and 1% of each employee’s frozen basic wage under the requested internal policy (employer-paid). No employee deduction. Missing basic wages block the fund and government totals. Verify statutory coverage and basis before remittance.'],
+  government:['حصر للمراجعة من النسخة المؤرشفة: اشتراكات التأمينات للموظف والشركة، ضريبة الدخل، و1% من الأجر الأساسي المثبت للموظفين المؤمن عليهم فقط (تتحملها الشركة). لا خصم على الموظف؛ عند نقص أجر أساسي لمؤمن عليه لا يظهر إجمالي الإعانة أو إجمالي المدفوعات. التقرير للمراجعة قبل التوريد.','Archived review: employee and employer social insurance, income tax, and 1% of each insured employee’s frozen basic wage (employer-paid). No employee deduction. Missing basic wages for insured employees block the fund and government totals. Review before remittance.'],
   tax:['عرض الضريبة المثبتة في الكشف؛ لا يمثل نموذج الاحتساب الشهري الرسمي ولا إثبات السداد.','Frozen tax figures only; not the official monthly form or proof of payment.'],
   annual:['تجميع الضريبة من الدورات الفعلية المؤرشفة؛ ليس تسوية ضريبية نهائية. الدورات غير المتاحة لا تعتبر صفرًا.','Aggregate verified actual archived cycles; not a final tax settlement. Unavailable cycles are never treated as zero.'],
   cash:['بيان الصافي المعتمد بعد استبعاد الإضافي المؤجل والمنح المستقلة، وليس ملف تحويل بنكي أو إثبات صرف.','Approved net after deferred overtime and independent grants; not a bank transfer file or proof of payment.'],

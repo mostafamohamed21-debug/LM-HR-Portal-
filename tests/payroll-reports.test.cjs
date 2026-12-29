@@ -93,3 +93,15 @@ test('government report loads via same permission-gated tab, preserves view-only
  assert.equal(h.panel.children[5].children[0].rows.length,1);assert.equal(h.panel.children[7].hidden,true);
  assert.ok(h.panel.children[5].children[0].rows[0].includes('40.00'));
 });
+
+test('emergency fund applies only to insured employees; uninsured missing wages do not block totals',()=>{
+ const a=fixture('2026-12',{gross:9500,insurance:7400,insured:false});
+ const before=JSON.stringify(a.rows['128']);
+ const [uninsured]=core.government(verified(a).rows);
+ assert.equal(uninsured.insured,false);assert.equal(uninsured.basicWage,null);assert.equal(uninsured.emergencyFund,0);assert.equal(uninsured.governmentTotal,uninsured.tax);
+ const [uninsuredWithWage]=core.government([{...uninsured,basicWage:5000}]);assert.equal(uninsuredWithWage.emergencyFund,0);
+ const [insured]=core.government(verified(fixture()).rows.map(r=>({...r,basicWage:5000})));assert.equal(insured.emergencyFund,50);
+ assert.equal(core.reportTotal('government',[insured,uninsured],'emergencyFund'),50);
+ assert.equal(core.reportTotal('government',[insured,uninsured],'governmentTotal'),Math.round((insured.governmentTotal+uninsured.governmentTotal)*100)/100);
+ assert.equal(JSON.stringify(a.rows['128']),before);assert.throws(()=>core.government([{...insured,insured:undefined}]),/MISSING_FROZEN_INSURANCE_STATUS/);
+});
