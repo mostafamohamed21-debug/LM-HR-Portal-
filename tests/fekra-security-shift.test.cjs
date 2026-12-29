@@ -17,7 +17,7 @@ test('previous stale entry cannot block current shift; duplicate entry and unmat
 });
 test('transport passenger count validates integer 0–999; each direction independent and duplicate blocked',()=>{
  for(const x of ['','-1','1.2','1000','1e2','02.0'])assert.equal(c.transportCount(x),null);
- for(const [x,n] of [['0',0],['27',27],['999',999]])assert.equal(c.transportCount(x),n);
+ for(const [x,n] of [['0',0],['27',27],['999',999],['٢٥',25],['۲۵',25]])assert.equal(c.transportCount(x),n);
  assert.equal(c.transportCanRecord({in:{count:27}},'in','27'),false);assert.equal(c.transportCanRecord({in:{count:27}},'out','26'),true);assert.equal(c.transportRouteId(18),'route_19');
 });
 test('manager list derives from explicit roster and director role; manager and employee share actual gate events',()=>{
@@ -32,4 +32,9 @@ test('manager list derives from explicit roster and director role; manager and e
 test('shift handover requires a fresh security login, including after reload',()=>{
  const values=new Map(),sessionStorage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)};const ctx=vm.createContext({sessionStorage});vm.runInContext(cut(gate,'function gateSessionShift(','function refreshGateShift('),ctx);
  assert.equal(ctx.gateSessionShift(1000),true);assert.equal(ctx.gateSessionShift(1000),true);assert.equal(ctx.gateSessionShift(2000),false);assert.equal(values.get('lm_security_shift'),'1000');assert.match(gate,/!gateSessionShift\(start\)\)\{logout\(\);return;/);
+});
+
+test('security header reuses approved company logo and portal animation, with clear passenger input guidance',()=>{
+ assert.match(gate,/<header><div class="gate-brand"><img src="logo.png"/);assert.match(gate,/animation:rotate3D 7s linear infinite/);assert.match(gate,/prefers-reduced-motion:reduce\)\{\.logo-soft-3d\{animation:none/);
+ assert.match(gate,/id="transport-help">أدخل عدد المستقلين/);assert.match(gate,/inputMode='numeric'/);assert.match(gate,/aria-describedby','transport-help'/);
 });
