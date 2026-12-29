@@ -22,7 +22,7 @@ test('uninsured employee has zero contribution and report insured wage',()=>{con
 test('tampered frozen calculation fails closed',()=>{const a=fixture();a.rows[128].calc.tax+=1;assert.throws(()=>verified(a),/FROZEN_BREAKDOWN_MISMATCH/)});
 test('annual report aggregates actual months, never test archives or missing months',()=>{const a=verified(fixture('2026-10')),b=verified(fixture('2026-12')),fake=verified(fixture('2026-11',undefined,{testOnly:true}));const r=core.annual('2026',[a,fake,b]);assert.deepEqual(r.covered,['2026-10','2026-12']);assert.equal(r.missing.length,10);assert.equal(r.rows[0].tax,a.rows[0].tax*2);assert.equal(r.rows[0].cycles,'2026-10 / 2026-12');assert.throws(()=>core.annual('2026',[a,a]),/DUPLICATE_CYCLE/)});
 test('comparison only for adjacent actual months',()=>{const a=verified(fixture('2026-10')),b=verified(fixture('2026-12')),c=verified(fixture('2027-01',{gross:13000,insurance:7400}));const r=core.compare([c,b,a]);assert.equal(r[1].change,null);assert.ok(r[2].change>0);assert.equal(core.previous('2027-01'),'2026-12')});
-test('CSV formula injection protected, quotes escaped, test mark and revision included',()=>{const a=verified(fixture('2026-12',undefined,{testOnly:true,name:'=HYPERLINK("x")'}));const csv=core.csv('tax',{...a,covered:[a.month],missing:[]},a.rows,'en');assert.match(csv,/"'=HYPERLINK\(""x""\)"/);assert.match(csv,/TEST ONLY — NOT PAYABLE/);assert.match(csv,/revision_2026-12/);assert.equal(csv.charCodeAt(0),0xfeff)});
+test('CSV formula injection protected, quotes escaped, test mark retained and internal revision hidden',()=>{const a=verified(fixture('2026-12',undefined,{testOnly:true,name:'=HYPERLINK("x")'}));const csv=core.csv('tax',{...a,covered:[a.month],missing:[]},a.rows,'en');assert.match(csv,/"'=HYPERLINK\(""x""\)"/);assert.match(csv,/TEST ONLY/);assert.doesNotMatch(csv,/revision_2026-12|NOT PAYABLE/);assert.match(csv,/Total/);assert.equal(csv.charCodeAt(0),0xfeff)});
 test('code/name filter and cent-wise totals',()=>{const a=verified(fixture());assert.equal(core.filter(a.rows,'128').length,1);assert.equal(core.filter(a.rows,'موظف').length,1);assert.equal(core.filter(a.rows,'999').length,0);assert.equal(core.sum([{x:.1},{x:.2}],'x'),.3)});
 function node(tag='',cls='',txt=''){return {tag,cls,textContent:txt,children:[],value:'',isConnected:true,style:{},append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},setAttribute(){},removeAttribute(){},querySelector(){return null}}}
 const tick=()=>new Promise(r=>setImmediate(r));
@@ -31,11 +31,11 @@ function ui({admin=false,reports=true,payroll=true,exporter=true}={}){
  vm.createContext(ctx);vm.runInContext(script,ctx);ctx.lmReportsCenter();return {ctx,card,calls,a,get panel(){return card.children[0]}};
 }
 test('report mounts only for dual report/payroll scope',()=>{assert.equal(ui({reports:false}).card.children.length,0);assert.equal(ui({payroll:false}).card.children.length,0);assert.equal(ui().panel.children[0].children.length,11)});
-test('monthly selector initialized from payroll link; load is explicit and permission-gated',async()=>{const h=ui();assert.equal(h.panel.children[1].children[0].children[1].value,'2026-12');assert.deepEqual(h.calls,[]);h.panel.children[1].children[2].onclick();await tick();assert.ok(h.calls.includes('archive'));assert.equal(h.panel.children[5].children[0].rows.length,1);assert.equal(h.panel.children[7].hidden,false)});
-test('admin may print/export review reports but view-only delegated role cannot',async()=>{for(const [h,hidden] of [[ui({admin:true}),false],[ui({exporter:false}),true]]){h.panel.children[1].children[2].onclick();await tick();assert.equal(h.panel.children[7].hidden,hidden);assert.equal(h.panel.children[5].children[0].rows.length,1)}});
+test('monthly selector initialized from payroll link; load is explicit and permission-gated',async()=>{const h=ui();assert.equal(h.panel.children[1].children[0].children[1].value,'2026-12');assert.deepEqual(h.calls,[]);h.panel.children[1].children[2].onclick();await tick();assert.ok(h.calls.includes('archive'));assert.equal(h.panel.children[5].children[0].rows.length,2);assert.equal(h.panel.children[7].hidden,false)});
+test('admin may print/export review reports but view-only delegated role cannot',async()=>{for(const [h,hidden] of [[ui({admin:true}),false],[ui({exporter:false}),true]]){h.panel.children[1].children[2].onclick();await tick();assert.equal(h.panel.children[7].hidden,hidden);assert.equal(h.panel.children[5].children[0].rows.length,2)}});
 test('archive report navigation carries selected archive month instead of active month',()=>{const h=ui();h.ctx.lmPayWorkspaceOpenReports({active:'archive',archiveMonth:'2026-11',month:'2027-01',uid:'u'});assert.equal(h.ctx.lmPayrollReportContext.month,'2026-11');assert.deepEqual(h.calls,['reports'])});
 test('index loads report script after the existing app',()=>{const html=fs.readFileSync(__dirname+'/../index.html','utf8');assert.ok(html.indexOf('src="payroll-reports.js?v=')>html.indexOf('src="app.js?v='));});
-test('deductions tab switches and loads; report tabs wrap without horizontal scrolling',async()=>{const h=ui({admin:true});const tabs=h.panel.children[0];assert.equal(tabs.style.flexWrap,'wrap');assert.equal(tabs.style.overflowX,'visible');const b=tabs.children.find(x=>x.textContent==='الاستقطاعات والسلف');assert.ok(b);b.onclick();h.panel.children[1].children[2].onclick();await tick();assert.equal(h.panel.children[5].children[0].rows.length,1);assert.equal(h.panel.children[7].hidden,false);});
+test('deductions tab switches and loads; report tabs wrap without horizontal scrolling',async()=>{const h=ui({admin:true});const tabs=h.panel.children[0];assert.equal(tabs.style.flexWrap,'wrap');assert.equal(tabs.style.overflowX,'visible');const b=tabs.children.find(x=>x.textContent==='الاستقطاعات والسلف');assert.ok(b);b.onclick();h.panel.children[1].children[2].onclick();await tick();assert.equal(h.panel.children[5].children[0].rows.length,2);assert.equal(h.panel.children[7].hidden,false);});
 
 test('report center keeps the existing admin audit category and wraps main sections',()=>{const h=ui({admin:true}),heading=node('h2','','الرقابة الإدارية'),open=node('button','','فتح سجل الرقابة'),audit={querySelector:s=>s==='h2,h3'?heading:open},host={querySelector:()=>audit},styles=[];Object.assign(h.ctx.document,{getElementById:id=>id==='hr-reports-view'?host:styles.find(x=>x.id===id)||null,createElement:tag=>node(tag),head:{append:s=>styles.push(s)}});h.ctx.lmReportsCenter();assert.equal(heading.textContent,'سجل الرقابة الإدارية');assert.equal(open.textContent,'فتح سجل الرقابة الإدارية');assert.match(styles[0].textContent,/repeat\(4,minmax\(0,1fr\)\)/);assert.equal(styles.length,1)});
 
@@ -72,10 +72,10 @@ test('government report uses explicit frozen basic wage and never changes payrol
  const [r]=core.government(verified(a).rows);assert.equal(r.basicWage,5234.56);assert.equal(r.emergencyFund,52.35);assert.equal(r.insuranceTotal,2975);assert.ok(r.companyTax>0);
  assert.equal(r.governmentTotal,Math.round((r.insuranceTotal+r.employeeTax+r.companyTax+52.35)*100)/100);assert.equal(r.net,a.rows['128'].calc.net-1000);
 });
-test('government missing wages never become zero; explicit zero is valid and totals fail closed',()=>{
- const a=fixture(),r=core.government(verified(a).rows)[0];assert.equal(r.basicWage,null);assert.equal(r.emergencyFund,null);assert.equal(r.governmentTotal,null);
+test('government missing wages remain unknown; known contributions and tax are totaled',()=>{
+ const a=fixture(),r=core.government(verified(a).rows)[0];assert.equal(r.basicWage,null);assert.equal(r.emergencyFund,null);assert.equal(r.governmentTotal,r.insuranceTotal+r.tax);assert.match(r.basicWageStatus,/ناقص/);
  const [zero]=core.government([{...r,basicWage:0}]);assert.equal(zero.emergencyFund,0);assert.equal(zero.governmentTotal,zero.insuranceTotal+zero.tax);
- assert.equal(core.reportTotal('government',[r,zero],'emergencyFund'),null);assert.equal(core.reportTotal('government',[r,zero],'insuranceTotal'),2*r.insuranceTotal);
+ assert.equal(core.reportTotal('government',[r,zero],'emergencyFund'),0);assert.equal(core.reportTotal('government',[r],'emergencyFund'),null);assert.equal(core.reportTotal('government',[r,zero],'governmentTotal'),2*r.governmentTotal);assert.match(core.governmentTotalRow([r,zero]).basicWageStatus,/1/);assert.equal(core.reportTotal('government',[r,zero],'insuranceTotal'),2*r.insuranceTotal);
  assert.match(core.csv('government',{covered:['2026-12'],missing:[],reviewOnly:true},[r,zero],'ar'),/الإجمالي/);
 });
 test('basic wage is explicit, validated, and independent of insurance and gross',()=>{
@@ -90,7 +90,7 @@ test('government report loads via same permission-gated tab, preserves view-only
  const h=ui({exporter:false});h.a.source.rows={'128':{basicWageAtFreeze:4000}};
  h.panel.children[0].children.find(x=>x.textContent==='المدفوعات الحكومية').onclick();
  h.panel.children[1].children[2].onclick();await tick();
- assert.equal(h.panel.children[5].children[0].rows.length,1);assert.equal(h.panel.children[7].hidden,true);
+ assert.equal(h.panel.children[5].children[0].rows.length,2);assert.equal(h.panel.children[7].hidden,true);
  assert.ok(h.panel.children[5].children[0].rows[0].includes('40.00'));
 });
 
@@ -104,4 +104,21 @@ test('emergency fund applies only to insured employees; uninsured missing wages 
  assert.equal(core.reportTotal('government',[insured,uninsured],'emergencyFund'),50);
  assert.equal(core.reportTotal('government',[insured,uninsured],'governmentTotal'),Math.round((insured.governmentTotal+uninsured.governmentTotal)*100)/100);
  assert.equal(JSON.stringify(a.rows['128']),before);assert.throws(()=>core.government([{...insured,insured:undefined}]),/MISSING_FROZEN_INSURANCE_STATUS/);
+});
+
+test('totals cover every additive visible column, ignore employee codes, counts across months and rates',()=>{
+ const rows=verified(fixture()).rows;
+ for(const k of ['tax','insurance','deductions','additions','cash','slips','costs','deferred']){
+  const totals=core.totalRow(k,rows,'en');
+  for(const key of core.specs[k].columns)if(typeof rows[0][key]==='number')assert.equal(totals[key],rows[0][key],k+':'+key);
+  assert.equal(totals.code,undefined);assert.equal(totals.name,'Total');
+ }
+ const c=core.totalRow('compare',[{month:'2027-01',count:2,cost:20,change:3},{month:'2027-02',count:3,cost:40,change:2}]);
+ assert.equal(c.cost,60);assert.equal(c.count,undefined);assert.equal(c.change,undefined);
+});
+test('government totals preserve known emergency relief and indicate missing data in every export',()=>{
+ const [r]=core.government(verified(fixture()).rows),[known]=core.government([{...r,basicWage:5000}]);
+ const data=core.exportRows('government',{period:'2026-12',reviewOnly:true},[r,known],'en',true),last=data.at(-1),ks=core.specs.government.columns;
+ assert.equal(last[ks.indexOf('emergencyFund')],50);assert.equal(last[ks.indexOf('governmentTotal')],Math.round((r.governmentTotal+known.governmentTotal)*100)/100);
+ assert.match(last[ks.indexOf('basicWageStatus')],/1/);assert.doesNotMatch(JSON.stringify(data),/revision_2026-12|NOT PAYABLE/);
 });
