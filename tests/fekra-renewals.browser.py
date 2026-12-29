@@ -41,6 +41,10 @@ with sync_playwright() as p:
  page.evaluate('s.admin=true;redraw()')
  assert page.get_by_role('button',name='استكمال تاريخ العقد الحالي').count()==1
  page.get_by_role('button',name='استكمال تاريخ العقد الحالي').click();assert page.evaluate('chosen')=='date-104'
+ page.evaluate("s.admin=false;lmPortalNavigationAccess.code='900';lmPortalNavigationAccess.role='commercial_technical_director';s.rows[0].direct=true; s.rows[1].direct=false; document.querySelector('dialog').dataset.savedFilter='due';document.querySelector('dialog').replaceChildren();redraw()")
+ assert page.get_by_role('button',name='اعتماد / عدم تجديد').count()==2
+ assert page.locator('tr').filter(has_text='موظف أول').get_by_role('button',name='اعتماد / عدم تجديد').count()==1
+ assert page.locator('tr').filter(has_text='موظف ثان').get_by_role('button',name='اعتماد / عدم تجديد').count()==0
  assert not errors,errors
  browser.close()
  print('PASS: month and refresh state, per-employee approval, director route, future preview, missing date recovery HR only.')

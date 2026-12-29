@@ -30,11 +30,11 @@
    return !q||(String(r.code)+' '+name(r.employee)).toLowerCase().includes(q);
   });
  }
- function eligible(role,own,code,roster,granted){
-  return granted===true&&String(own)!==String(code)&&(role==='commercial_technical_director'?roster===true:role==='staff'&&roster===false);
+ function eligible(role,own,code,roster,granted,direct=false){
+  return granted===true&&String(own)!==String(code)&&(role==='commercial_technical_director'?(roster===true||direct===true):role==='staff'&&roster===false);
  }
  function canSubmit(row,today,access,allowed){
-  return !!row?.period?.due&&!row.review&&!!today&&eligible(access?.role,access?.code,row.code,row.roster,allowed);
+  return !!row?.period?.due&&!row.review&&!!today&&eligible(access?.role,access?.code,row.code,row.roster,allowed,row.direct);
  }
  function validEnd(value){if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;const d=new Date(value+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===value;}
  function completeDate(employee,code,end,expected,actor,stamp,historyKey){

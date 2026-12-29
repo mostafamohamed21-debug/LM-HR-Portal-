@@ -156,6 +156,11 @@ async function lmPortalReportCodes(access,scope){
  const snap=await db.ref((scope.mode==='own_department'?'portal_reporting_department_roster/':'portal_reporting_roster/')+access.code).once('value');
  return Object.keys(snap.val()||{}).filter(c=>/^\d+$/.test(c)&&c!==String(access.code));
 }
+function lmPortalReportingUpdates(employees,rows){
+ const reporting=lmPortalReportingIndex(employees),roster={},departmentRoster={};
+ for(const [manager,entries] of Object.entries(reporting.roster)){roster[manager]=Object.fromEntries(Object.keys(entries).map(code=>[code,true]));departmentRoster[manager]=Object.fromEntries(Object.keys(entries).filter(code=>rows[manager]?.scopeDepartment&&rows[code]?.scopeDepartment===rows[manager].scopeDepartment).map(code=>[code,true]));}
+ return {portal_reporting:reporting.roster,portal_reporting_roster:roster,portal_reporting_department_roster:departmentRoster,portal_reporting_issues:reporting.issues};
+}
 async function lmPortalDirectoryUpdates(policyOverride){
  if(!portalIsAdmin())throw Error('ACCESS_DENIED');
  const [employees,policy]=await Promise.all([db.ref('employees_v2').once('value'),policyOverride?Promise.resolve(null):db.ref('milk_classification_policy/departments').once('value')]);
@@ -163,7 +168,7 @@ async function lmPortalDirectoryUpdates(policyOverride){
  if(!Object.keys(rows).length)throw Error('EMPLOYEE_LIST_EMPTY');
  const normalized=Object.fromEntries(fields.map(k=>[k,{raw:raw[k]||'',key:lmPortalDeptKey(raw[k])}]));
  const valid=fields.every(k=>normalized[k].key)&&new Set(fields.map(k=>normalized[k].key)).size===4;
- const reporting=lmPortalReportingIndex(employees.val()),roster={},departmentRoster={};for(const [manager,entries] of Object.entries(reporting.roster)){roster[manager]=Object.fromEntries(Object.keys(entries).map(code=>[code,true]));departmentRoster[manager]=Object.fromEntries(Object.keys(entries).filter(code=>rows[manager]?.scopeDepartment&&rows[code]?.scopeDepartment===rows[manager].scopeDepartment).map(code=>[code,true]));}return {payroll_identity_directory:Object.fromEntries(Object.entries(employees.val()||{}).filter(([code,e])=>/^\d+$/.test(code)&&e&&typeof e==='object').map(([code,e])=>[code,lmPayrollNameFields(e)])),portal_scope_directory:rows,portal_scope_milk_policy:valid?normalized:null,portal_reporting:reporting.roster,portal_reporting_roster:roster,portal_reporting_department_roster:departmentRoster,portal_reporting_issues:reporting.issues};
+ return {payroll_identity_directory:Object.fromEntries(Object.entries(employees.val()||{}).filter(([code,e])=>/^\d+$/.test(code)&&e&&typeof e==='object').map(([code,e])=>[code,lmPayrollNameFields(e)])),portal_scope_directory:rows,portal_scope_milk_policy:valid?normalized:null,...lmPortalReportingUpdates(employees.val(),rows)};
 }
 async function lmRenewalPublishDepartmentIndex(rows=null){
  if(!portalIsAdmin())return false;
@@ -10136,8 +10141,14 @@ function lmRenewalPeriod(end,today=lm23Now()){
  return {end,opens,cutoff,due:today>=opens,late:today>cutoff,expired:today>end};
 }
 function lmRenewalAllowed(access,action='view'){return lmPortalHasPermission(access,'contract-renewals',action);}
-function lmRenewalCanDecide(access,code,roster){
- return FekraRenewals.eligible(access?.role,access?.code,code,roster,lmRenewalAllowed(access,'approve'));
+function lmRenewalCanDecide(access,code,roster,direct=false){
+ return FekraRenewals.eligible(access?.role,access?.code,code,roster,lmRenewalAllowed(access,'approve'),direct);
+}
+// Scoped, live-validated depth only; no access to employee private fields or reporting chains.
+async function lmRenewalDirectorDirect(access,code){
+ if(access?.role!==LM_DIRECTOR_ROLE||String(access.code)===String(code))return false;
+ try{return (await db.ref('portal_reporting/'+access.code+'/'+code+'/depth').once('value')).val()===1;}
+ catch(err){if(lmPortalPermissionDenied(err))return false;throw err;}
 }
 function lmRenewalState(row,admin){
  if(!row.period)return 'missing';
@@ -10428,7 +10439,11 @@ async function lmRenewalReadRows(session,force=false){
   const local=typeof allEmployees==='undefined'?null:allEmployees;
   if(force||!session.employeeSnapshot||session.employeeSource!==local){
    const source=force||!local?await read('employees_v2'):Object.fromEntries(local.map(e=>[String(getEmployeeCode(e)),e]));
-   if(force&&lmRenewalCurrent(session))try{await lmRenewalPublishDepartmentIndex(lmPortalDirectoryRows(source));}catch(err){console.warn('Contract renewal department index sync',err);}
+   if(force&&lmRenewalCurrent(session)){
+    const directory=lmPortalDirectoryRows(source);
+    try{await db.ref().update(lmPortalReportingUpdates(source,directory));}catch(err){console.warn('Contract renewal reporting index sync',err);}
+    if(lmRenewalCurrent(session))try{await lmRenewalPublishDepartmentIndex(directory);}catch(err){console.warn('Contract renewal department index sync',err);}
+   }
    session.employeeSnapshot=Object.fromEntries(Object.entries(source||{}).filter(([code,e])=>/^\d+$/.test(code)&&e).map(([code,e])=>[code,{code,...Object.fromEntries(['اسم الموظف ','اسم الموظف','name_ar','emp_name _en','employee_name_en','name_en','الإدارة ','الإدارة','department ','department'].filter(k=>typeof e[k]==='string').map(k=>[k,e[k]])),hr_service_lifecycle:{status:lm22Lifecycle(e).status,renewalEnd:lm22Lifecycle(e).renewalEnd}}]));
    session.employeeSource=local;
   }
@@ -10446,7 +10461,11 @@ async function lmRenewalReadRows(session,force=false){
  if(grant.uid!==session.uid||!lmRenewalCurrent(session))throw Error('ACCESS_DENIED');
  const identity={uid:session.uid,code:grant.code,role:grant.role},scope=await lmPortalReadScope(identity);
  const directory=await lmPortalScopedRecords(identity,false),rows=[],missing=[],extra={};
- let scopeNotice='',skipped=0;
+ let scopeNotice='',skipped=0,directReports=null;
+ if(grant.role===LM_DIRECTOR_ROLE&&['all','reports','own_department'].includes(scope?.mode)){
+  try{directReports=await read((scope.mode==='own_department'?'portal_reporting_department_roster/':'portal_reporting_roster/')+grant.code)||{};}
+  catch(err){if(!lmPortalPermissionDenied(err))throw err;scopeNotice=hrText('نطاق المرؤوسين المباشرين غير متاح؛ تأكد من تحديث قواعد التجديد ومزامنة الهيكل من حساب الموارد البشرية.','Direct reports unavailable; verify renewal rules and refresh hierarchy from HR.');}
+ }
  // Existing reporting tree is primary. A recognized department manager with own_department
  // scope and explicit approval may also see all active employees in that same department,
  // even when their direct-manager field is incomplete. Other scopes remain unchanged.
@@ -10472,13 +10491,14 @@ async function lmRenewalReadRows(session,force=false){
   const batch=await Promise.all(entries.slice(i,i+12).map(async([code,e])=>{
    try{
     const roster=await read('director_manager_roster/'+code)===true;
-    if(grant.role===LM_DIRECTOR_ROLE&&!roster)return null;
+    const direct=grant.role===LM_DIRECTOR_ROLE&&!roster&&(directReports===null||directReports[code]===true)&&await lmRenewalDirectorDirect(grant,code);
+    if(grant.role===LM_DIRECTOR_ROLE&&!roster&&!direct)return null;
     const [end,status]=await Promise.all([read('employees_v2/'+code+'/hr_service_lifecycle/renewalEnd'),read('employees_v2/'+code+'/hr_service_lifecycle/status')]);
     if(status==='ended')return null;
     const period=lmRenewalPeriod(end,today);
     if(!period){missing.push({code,employee:e,period:null});return null;}
     const review=await read('contract_renewal_reviews/'+code+'/'+period.end);
-    return {code,employee:e,period,review,roster};
+    return {code,employee:e,period,review,roster,direct};
    }catch(err){if(!lmPortalPermissionDenied(err))throw err;skipped++;return null;}
   }));rows.push(...batch.filter(Boolean));
  }
@@ -10549,7 +10569,7 @@ function lmRenewalDraw(d,s){
    const state=lmRenewalState(row,s.admin),status={missing:hrText('تاريخ غير مسجل أو غير صحيح','Missing or invalid date'),scheduled:hrText('لم يبدأ موعد الاعتماد','Approval window not open'),pending:row.period?.late?hrText('متأخر — بانتظار المدير','Overdue — awaiting manager'):hrText('بانتظار المدير','Awaiting manager'),renew:hrText('إقرار بالتجديد','Renewal confirmed'),nonrenew:hrText('إقرار بعدم التجديد','Non-renewal confirmed'),notice:hrText('الإخطار مسجل — متابعة HR','Notice recorded — HR follow-up'),unknown:hrText('تحتاج مراجعة','Needs review')}[state];
    const actions=document.createElement('div');actions.className='flex flex-wrap gap-2';
    if(row.review)actions.append(lmRenewalButton(hrText('عرض الإقرار','View decision'),()=>lmDialog((row.review.decision==='RENEW'?hrText('تجديد','Renew'):hrText('عدم تجديد','Do not renew'))+' · '+hrText('كود المقر: ','Approver code: ')+row.review.actorCode+'\n'+hrText('الملاحظات: ','Notes: ')+(row.review.reason||'—'))));
-   if(!s.admin&&state==='pending'&&lmRenewalCanDecide(lmPortalNavigationAccess,row.code,row.roster))actions.append(lmRenewalButton(hrText('اعتماد / عدم تجديد','Approve / do not renew'),()=>lmRenewalDecisionForm(d,s,row)));
+   if(!s.admin&&state==='pending'&&lmRenewalCanDecide(lmPortalNavigationAccess,row.code,row.roster,row.direct))actions.append(lmRenewalButton(hrText('اعتماد / عدم تجديد','Approve / do not renew'),()=>lmRenewalDecisionForm(d,s,row)));
    if(s.admin&&(state==='renew'||state==='notice'))actions.append(lmRenewalButton(state==='renew'?hrText('فتح الملف لتنفيذ التجديد','Open file to renew'):hrText('فتح ملف الموظف','Open employee'),()=>{d.close();viewEmployee(row.code);}));
    if(s.admin&&state==='missing')actions.append(lmRenewalButton(hrText('استكمال تاريخ العقد الحالي','Complete current contract end date'),()=>lmRenewalCompleteDateForm(d,s,row)));
    if(s.admin&&state==='nonrenew')actions.append(lmRenewalButton(hrText('تسجيل الإخطار','Record notice'),()=>lmRenewalNoticeForm(d,s,row)));
@@ -10559,7 +10579,7 @@ function lmRenewalDraw(d,s){
  };search.oninput=filter.onchange=draw;month.onchange=()=>{if(month.value&&filter.value==='due')filter.value='all';draw();};draw();
 }
 async function lmRenewalDecisionForm(d,s,row){
- if(!lmRenewalCurrent(s)||s.admin||!row.period?.due||row.review||!lmRenewalCanDecide(lmPortalNavigationAccess,row.code,row.roster))return;
+ if(!lmRenewalCurrent(s)||s.admin||!row.period?.due||row.review||!lmRenewalCanDecide(lmPortalNavigationAccess,row.code,row.roster,row.direct))return;
  d.dataset.busy='1';d.replaceChildren();const h=document.createElement('h2');h.className='text-xl text-sky-300 font-bold mb-3';h.textContent=hrText('إقرار تجديد العقد','Contract renewal decision')+' — '+row.code+' · '+getEmployeeName(row.employee);d.append(h);
  const dates=document.createElement('p');dates.textContent=hrText('انتهاء العقد: ','Contract end: ')+row.period.end+' · '+hrText('موعد الإخطار: ','Notice date: ')+row.period.cutoff;d.append(dates);
  const evidence=document.createElement('p');evidence.className='text-sm my-3 text-slate-300';evidence.textContent=hrText('مؤشرات مسجلة بحسب الصلاحيات الممنوحة','Recorded evidence according to granted permissions');d.append(evidence);
@@ -10573,7 +10593,8 @@ async function lmRenewalDecisionForm(d,s,row){
    const read=async path=>(await db.ref(path).once('value')).val();
    const base='employees_v2/'+row.code+'/hr_service_lifecycle',reviewPath='contract_renewal_reviews/'+row.code+'/'+row.period.end;
    const [end,status,roster,existing]=await Promise.all([read(base+'/renewalEnd'),read(base+'/status'),read('director_manager_roster/'+row.code),read(reviewPath)]);
-   if(!lmRenewalCurrent(s)||!FekraRenewals.eligible(access.role,access.code,row.code,roster===true,true)||end!==row.period.end||status==='ended'||!lmRenewalPeriod(end)?.due||existing)throw Error(hrText('تغير العقد أو الإقرار أو الصلاحية؛ حدّث القائمة','Term, approval or permission changed; refresh list'));
+   const direct=roster!==true&&await lmRenewalDirectorDirect(access,row.code);
+   if(!lmRenewalCurrent(s)||!FekraRenewals.eligible(access.role,access.code,row.code,roster===true,true,direct)||end!==row.period.end||status==='ended'||!lmRenewalPeriod(end)?.due||existing)throw Error(hrText('تغير العقد أو الإقرار أو الصلاحية؛ حدّث القائمة','Term, approval or permission changed; refresh list'));
    await db.ref(reviewPath).set({decision,reason:note,actorUid:access.uid,actorCode:access.code,at:firebase.database.ServerValue.TIMESTAMP});
    delete d.dataset.busy;await s.promise;await lmRenewalRefresh();
   }catch(e){if(d.isConnected)status.textContent=hrText('تعذر حفظ الإقرار: ','Decision failed: ')+e.message;}finally{save.disabled=false;back.disabled=false;}
