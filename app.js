@@ -5966,6 +5966,131 @@ function lmPayPermissionUsage(requests,evidence){
  return {...p,actual,consumed,covered,excess:consumed-covered,unauthorized,remaining:Math.max(0,240-prior-consumed),review:'PROVISIONAL_USAGE'};
  });
 }
+// Company grace applies to verified, unauthorized late arrival only. It is
+// a threshold, not a 30-minute deduction: 31 uncovered minutes remain 31.
+function lmPayAttendanceGrace(minutes){
+ if(!Number.isInteger(minutes)||minutes<0)throw Error('INVALID_ATTENDANCE_MINUTES');
+ return minutes<=30?0:minutes;
+}
+function lmPayAttendanceIncidentMatches(records,date,type){
+ const clauses=type==='late_arrival'?['1-أ','1-ب','2-أ','2-ب','3','10']:['5','6','7'];
+ return Object.entries(records||{}).filter(([,x])=>x&&x.date===date&&Number(x.group)===1&&clauses.includes(String(x.clause)));
+}
+function lmPayAttendanceIncidents(evidence,permissions,disciplinary,policies,period){
+ const candidates=[],requests=new Map();
+ for(const p of permissions||[]){const key=p.code+'|'+p.date+'|'+p.type;if(!requests.has(key))requests.set(key,[]);requests.get(key).push(p);}
+ for(const [key,actual] of evidence){
+  const [code,date,type]=key.split('|');
+  if(!/^\d+$/.test(code)||date<period.start||date>=period.endExclusive||!['late_arrival','early_leave'].includes(type)||!Number.isInteger(actual)||actual<=0||lmAttendanceExempt(policies,code,date))continue;
+  const matching=requests.get(key)||[],approved=matching.filter(x=>x.status==='Approved');
+  const unresolved=matching.some(x=>!['Approved','Rejected'].includes(x.status))||approved.length>1||approved.some(x=>!Number.isInteger(x.consumed)||x.review!=='PROVISIONAL_USAGE');
+  // An approved permission is authorization even when the monthly balance
+  // needs a separate settlement. Never turn that balance issue into misconduct.
+  const authorized=unresolved?null:approved.length?Math.min(actual,approved[0].consumed):0;
+  const uncovered=authorized===null?null:Math.max(0,actual-authorized);
+  const minutes=type==='late_arrival'&&actual<=30?0:uncovered===null?null:type==='late_arrival'?lmPayAttendanceGrace(uncovered):uncovered;
+  const clauses=minutes===null||minutes===0?[]:type==='early_leave'?['6','7']:minutes<=60?['2-أ','2-ب']:['3'];
+  const matches=lmPayAttendanceIncidentMatches(disciplinary[code],date,type);
+  const id='attendance_'+date+'_'+type;
+  const existing=matches.length?matches.map(([id,x])=>({id,status:x.status,clause:x.clause})):disciplinary[code]?.[id]?[{id,status:disciplinary[code][id].status,clause:disciplinary[code][id].clause}]:[];
+  const state=existing.length?'EXISTING':minutes===0?'EXCUSED':unresolved?'PERMISSION_REVIEW':type==='late_arrival'&&minutes>60?'ATTENDANCE_REVIEW':'PROPOSED';
+  candidates.push({code,date,type,actual,authorized,uncovered,minutes,clauses,id,state,existing});
+ }
+ return candidates.sort((a,b)=>a.date.localeCompare(b.date)||a.code.localeCompare(b.code,undefined,{numeric:true})||a.type.localeCompare(b.type));
+}
+// Separate actual time not worked from disciplinary sanctions. One sum per
+// employee/cycle, then round the existing hourly wage basis once to cents.
+function lmPayAttendanceLateness(evidence,candidates,policies){
+ const rows={};
+ for(const [key,value] of evidence){
+  const [code,date,type]=key.split('|');
+  if(type!=='late_arrival'||!Number.isInteger(value)||value<0||lmAttendanceExempt(policies,code,date))continue;
+  if(!rows[code])rows[code]={verifiedDays:0,minutes:0,unresolved:0};
+  rows[code].verifiedDays++;
+ }
+ for(const r of candidates){
+  if(r.type!=='late_arrival'||!rows[r.code])continue;
+  if(r.minutes===null){if(r.actual>30)rows[r.code].unresolved++;continue;}
+  rows[r.code].minutes+=r.minutes;
+ }
+ return rows;
+}
+function lmPayAttendanceLateAmount(row,gross){
+ if(!row?.verifiedDays)return null;
+ return lmPayRound(row.minutes*Math.max(0,lmPayNum(gross))/30/8/60);
+}
+// An approved auto-origin sanction must still agree with its reviewed
+// evidence when the payroll source is frozen. Do not cancel or mutate it;
+// HR must resolve changed evidence or a duplicate before freezing.
+function lmPayAttendanceSanctionIssues(candidates,disciplinary,period){
+ const map=new Map(candidates.map(x=>[x.code+'|'+x.id,x])),out=[];
+ for(const [code,records] of Object.entries(disciplinary||{})){
+  for(const [id,v] of Object.entries(records||{})){
+   if(!v||!/^attendance_\d{4}-\d{2}-\d{2}_(late_arrival|early_leave)$/.test(id)||!['Approved','Executed'].includes(v.status)||v.date<period.start||v.date>=period.endExclusive)continue;
+   const x=map.get(code+'|'+id),snapshot=String(v.notes||'').match(/فعلي (\d+) د؛ مأذون (\d+) د؛ مدة المخالفة (\d+) د\./);
+   const matches=x&&lmPayAttendanceIncidentMatches(records,v.date,x.type).filter(([,r])=>['Approved','Executed'].includes(r.status));
+   if(!x||!snapshot||x.actual!==Number(snapshot[1])||x.authorized!==Number(snapshot[2])||x.minutes!==Number(snapshot[3])||!x.clauses.includes(String(v.clause))||matches.length!==1)out.push({code,date:v.date,id});
+  }
+ }
+ return out;
+}
+function lmPayAttendanceCandidateKey(x){return JSON.stringify([x.code,x.date,x.type,x.actual,x.authorized,x.minutes,x.clauses,x.state]);}
+async function lmPaySubmitAttendanceIncident(month,candidate,clause,reason){
+ const actor=await lmPortalRequirePermission('disciplinary','create'),uid=actor.uid;
+ const current=()=>portalIsAdmin()&&portalAuth.currentUser?.uid===uid&&lmPayrollState.month===month;
+ if(!current()||candidate.state!=='PROPOSED'||!candidate.clauses.includes(clause)||!String(reason||'').trim()||String(reason).trim().length>700)throw Error('INVALID_OR_STALE_ATTENDANCE_REVIEW');
+ // A frozen cycle is read-only. Its formal correction workflow is unchanged.
+ const frozen=async()=> (await db.ref('payroll_cycle_sources/'+month+'/publishedAt').once('value')).exists();
+ if(await frozen()||!current())throw Error('CYCLE_ALREADY_FROZEN');
+ const fresh=await lmPayLinkAttendance();
+ const live=fresh?.attendanceIncidents?.find(x=>x.id===candidate.id&&x.code===candidate.code);
+ if(!current()||!live||lmPayAttendanceCandidateKey(live)!==lmPayAttendanceCandidateKey(candidate))throw Error('ATTENDANCE_CHANGED');
+ if(await frozen()||!current())throw Error('CYCLE_ALREADY_FROZEN');
+ const collection=db.ref('disciplinary_incidents/'+live.code),stored=(await collection.once('value')).val()||{};
+ if(lmPayAttendanceIncidentMatches(stored,live.date,live.type).length||stored[live.id])throw Error('INCIDENT_ALREADY_RECORDED');
+ const access=await lmPortalRequirePermission('disciplinary','create');
+ if(access.uid!==uid||!current())throw Error('ACCESS_DENIED');
+ const notes='Attendance / الحضور: '+(live.type==='late_arrival'?'تأخير':'انصراف مبكر')+' — '+live.date+' — فعلي '+live.actual+' د؛ مأذون '+live.authorized+' د؛ مدة المخالفة '+live.minutes+' د. '+String(reason).trim();
+ // Existing rule schema; deterministic ID prevents duplicate automatic
+ // submissions even if two browser sessions submit the same candidate.
+ const result=await collection.child(live.id).transaction(prior=>prior==null?{code:live.code,clause,group:1,date:live.date,notes,status:'Pending',actorUid:uid,createdAt:firebase.database.ServerValue.TIMESTAMP}:undefined);
+ if(!result.committed)throw Error('INCIDENT_ALREADY_RECORDED');
+ lmPayAutoSchedule();
+ return true;
+}
+function lmPayOpenAttendanceIncident(month,x,name){
+ const t=hrText,dialog=document.createElement('dialog');dialog.className='glass-card rounded-xl p-5';dialog.style.cssText='position:fixed;inset:0;margin:auto;width:min(560px,92vw);max-height:85vh;overflow:auto;background:var(--panel-bg,#101b30);color:inherit;border:1px solid #24547c';
+ const make=(tag,txt)=>{const el=lmPayWorkspaceEl(tag,'',txt);dialog.append(el);return el;};
+ make('h2',t('مراجعة مخالفة الحضور','Review attendance incident')).className='text-xl font-bold mb-3';
+ make('p',x.code+' — '+name+' · '+x.date);
+ make('p',t('المدة الفعلية: ','Actual minutes: ')+x.actual+' · '+t('مدة المخالفة: ','Incident minutes: ')+x.minutes);
+ const select=make('select','');select.className='hr-feature-input block w-full';const prompt=lmPayWorkspaceEl('option','',t('اختر البند بعد التحقق من أثر المخالفة','Choose clause after verifying impact'));prompt.value='';select.append(prompt);
+ for(const id of x.clauses){const clause=lmDisciplinaryCatalogue.find(v=>v.group===1&&String(v.id)===id);if(!clause)continue;const op=lmPayWorkspaceEl('option','',id+' — '+clause.ar);op.value=id;select.append(op);}select.value='';
+ make('label',t('سبب الواقعة وسند الإثبات بعد مراجعة الإذن والعذر وأثر المخالفة','Reason and evidence after reviewing permission, excuse and impact'));
+ const reason=make('textarea','');reason.className='hr-feature-input block w-full';reason.maxLength=700;
+ const feedback=make('p','');feedback.setAttribute('aria-live','polite');
+ const actions=make('div','');actions.className='flex flex-wrap gap-2 mt-4';
+ let busy=false;const send=lmPayWorkspaceButton(t('إرسال للاعتماد','Submit for approval'),async()=>{
+  if(busy)return;if(!select.value||!reason.value.trim()){feedback.textContent=t('اختر البند وأدخل سبب الواقعة','Select clause and enter reason');return;}
+  busy=true;send.disabled=close.disabled=true;
+  try{await lmPaySubmitAttendanceIncident(month,x,select.value,reason.value);dialog.close();showToast(t('تم تسجيل الواقعة للمراجعة والاعتماد','Incident submitted for review and approval'));}catch(e){feedback.textContent=t('تعذر تسجيل الواقعة: ','Unable to submit incident: ')+(e.code||e.message);}finally{busy=false;send.disabled=close.disabled=false;}
+ },true),close=lmPayWorkspaceButton(t('إغلاق','Close'),()=>{if(!busy)dialog.close();});
+ actions.append(send,close);dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dialog.addEventListener('close',()=>dialog.remove());document.body.append(dialog);dialog.showModal();
+}
+function lmPayRenderAttendanceIncidents(host,link,names){
+ const t=hrText;if(link.attendanceSanctionIssues?.length){host.append(lmPayWorkspaceEl('p','text-amber-300 text-sm',t('جزاءات حضور معتمدة تحتاج إعادة مراجعة: ','Approved attendance sanctions require review: ')+link.attendanceSanctionIssues.map(x=>x.code+' / '+x.date).join(' · ')));}if(!link.attendanceIncidents?.length)return;
+ const pageState=lmPayEffectsState();if(!pageState.attendanceIncidents)pageState.attendanceIncidents={page:1,size:25,query:'',reviewOnly:true};
+ const view=pageState.attendanceIncidents,section=lmPayWorkspaceEl('section','space-y-2'),table=lmPayWorkspaceEl('div','overflow-x-auto'),pager=lmPayWorkspaceEl('div','lm-effects-pager');
+ section.append(lmPayWorkspaceEl('h3','font-bold',t('مخالفات الحضور المكتشفة تلقائيًا','Automatically detected attendance incidents')));
+ const draw=()=>{
+  const rows=link.attendanceIncidents.filter(x=>lmPayEffectsMatch(x.code,names.get(x.code),view.query)&&(!view.reviewOnly||['PROPOSED','PERMISSION_REVIEW','ATTENDANCE_REVIEW'].includes(x.state))),page=lmPayEffectsPage(rows,view);
+  lmPayEffectsTable(table,[t('الكود','Code'),t('الموظف','Employee'),t('التاريخ','Date'),t('النوع','Type'),t('الفعلي (د)','Actual (min)'),t('المأذون (د)','Authorized (min)'),t('مدة المخالفة (د)','Incident (min)'),t('البند / الحالة','Clause / status'),t('الإجراء','Action')],page.rows,x=>{
+   const status=({EXCUSED:t('داخل السماح أو الإذن','Within grace or permission'),PERMISSION_REVIEW:t('راجع طلب الإذن','Review permission'),ATTENDANCE_REVIEW:t('أكثر من 60 دقيقة — راجع الحضور والعذر','Over 60 minutes — review attendance and excuse'),EXISTING:t('واقعة مسجلة','Incident already recorded'),PROPOSED:x.clauses.join(' / ')})[x.state];
+   return [x.code,names.get(x.code)||x.code,x.date,x.type==='late_arrival'?t('تأخير','Late arrival'):t('انصراف مبكر','Early leave'),x.actual,x.authorized,x.minutes,status,x.state==='PROPOSED'&&portalIsAdmin()&&!(lmPayWorkspace?.month===link.month&&lmPayWorkspace.read?.workflow?.source)?lmPayWorkspaceButton(t('مراجعة وتسجيل','Review and submit'),()=>lmPayOpenAttendanceIncident(link.month,x,names.get(x.code)||x.code)):x.existing.map(v=>v.clause+' — '+lmBilingualStatus(v.status)).join(' / ')||'—'];
+  });lmPayEffectsPager(pager,page,view,draw);
+ };
+ section.append(lmPayEffectsSearch(view,draw),lmPayEffectsToggle(t('تحتاج مراجعة فقط','Needs review only'),view.reviewOnly,v=>{view.reviewOnly=v;view.page=1;draw();}),table,pager);host.append(section);draw();
+}
 async function lmPayLinkAttendance({reopenSanctions=null,dashboardOnly=false}={}){
  const status=dashboardOnly?null:document.getElementById('lm-pay-att-link-status');
  const uid=portalAuth.currentUser?.uid;
@@ -6025,10 +6150,11 @@ async function lmPayLinkAttendance({reopenSanctions=null,dashboardOnly=false}={}
   }finally{lmAttWorkspace.rows=oldRows;lmAttWorkspace.shiftPlans=oldPlans;lmAttWorkspace.shiftExceptions=oldExceptions;lmAttWorkspace.missions=oldMissions;}
   const permissionInventory=lmPayPermissionInventory(permissions,windows);
   for(const p of permissionInventory)if(p.status==='Approved'&&p.minutes!==null)p.review='NO_VERIFIED_ATTENDANCE';
-  const permissionEvidence=new Map(),permissionDays=new Map();
+  const permissionEvidence=new Map(),disciplineEvidence=new Map(),permissionDays=new Map();
   for(const row of scoped){if(!['device','manual'].includes(row.origin)&&!(row.origin==='ess'&&row.status==='APPROVED'))continue;const stamp=Date.parse(lmAttDate(row)+'T'+lmAttTime(row));if(!Number.isFinite(stamp))continue;const key=String(row.code)+'|'+row.reportWorkday;if(!permissionDays.has(key))permissionDays.set(key,[]);permissionDays.get(key).push(stamp);}
   const decisionSnap=await db.ref('administrative_decisions').once('value');if(!current())return null;
   const decisionRecords=decisionSnap.val()||{},holidayRanges=lmHolidayRanges(decisionRecords),temporaryRules=lmTemporaryHoursRules(decisionRecords,today),securityByCode=new Map();
+  const cairoHour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',hourCycle:'h23'}).format(new Date()));
   const securityCodes=new Set(Object.values(rawPlans).filter(lmSecurityPlan).map(p=>String(p.code))),securityRows=new Map();for(const row of scoped){const c=String(row.code);if(!securityCodes.has(c))continue;if(!securityRows.has(c))securityRows.set(c,[]);securityRows.get(c).push(row);}const securityThrough=lmSecurityClosedThrough();
   for(const [code,w] of windows){if(!securityCodes.has(code))continue;const days=lmSecurityBuildDays(code,w.start,w.last,rawPlans,rawExceptions,securityRows.get(code)||[],leaves,holidayRanges,securityThrough);if(days.length){securityByCode.set(code,days);lmSecurityPermissionEvidence(code,days,permissionEvidence);}}
   for(const d of daily){const key=d.code+'|'+d.date,plan=plans[lmV5ShiftKey(d.code,d.date)],times=permissionDays.get(key)||[];
@@ -6039,9 +6165,19 @@ async function lmPayLinkAttendance({reopenSanctions=null,dashboardOnly=false}={}
    const start=Date.parse(d.date+'T'+(night?'21:00':'09:00')+':00'),end=Date.parse(endDate+'T'+(night?'09:00':d.pattern==='long'?'21:00':'16:00')+':00');
    permissionEvidence.set(key+'|late_arrival',Math.max(0,Math.floor((Math.min(...times)-start)/60000)));
    permissionEvidence.set(key+'|early_leave',Math.max(0,Math.floor((end-Math.max(...times))/60000)));
+   // Closed, validated ordinary workdays. Never infer misconduct from a
+   // single/missing punch, a mission, protected shift or security rotation.
+   const mission=Object.values(missions[d.code]||{}).some(m=>m?.date===d.date&&!['Rejected','Cancelled'].includes(m.status));
+   if(!mission&&!(d.date===lmV5ShiftAdd(today,-1)&&cairoHour<9)){
+    disciplineEvidence.set(key+'|late_arrival',permissionEvidence.get(key+'|late_arrival'));
+    disciplineEvidence.set(key+'|early_leave',permissionEvidence.get(key+'|early_leave'));
+   }
   }
   const linkedResult={};
   linkedResult.permissions=lmPayPermissionUsage(permissionInventory.filter(p=>!lmAttendanceExempt(policies,p.code,p.date)),permissionEvidence).concat(permissionInventory.filter(p=>lmAttendanceExempt(policies,p.code,p.date)).map(p=>({...p,consumed:0,covered:0,excess:0,unauthorized:0,review:'MANAGER_EXEMPT'})));
+  linkedResult.attendanceIncidents=lmPayAttendanceIncidents(disciplineEvidence,linkedResult.permissions,disciplinary,policies,period);
+  linkedResult.latenessByCode=lmPayAttendanceLateness(disciplineEvidence,linkedResult.attendanceIncidents,policies);
+  linkedResult.attendanceSanctionIssues=lmPayAttendanceSanctionIssues(linkedResult.attendanceIncidents,disciplinary,period);
   for(const [code,days] of securityByCode){const v=byCode[code],x=lmSecuritySettlementPreview(days,0,linkedResult.permissions.filter(p=>p.code===code));v.security=x;v.rest+=x.weighted/2;v.weighted+=x.weighted;v.verifiedDays+=days.filter(d=>d.closed&&d.verified).length;v.review.push(...x.flags.map(f=>code+':'+f));if(x.blocking.length)issues.push('SECURITY_SETTLEMENT_REVIEW: '+code);}
   const appraisalRows={};
   for(const [code,w] of windows){
@@ -6090,6 +6226,7 @@ async function lmPayLinkAttendance({reopenSanctions=null,dashboardOnly=false}={}
   lmDashboardOtUpdate();
   const review=Object.values(byCode).reduce((n,x)=>n+x.review.length,0);
   if(status){status.hidden=true;status.textContent=hrText('سجلات الحضور اليومية: ','Daily attendance records: ')+daily.length+' · '+hrText('ملاحظات الحضور للمراجعة: ','Attendance review notes: ')+review;}
+  return linkedResult;
  }catch(e){if(!current())return null;if(dashboardOnly)throw e;lmPayInvalidateAttendance();lmPayRenderRows(true);lmPayRenderAttendancePreview();if(status){status.hidden=false;status.textContent=hrText('فشل تحميل المصدر؛ لم تُطبق أي مؤثرات: ','Source read failed; no effects applied: ')+(e.message||e);}}
 }
 function lmPayPermissionDayPreview(hours,requests){
@@ -6125,11 +6262,12 @@ function lmPayRenderAttendancePreview(){
  const draw=()=>{
   const filtered=records.filter(r=>lmPayEffectsMatch(r.code,r.name,view.query)&&(!view.reviewOnly||r.v.review.length>0)),page=lmPayEffectsPage(filtered,view);
   info.textContent=filtered.length+' '+t('موظف مطابق للفلتر','matching employees')+' · '+review+' '+t('ملاحظة للمراجعة بالدورة','review notes in cycle');
-  lmPayEffectsTable(table,[t('الكود','Code'),t('اسم الموظف','Employee name'),t('نهاري (س)','Day h'),t('ليلي (س)','Night h'),t('حالة الحضور','Attendance status'),t('الإضافي (ج.م)','Overtime (EGP)'),t('المراجعة','Review'),t('التفاصيل','Details')],page.rows,({code,v,emp,name})=>{
+  lmPayEffectsTable(table,[t('الكود','Code'),t('اسم الموظف','Employee name'),t('نهاري (س)','Day h'),t('ليلي (س)','Night h'),t('حالة الحضور','Attendance status'),t('الإضافي (ج.م)','Overtime (EGP)'),t('التأخير (د)','Late minutes'),t('خصم التأخير (ج.م)','Late-time deduction (EGP)'),t('المراجعة','Review'),t('التفاصيل','Details')],page.rows,({code,v,emp,name})=>{
    const gross=emp?lmPayNum(lmPayEmployee(emp).gross):0,rate=gross/30/8,amount=lmPayRound(v.day*rate*1.35+v.night*rate*1.70+(v.rest||0)*rate*2);
    const status=!(v.verifiedDays>0)?t('لا توجد أيام مؤكدة','No verified days'):v.review.length?t('محسوب جزئيًا','Partially calculated'):t('مؤكد مبدئيًا','Preliminarily verified');
    const action=v.review.length?lmPayWorkspaceButton(v.review.length+' '+t('ملاحظة — فتح الحضور','notes — open attendance'),()=>lmPayOpenAttendanceReview(code),true):t('لا توجد ملاحظات','No review notes');
-   return [code,name,lmPayMoney(v.day),lmPayMoney(v.night),status,lmPayMoney(amount),action,lmPayWorkspaceButton(t('فتح التفاصيل','View details'),()=>lmPayOpenEmployeeReview(code))];
+   const late=link.latenessByCode?.[code],lateAmount=lmPayAttendanceLateAmount(late,gross);
+   return [code,name,lmPayMoney(v.day),lmPayMoney(v.night),status,lmPayMoney(amount),late?(late.minutes+(late.unresolved?' · '+t('مراجعة إذن','Permission review'):'')):'—',lateAmount===null?'—':lmPayMoney(lateAmount),action,lmPayWorkspaceButton(t('فتح التفاصيل','View details'),()=>lmPayOpenEmployeeReview(code))];
   });lmPayEffectsPager(pager,page,view,draw);
  };
  toolbar.append(lmPayEffectsSearch(view,draw),lmPayEffectsToggle(t('تحتاج مراجعة فقط','Needs review only'),view.reviewOnly,v=>{view.reviewOnly=v;view.page=1;draw();}));
@@ -6343,7 +6481,12 @@ function lmPayLinkedInput(e,input){
  const day=linked&&linked.verifiedDays>0?Math.max(0,Number(linked.day)||0):0;
  const night=linked&&linked.verifiedDays>0?Math.max(0,Number(linked.night)||0):0;
  const rate=lmPayNum(input.gross)/30/8;
- const items=(lmPayAttendanceLink.disciplinary||[]).filter(x=>x.code===code&&x.days!==null);const lockedRow=lmPayAttendanceLink.disciplinaryLocked?.rows?.[code];const disciplinaryPenalty=lockedRow?lockedRow.amount:lmPayRound(items.reduce((n,x)=>n+x.days,0)*lmPayNum(input.gross)/30);return {...input,penalty:lockedRow||items.length?disciplinaryPenalty:input.penalty,disciplinaryPenalty,disciplinaryItems:items,overtime:lmPayRound(day*rate*1.35+night*rate*1.70+(linked?.rest||0)*rate*2)};
+ const items=(lmPayAttendanceLink.disciplinary||[]).filter(x=>x.code===code&&x.days!==null);const lockedRow=lmPayAttendanceLink.disciplinaryLocked?.rows?.[code];const disciplinaryPenalty=lockedRow?lockedRow.amount:lmPayRound(items.reduce((n,x)=>n+x.days,0)*lmPayNum(input.gross)/30);
+ const late=lmPayAttendanceLink.latenessByCode?.[code],lateAmount=lmPayAttendanceLateAmount(late,input.gross);
+ // Automatic actual-time deduction replaces (never adds to) legacy manual
+ // lateness whenever there is verified evidence. No evidence leaves manual
+ // review untouched; unresolved permissions block source approval below.
+ return {...input,...(lateAmount!==null?{lateness:lateAmount,latenessLinked:true,latenessMinutes:late.minutes,latenessUnresolved:late.unresolved,latenessManualPrevious:lmPayNum(input.lateness)}:{}),penalty:lockedRow||items.length?disciplinaryPenalty:input.penalty,disciplinaryPenalty,disciplinaryItems:items,overtime:lmPayRound(day*rate*1.35+night*rate*1.70+(linked?.rest||0)*rate*2)};
 }
 function lmPayMonthPickerMarkup(){
  const months=currentLang==='ar'?['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر']:['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -6396,6 +6539,7 @@ function lmPayEmployee(e,rawOvertime=false){
  return rawOvertime?input:{...input,...lmPayOvertimeCap(input.overtime,input.gross)};
 }
 function lmPayEdit(code,key,value){
+ if(key==='lateness'&&lmPayAttendanceLink.month===lmPayrollState.month&&lmPayAttendanceLink.latenessByCode?.[String(code)]?.verifiedDays){lmPayRenderRows(true);return;}
  if(key==='penalty'&&lmPayAttendanceLink.month===lmPayrollState.month&&(lmPayAttendanceLink.disciplinary||[]).some(x=>x.code===String(code)&&x.days!==null)){lmPayRenderRows(true);return;}
  if(!lmPayrollState.overrides[code])lmPayrollState.overrides[code]={};
  lmPayrollState.overrides[code][key]=['insured','secondary'].includes(key)?value==='true':lmPayNum(value);
@@ -6493,7 +6637,7 @@ function lmPaySheetDetailGroups(r){
  return [
   {key:'wage',label:t('بيانات الأجر','Wage details'),fields:[editable('gross',t('الأجر الشامل','Gross wage')),editable('insurance',t('أجر الاشتراك المسجل','Registered insured wage')),read(t('أجر الاشتراك المستخدم','Used insured wage'),c.insuredWage),read(t('البدلات ضمن الشامل','Allowances included in gross'),x.included!==false&&x.included!==0?t('نعم','Yes'):t('لا','No')),toggle('insured',t('التأمين','Insurance'),t('مؤمن عليه','Insured'),t('غير مؤمن عليه','Not insured')),{key:'secondary',label:t('جهة العمل الأخرى','Secondary employer'),value:x.secondary===true,choices:[t('نعم','Yes'),t('لا','No')]}]},
   {key:'earnings',label:t('الاستحقاقات','Earnings'),fields:[editable('phone',t('بدل الهاتف','Phone allowance')),editable('transport',t('بدل الانتقال','Transport allowance')),editable('glasses',t('بدل النظارات','Glasses allowance')),editable('bonus',t('الحوافز','Bonus')),editable('meal',t('الوجبة','Meal')),read(t('الإضافي النقدي','Overtime'),x.overtime),editable('other',t('استحقاقات أخرى','Other earnings')),read(t('إجمالي الاستحقاقات','Total earnings'),c.earning)]},
-  {key:'deductions',label:t('الاستقطاعات','Deductions'),fields:[penalty,editable('loan',t('السلف والأقساط','Loans')),editable('medical',t('الخصم الطبي','Medical deduction')),editable('absence',t('الغياب','Absence')),editable('lateness',t('التأخير','Lateness')),read(t('تأمينات الموظف','Employee insurance'),c.insuranceEmployee),read(c.employeeTax!=null?t('ضريبة الدخل المخصومة من الموظف','Income tax withheld from employee'):t('ضريبة الدخل','Income tax'),c.employeeTax??c.tax),read(t('صندوق الشهداء','Martyrs fund'),c.martyrs),read(t('إجمالي الاستقطاعات','Total deductions'),c.deductions),...(items.length?[read(t('أيام الجزاءات المخصومة','Sanction days deducted'),items.reduce((n,v)=>n+v.days,0)),read(t('أيام مرحلة من دورات سابقة','Days carried in'),items.reduce((n,v)=>n+(v.carriedIn||0),0)),read(t('أيام مرحلة للدورة التالية','Days carried out'),items.reduce((n,v)=>n+(v.carriedOut||0),0))]:[])]},
+  {key:'deductions',label:t('الاستقطاعات','Deductions'),fields:[penalty,editable('loan',t('السلف والأقساط','Loans')),editable('medical',t('الخصم الطبي','Medical deduction')),editable('absence',t('الغياب','Absence')),(x.latenessLinked?read(t('خصم وقت التأخير المحسوب','Calculated late-time deduction'),x.lateness):editable('lateness',t('التأخير','Lateness'))),...(x.latenessLinked?[read(t('دقائق التأخير المحتسبة','Chargeable late minutes'),x.latenessMinutes),...(x.latenessUnresolved?[read(t('أذون تأخير تحتاج مراجعة','Late permissions needing review'),x.latenessUnresolved)]:[]),...(x.latenessManualPrevious>0&&x.latenessManualPrevious!==x.lateness?[read(t('قيمة تأخير يدوية سابقة — غير مضافة','Previous manual lateness — not added'),x.latenessManualPrevious)]:[])]:[]),read(t('تأمينات الموظف','Employee insurance'),c.insuranceEmployee),read(c.employeeTax!=null?t('ضريبة الدخل المخصومة من الموظف','Income tax withheld from employee'):t('ضريبة الدخل','Income tax'),c.employeeTax??c.tax),read(t('صندوق الشهداء','Martyrs fund'),c.martyrs),read(t('إجمالي الاستقطاعات','Total deductions'),c.deductions),...(items.length?[read(t('أيام الجزاءات المخصومة','Sanction days deducted'),items.reduce((n,v)=>n+v.days,0)),read(t('أيام مرحلة من دورات سابقة','Days carried in'),items.reduce((n,v)=>n+(v.carriedIn||0),0)),read(t('أيام مرحلة للدورة التالية','Days carried out'),items.reduce((n,v)=>n+(v.carriedOut||0),0))]:[])]},
   {key:'tax',label:t('الضرائب والتأمينات','Tax and insurance'),fields:[read(t('أجر الاشتراك المستخدم','Used insured wage'),c.insuredWage),read(t('تأمينات الموظف','Employee insurance'),c.insuranceEmployee),read(t('حصة الشركة التأمينية (لا تخصم من الموظف)','Employer insurance (not deducted)'),c.employerInsurance),read(t('إصدار الحساب الضريبي','Tax calculation version'),c.taxVersion===2?t('المحدث','Updated'):t('السابق','Legacy')),read(t('الإعفاءات الضريبية المحسوبة','Calculated tax exclusions'),c.excluded),...(c.taxVersion===2&&c.benefitExclusions?[read(t('الهاتف — الجزء المعفى','Phone — exempt portion'),c.benefitExclusions.phone),read(t('الانتقال المعفى','Exempt transport'),c.benefitExclusions.transport),read(t('النظارة المعفاة','Exempt glasses'),c.benefitExclusions.glasses),read(t('الوجبة المعفاة','Exempt meals'),c.benefitExclusions.meal)]:[]),read(t('الوعاء الشهري','Monthly tax base'),c.taxableMonth),read(t('الوعاء السنوي التقديري بعد الإعفاء الشخصي','Estimated annual taxable base'),c.annualTaxable),read(t('ضريبة الدخل','Income tax'),c.tax),read(t('صندوق الشهداء','Martyrs fund'),c.martyrs)]},
   {key:'net',label:t('صافي المرتب','Net pay'),fields:[read(t('الأجر الشامل','Gross wage'),x.gross),read(t('إجمالي الاستحقاقات','Total earnings'),c.earning),read(t('إجمالي الاستقطاعات','Total deductions'),c.deductions),read(t('صافي المرتب','Net pay'),c.net)]}
  ];
@@ -6561,6 +6705,8 @@ function lmPayReadiness(){
  const issues=[];
  for(const r of all){
   if(!(r.input.gross>0))issues.push({code:r.code,name:r.name,reason:hrText('الراتب الشامل غير موجود','Gross salary missing')});
+  if(r.input.latenessUnresolved>0)issues.push({code:r.code,name:r.name,reason:hrText('طلب إذن تأخير غير محسوم؛ راجع الأذون قبل اعتماد المؤثرات','Unresolved late permission; review before approving inputs')});
+  if(lmPayAttendanceLink.month===lmPayrollState.month&&(lmPayAttendanceLink.attendanceSanctionIssues||[]).some(x=>x.code===r.code))issues.push({code:r.code,name:r.name,reason:hrText('جزاء حضور معتمد تغير دليله أو تكرر؛ راجع الجزاءات قبل اعتماد المؤثرات','Approved attendance sanction evidence changed or duplicated; review before approving inputs')});
   for(const k of ['gross','insurance','phone','transport','glasses','bonus','meal','overtime','other','penalty','loan','medical','absence','lateness']){
    const v=Number(r.input[k]||0);
    if(!Number.isFinite(v)||v<0)issues.push({code:r.code,name:r.name,reason:k+': '+hrText('قيمة غير صالحة','Invalid amount')});
@@ -9822,6 +9968,7 @@ function lmPayRenderDisciplinaryPreview(){
  };
  toolbar.append(lmPayEffectsSearch(view,draw),lmPayEffectsToggle(t('تحتاج مراجعة فقط','Needs review only'),view.reviewOnly,v=>{view.reviewOnly=v;view.page=1;draw();}));
  host.replaceChildren(lmPayWorkspaceEl('p','lm-pw-notice',t('الجزاءات المعتمدة من سجل الجزاءات فقط تدخل الحساب. تتم مراجعة واعتماد المؤثرات من الزر الرئيسي دون اعتماد منفصل.','Only approved disciplinary records enter calculation. Review and approve all inputs using the main approval action.')),toolbar,info,table,pager);draw();
+ lmPayRenderAttendanceIncidents(host,link,new Map(allEmployees.map(e=>[String(getEmployeeCode(e)),getEmployeeName(e)])));
 }
 
 
