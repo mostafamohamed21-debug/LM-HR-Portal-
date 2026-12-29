@@ -23,9 +23,9 @@ test('09:00 roster cannot replace 09:42 device punch; later imports suppress ros
  assert.deepEqual(Array.from(c.lmGateDedupEvidence([roster,{...device,time:'21:00:00'}])).map(x=>x.id),[roster.id,'z1']);
  const second={...event,key:'gate_101_roster_'+(rt+60000)+'_in',time:'09:01:00'};assert.equal(c.lmGateReviewState(second,{}, {},c.lmGateEvidenceIndex([roster])).key,'matched');
 });
-test('Cairo roster date uses actual time, accepts 09:42 and rejects future, stale and invalid dates',()=>{
- const c=vm.createContext({Date,Intl});vm.runInContext(cut(gate,'function rosterWallStamp(','function syncRoster('),c);
- assert.equal(c.rosterWallStamp(date,'09:42',rt+7200000),rt+42*60000);assert.throws(()=>c.rosterWallStamp(date,'21:00',rt+7200000));assert.throws(()=>c.rosterWallStamp('2026-02-30','09:00',rt));assert.throws(()=>c.rosterWallStamp(date,'09:00',rt+49*3600000));
+test('Cairo roster permits only scheduled times and rejects custom, future, stale and invalid dates',()=>{
+ const c=vm.createContext({Date,Intl});vm.runInContext(cut(gate,'function gateCairoParts(','function refreshMovementView(')+cut(gate,'function rosterWallStamp(','function syncRoster('),c);
+ assert.equal(c.rosterWallStamp(date,'09:00',rt+7200000),rt);assert.throws(()=>c.rosterWallStamp(date,'09:42',rt+7200000));assert.throws(()=>c.rosterWallStamp(date,'21:00',rt+7200000));assert.throws(()=>c.rosterWallStamp('2026-02-30','09:00',rt));assert.throws(()=>c.rosterWallStamp(date,'09:00',rt+49*3600000));
 });
 async function manual({codes=['101','102'],action='IN',duplicate=false,auth=true,changed=false}={}){
  const objects={'lm-manual-date':{value:date},'lm-manual-hh':{value:'09'},'lm-manual-mm':{value:'00'},'lm-manual-ss':{value:'00'},'lm-manual-type':{value:action},'lm-manual-reason':{value:'paper attendance'},'lm-manual-status':{textContent:''},'lm-manual-overlay':{remove(){}}},btn={disabled:false},form={lmCodes:()=>codes,isConnected:true,querySelector:()=>btn};let writes=[],reads=0;

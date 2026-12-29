@@ -1,0 +1,41 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
+const {ref,get,set,update,serverTimestamp}=require('firebase/database');
+assert.match(process.env.FIREBASE_DATABASE_EMULATOR_HOST||'',/^(localhost|127\.0\.0\.1):[0-9]+$/);
+const rules=JSON.parse(fs.readFileSync(process.env.FEKRA_SECURITY_RULES||'FEKRA-Firebase-Security-Shift-rules.json','utf8'));
+const gate=fs.readFileSync('security-gate.html','utf8'),c=vm.createContext({Date,Intl});vm.runInContext(gate.slice(gate.indexOf('function gateCairoParts('),gate.indexOf('function refreshMovementView(')),c);
+test('server-timed shift ledger, manager actual events, transport immutable and isolated',async()=>{
+ const env=await initializeTestEnvironment({projectId:'demo-fekra-security-shift',database:{rules:JSON.stringify(rules)}});
+ const d=uid=>env.authenticatedContext(uid).database(),guard=d('guard'),viewer=d('viewer'),outsider=d('outsider'),admin=d(rules.rules.employees_v2['.write'].match(/auth.uid === '([^']+)'/)[1]);
+ const now=Date.now(),shift=c.gateShiftStart(now),old=shift-12*86400000;
+ const access=(code,create)=>({code,status:'Active',role:'staff',permissions:{security:{view:true,create}}});
+ const motion=(action='in',start=shift,extras={})=>({action,at:serverTimestamp(),shiftStart:start,actorUid:'guard',actorCode:'155',...extras});
+ const write=(db,code,id,event)=>update(ref(db,'security_movements/'+code),{last:{...event,id},['events/'+id]:event});
+ const transport=(action,count,extras={})=>({action,count,at:serverTimestamp(),shiftStart:shift,actorUid:'guard',actorCode:'155',...extras});
+ const route=(id,action='in',s=shift)=>'security_transport_movements/'+s+'/'+id+'/'+action;
+ try{
+  await env.clearDatabase();await env.withSecurityRulesDisabled(x=>set(ref(x.database()),{portal_access:{guard:access('155',true),viewer:access('157',false)},security_directory:{101:{code:'101'},102:{code:'102',isManager:true},103:{code:'103'}},security_movements:{101:{last:{id:'old',action:'in',at:old,actorUid:'guard',actorCode:'155'},events:{old:{action:'in',at:old,actorUid:'guard',actorCode:'155'}}}},director_manager_roster:{102:true}}));
+  await assertFails(write(guard,'101','wrong_shift',motion('in',shift-12*3600000)));
+  await assertFails(write(guard,'101','old_exit',motion('out')));
+  await assertSucceeds(write(guard,'101','new_in',motion()));
+  await assertFails(write(guard,'101','duplicate',motion()));
+  await assertSucceeds(write(guard,'101','new_out',motion('out')));
+  await assertFails(write(guard,'103','forged_time',motion('in',shift,{at:now-5000})));
+  await assertFails(write(guard,'103','forged_actor',motion('in',shift,{actorCode:'999'})));
+  await assertFails(write(viewer,'103','viewer',motion('in',shift,{actorUid:'viewer',actorCode:'157'})));
+  await assertSucceeds(write(guard,'102','manager_in',motion()));
+  assert.equal((await get(ref(admin,'security_movements/101/events/old'))).val().at,old);
+  await assertFails(set(ref(guard,'security_movements/101/events/old'),null));
+  await assertSucceeds(set(ref(guard,route('route_01')),transport('in',27)));
+  await assertSucceeds(set(ref(guard,route('route_01','out')),transport('out',25)));
+  await assertFails(set(ref(guard,route('route_01')),transport('in',28)));await assertFails(set(ref(guard,route('route_01')),null));
+  await assertFails(set(ref(guard,route('route_02')),transport('in',1.2)));await assertFails(set(ref(guard,route('route_02')),transport('in',-1)));await assertFails(set(ref(guard,route('route_20')),transport('in',1)));
+  await assertFails(set(ref(guard,route('route_02')),transport('in',1,{at:now-10000})));
+  await assertFails(set(ref(guard,route('route_02')),transport('in',1,{actorUid:'other'})));
+  await assertFails(set(ref(guard,route('route_02','in',shift-43200000)),transport('in',1,{shiftStart:shift-43200000})));
+  await assertFails(set(ref(viewer,route('route_02')),transport('in',9,{actorUid:'viewer',actorCode:'157'})));await assertFails(get(ref(outsider,route('route_01'))));
+  await assertFails(set(ref(guard,'manual_attendance_punches/forged'),{code:'102'}));
+  assert.equal((await get(ref(admin,route('route_01','out')))).val().count,25);
+ }finally{await env.cleanup();}
+});
