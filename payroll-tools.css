@@ -1,0 +1,146 @@
+/* Isolated payroll utility surfaces; the rest of the portal is unchanged. */
+#hr-payroll-view .lm-wage-fab{
+ position:fixed;inset-inline-end:clamp(18px,3vw,36px);bottom:calc(23px + env(safe-area-inset-bottom,0px));z-index:42;
+ width:64px;height:64px;border:1px solid #94e3ff;border-radius:50%;display:grid;place-items:center;padding:0;
+ background:radial-gradient(circle at 31% 24%,#83dafd 0%,#329ed4 29%,#17688f 61%,#103650 100%);
+ box-shadow:0 7px 24px #030c1a99,0 0 25px #31b5ec40,inset 0 1px 2px #ffffff77,inset 0 -4px 8px #071c4070;
+ color:#f0fbff;cursor:pointer;transition:transform .2s ease,box-shadow .2s ease;touch-action:manipulation;
+}
+#hr-payroll-view .lm-wage-fab:hover{transform:translateY(-3px) scale(1.06);box-shadow:0 12px 30px #030c1a99,0 0 30px #31b5ec66}
+#hr-payroll-view .lm-wage-fab:active{transform:scale(.95)}
+#hr-payroll-view .lm-wage-fab:focus-visible{outline:3px solid #a5e6ff;outline-offset:4px}
+.lm-wage-symbol{position:relative;display:block;width:25px;height:33px;border:2px solid currentColor;border-radius:5px;box-sizing:border-box}
+.lm-wage-symbol::before{content:"";position:absolute;inset:4px 4px auto;height:6px;border:1px solid currentColor;border-radius:1px;background:#e8faff30}
+.lm-wage-symbol::after{content:"";position:absolute;width:4px;height:4px;border-radius:1px;background:currentColor;top:14px;left:4px;box-shadow:8px 0 currentColor,0 8px currentColor,8px 8px currentColor}
+dialog.lm-tools-dialog{
+ --tool-bg:#101d2e;--tool-panel:#14263a;--tool-input:#09172a;--tool-line:#31516a;
+ --tool-fg:#e2eff9;--tool-muted:#a4bed1;--tool-accent:#8fdbff;--tool-primary:#1679a8;
+ --tool-hover:#1d4561;--tool-soft:#153449;--tool-good:#80e2bf;--tool-warn:#f3c87e;
+ color-scheme:dark;position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(940px,calc(100vw - 28px));max-width:none;
+ max-height:min(90vh,calc(100dvh - 28px));overflow:auto;overscroll-behavior:contain;color:var(--tool-fg);font:inherit;
+ background:radial-gradient(ellipse at 90% 0%,#1a45634d,transparent 42%),var(--tool-bg);
+ border:1px solid var(--tool-line);border-radius:20px;padding:0;box-shadow:0 28px 90px #0009;scrollbar-color:var(--tool-line) var(--tool-bg);
+}
+dialog.lm-tools-dialog[open]{animation:lmToolEnter .28s cubic-bezier(.16,1,.3,1) both}
+#lm-wage-dialog[open]{transform-origin:var(--wage-origin,10% 90%);animation:lmWageEnter .36s cubic-bezier(.16,1,.3,1) both}
+dialog.lm-tools-dialog::backdrop{background:#030b19b8;backdrop-filter:blur(5px);animation:lmToolFade .22s ease both}
+@keyframes lmToolEnter{from{opacity:0;transform:translateY(18px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes lmWageEnter{from{opacity:0;transform:translateY(24px) scale(.91)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes lmToolFade{from{opacity:0}to{opacity:1}}
+dialog.lm-tools-dialog *,dialog.lm-tools-dialog *::before,dialog.lm-tools-dialog *::after{box-sizing:border-box}
+dialog.lm-tools-dialog [hidden]{display:none!important}
+dialog.lm-tools-dialog .lm-tool-header{
+ position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:19px 23px;
+ background:var(--tool-bg);border-bottom:1px solid var(--tool-line)
+}
+.lm-tools-dialog .lm-tool-title-group{display:flex;align-items:center;gap:12px;min-width:0}
+.lm-tools-dialog .lm-tool-icon{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;border-radius:12px;border:1px solid var(--tool-line);background:var(--tool-soft);color:var(--tool-accent)}
+.lm-tools-dialog .lm-tool-icon .lm-wage-symbol{transform:scale(.82)}
+.lm-tools-dialog h2{font-size:clamp(18px,2.1vw,23px);font-weight:800;line-height:1.4;color:var(--tool-fg);margin:0;overflow-wrap:anywhere}
+.lm-tools-dialog h3{font-size:15px;font-weight:800;color:var(--tool-accent);margin:0}
+.lm-tools-dialog .lm-tool-close{width:36px;height:36px;flex:0 0 36px;display:grid;place-items:center;border:1px solid var(--tool-line);background:var(--tool-panel);border-radius:10px;color:var(--tool-fg);font:inherit;font-size:25px;line-height:1;cursor:pointer;padding:0}
+.lm-tools-dialog .lm-tool-main{padding:20px 23px 24px;display:grid;gap:16px;min-width:0}
+.lm-tools-dialog .lm-tool-btn,.lm-tools-dialog .lm-pw-btn{
+ font:inherit;font-size:13px;font-weight:700;line-height:1.5;white-space:normal;border:1px solid var(--tool-line);border-radius:9px;
+ padding:10px 15px;min-height:42px;background:var(--tool-panel);color:var(--tool-fg);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;width:auto;margin:0;box-shadow:none
+}
+.lm-tools-dialog .lm-tool-primary,.lm-tools-dialog .lm-pw-primary{background:var(--tool-primary);color:#fff;border-color:#4ba9cf}
+.lm-tools-dialog .lm-tool-return{color:var(--tool-warn);border-color:#a7783e;background:var(--tool-panel)}
+.lm-tools-dialog button:hover:not(:disabled){filter:brightness(1.12)}
+.lm-tools-dialog button:disabled{opacity:.5;cursor:not-allowed}
+.lm-tools-dialog button:focus-visible,.lm-tools-dialog input:focus-visible,.lm-tools-dialog select:focus-visible,.lm-tools-dialog textarea:focus-visible,.lm-tools-dialog summary:focus-visible{outline:2px solid var(--tool-accent);outline-offset:2px}
+.lm-tools-dialog .lm-tool-field{display:grid;gap:6px;min-width:0;align-content:start;color:var(--tool-muted);font-size:13px;font-weight:600}
+.lm-tools-dialog .lm-tool-input,.lm-tools-dialog .hr-feature-input{
+ appearance:auto;display:block;min-width:0;width:100%;font:inherit;font-size:14px;line-height:1.5;min-height:44px;padding:10px 12px;margin:0;border:1px solid var(--tool-line);
+ color:var(--tool-fg);border-radius:9px;background:var(--tool-input);box-shadow:none
+}
+.lm-tools-dialog input[type=number]{appearance:textfield;-moz-appearance:textfield}
+.lm-tools-dialog input[type=number]::-webkit-inner-spin-button,.lm-tools-dialog input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.lm-tools-dialog input:disabled{opacity:.5}
+.lm-tools-dialog input::placeholder,.lm-tools-dialog textarea::placeholder{color:var(--tool-muted);opacity:.8}
+.lm-tools-dialog .lm-tool-actions,.lm-tools-dialog .lm-pw-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.lm-tools-dialog .lm-tool-muted,.lm-tools-dialog .lm-pw-muted{color:var(--tool-muted);font-size:12px;line-height:1.65;margin:0}
+.lm-tools-dialog .lm-tool-note{color:var(--tool-warn);font-size:12px;line-height:1.6;margin:0;overflow-wrap:anywhere}
+.lm-tools-dialog .lm-tool-note:empty{display:none}
+.lm-tools-dialog .lm-tool-status{margin:0;padding:12px 15px;background:var(--tool-soft);border:1px solid var(--tool-line);border-radius:10px;font-size:14px;line-height:1.6;overflow-wrap:anywhere;color:var(--tool-fg)}
+.lm-tools-dialog .lm-tool-status[data-state=approved]{color:var(--tool-good);border-color:#397e6b}
+.lm-tools-dialog .lm-tool-status[data-state=error],.lm-tools-dialog .lm-tool-status[data-state=returned]{color:var(--tool-warn);border-color:#a7783e}
+.lm-tools-dialog .lm-tool-card{min-width:0;background:var(--tool-panel);border:1px solid var(--tool-line);border-radius:13px;padding:14px}
+#lm-wage-dialog .lm-wage-layout{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(0,.82fr);gap:17px;align-items:start}
+#lm-wage-dialog .lm-wage-form{display:grid;gap:15px;min-width:0}
+#lm-wage-dialog .lm-wage-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;background:var(--tool-input);border:1px solid var(--tool-line);border-radius:12px;padding:5px}
+#lm-wage-dialog .lm-wage-mode{min-height:44px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--tool-muted);font:inherit;font-size:13px;font-weight:700;cursor:pointer;text-align:center;padding:7px 5px}
+#lm-wage-dialog .lm-wage-mode[aria-pressed=true]{background:var(--tool-soft);color:var(--tool-accent);border-color:#4d91b7;box-shadow:0 2px 6px #0002}
+#lm-wage-dialog .lm-wage-main-field input{font-size:25px;font-weight:800;padding:10px 13px;line-height:1.3;font-variant-numeric:tabular-nums;color:var(--tool-accent);text-align:start}
+#lm-wage-dialog .lm-wage-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#lm-wage-dialog .lm-wage-section{display:grid;gap:10px}
+#lm-wage-dialog .lm-wage-calculate{width:100%;min-height:46px;font-size:15px}
+#lm-wage-dialog .lm-wage-result{display:grid;gap:14px;position:sticky;top:86px;scroll-margin-block-start:88px;align-content:start;background:linear-gradient(160deg,var(--tool-soft),var(--tool-panel) 70%);}
+#lm-wage-dialog .lm-wage-hero{display:grid;gap:5px;border-bottom:1px solid var(--tool-line);padding:8px 0 15px}
+#lm-wage-dialog .lm-wage-hero span{color:var(--tool-muted);font-size:13px}
+#lm-wage-dialog .lm-wage-hero strong{display:block;color:var(--tool-accent);font-size:clamp(25px,3vw,35px);font-weight:800;line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;direction:ltr;text-align:start}
+#lm-wage-dialog[dir=rtl] .lm-wage-hero strong{text-align:right}
+#lm-wage-dialog[dir=ltr] .lm-wage-hero strong{text-align:left}
+#lm-wage-dialog .lm-wage-hero small{color:var(--tool-muted);font-size:12px}
+#lm-wage-dialog .lm-wage-breakdown{display:grid;gap:0}
+#lm-wage-dialog .lm-wage-line{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:11px 0;border-bottom:1px solid var(--tool-line);font-size:13px}
+#lm-wage-dialog .lm-wage-line:last-child{border-bottom:0}
+#lm-wage-dialog .lm-wage-line span{color:var(--tool-muted);min-width:0}
+#lm-wage-dialog .lm-wage-line strong{font-size:14px;text-align:end;direction:ltr;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-width:0}
+#lm-wage-dialog .lm-wage-line.lm-wage-total strong{color:var(--tool-accent)}
+#lm-hr-effects-dialog{width:min(1160px,calc(100vw - 28px))}
+#lm-hr-effects-dialog[data-empty=true]{width:min(790px,calc(100vw - 28px))}
+#lm-hr-effects-dialog .lm-review-controls{display:flex;align-items:end;flex-wrap:wrap;justify-content:flex-start;gap:12px}
+#lm-hr-effects-dialog .lm-review-controls .lm-tool-field{min-width:min(220px,100%);flex:0 1 300px}
+#lm-hr-effects-dialog .lm-review-month{display:flex;align-items:center;font-size:15px;font-weight:700;min-height:44px;padding:10px 14px;background:var(--tool-input);border:1px solid var(--tool-line);border-radius:9px;color:var(--tool-fg)}
+#lm-hr-effects-dialog .lm-review-body{display:grid;gap:11px;min-width:0}
+#lm-hr-effects-dialog:not([data-empty=true]) .lm-tool-main{gap:11px;padding-block:14px 19px}
+#lm-hr-effects-dialog .lm-review-empty{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:18px}
+#lm-hr-effects-dialog .lm-review-stages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#lm-hr-effects-dialog .lm-review-stage{display:grid;gap:4px;align-content:start;overflow-wrap:anywhere;padding:11px 13px}
+#lm-hr-effects-dialog .lm-review-stage[data-state=current]{border-color:#57b1dc;background:var(--tool-soft)}
+#lm-hr-effects-dialog .lm-review-stage[data-state=done]{border-color:#397e6b}
+#lm-hr-effects-dialog .lm-review-stage[data-state=done] .lm-review-stage-state{color:var(--tool-good)}
+#lm-hr-effects-dialog .lm-review-stage .lm-tool-muted{line-height:1.4}
+#lm-hr-effects-dialog .lm-review-stage-state{font-size:13px;font-weight:700;color:var(--tool-accent)}
+#lm-hr-effects-dialog .lm-review-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#lm-hr-effects-dialog .lm-review-total{display:grid;gap:5px;color:var(--tool-muted);font-size:13px}
+#lm-hr-effects-dialog .lm-review-total strong{color:var(--tool-accent);font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#lm-hr-effects-dialog .lm-review-table{overflow-x:auto;max-width:100%;border:1px solid var(--tool-line);border-radius:10px}
+#lm-hr-effects-dialog .lm-review-table table{width:100%;min-width:780px;border-collapse:collapse;text-align:start;font-size:13px;background:var(--tool-panel)}
+#lm-hr-effects-dialog .lm-review-table th,#lm-hr-effects-dialog .lm-review-table td{text-align:start;padding:12px 11px;border-bottom:1px solid var(--tool-line);vertical-align:top;white-space:normal;color:var(--tool-fg)}
+#lm-hr-effects-dialog .lm-review-table th{background:var(--tool-soft);color:var(--tool-accent);font-weight:800;white-space:nowrap}
+#lm-hr-effects-dialog .lm-review-table tr:last-child td{border-bottom:0}
+#lm-hr-effects-dialog .lm-review-table summary{cursor:pointer;color:var(--tool-accent)}
+#lm-hr-effects-dialog .lm-review-table pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:260px;font-size:11px;margin:8px 0 0;color:var(--tool-muted)}
+#lm-hr-effects-dialog .lm-effects-pager,#lm-hr-effects-dialog .lm-effects-size{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;font-size:12px;color:var(--tool-muted)}
+#lm-hr-effects-dialog .lm-effects-size select{min-height:36px;width:auto;padding:4px 10px}
+#lm-hr-effects-dialog .lm-review-decision{display:grid;gap:10px}
+#lm-hr-effects-dialog textarea{resize:vertical;min-height:80px;max-height:220px}
+body.light-theme dialog.lm-tools-dialog,body[data-theme=light] dialog.lm-tools-dialog{
+ --tool-bg:#f7fbff;--tool-panel:#ffffff;--tool-input:#edf5fa;--tool-line:#b6cfdf;--tool-fg:#18364e;--tool-muted:#4f687b;
+ --tool-accent:#12638b;--tool-primary:#1674a0;--tool-hover:#e2f0f8;--tool-soft:#e2f0f8;--tool-good:#167451;--tool-warn:#89571a;
+ color-scheme:light;background:var(--tool-bg)
+}
+@media(max-width:760px){
+ #lm-wage-dialog .lm-wage-layout{grid-template-columns:1fr}
+ #lm-wage-dialog .lm-wage-result{position:static}
+ #lm-hr-effects-dialog .lm-review-stages{grid-template-columns:1fr}
+ dialog.lm-tools-dialog .lm-tool-main{padding:14px}
+ dialog.lm-tools-dialog .lm-tool-header{padding:14px}
+ #hr-payroll-view .lm-wage-fab{width:57px;height:57px;bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+}
+@media(max-width:390px){
+ #lm-hr-effects-dialog .lm-review-totals{grid-template-columns:1fr}
+}
+@media(max-width:340px){#lm-wage-dialog .lm-wage-fields{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){
+ dialog.lm-tools-dialog[open],#lm-wage-dialog[open],dialog.lm-tools-dialog::backdrop{animation:none}
+ #hr-payroll-view .lm-wage-fab{transition:none}
+}
+
+/* The same review entry point is also available to authorized HR staff in Disciplinary. */
+button[data-hr-effects-review]{font:inherit;font-size:13px;font-weight:700;min-height:42px;padding:9px 15px;margin-block:0 12px;border:1px solid #355e78;border-radius:9px;background:#112438;color:#d5eafa;cursor:pointer}
+button[data-hr-effects-review]:hover{background:#1a3c53;border-color:#75c7f4}
+button[data-hr-effects-review]:focus-visible{outline:2px solid #75c7f4;outline-offset:2px}
+body.light-theme button[data-hr-effects-review],body[data-theme=light] button[data-hr-effects-review]{background:#e2f0f8;color:#18364e;border-color:#b6cfdf}

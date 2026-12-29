@@ -78,45 +78,74 @@ async function sign(month,id,stage,note,returned){
 const stageLabel=s=>({staff:t('موظفو الموارد البشرية','HR staff'),head:t('رئيس قسم الموارد البشرية','Head of HR section'),manager:t('مدير الموارد البشرية','HR manager')})[s];
 function open(initial,s=null){
  lmPayWorkspaceCss();
- document.getElementById('lm-hr-effects-dialog')?.remove();
- const dialog=lmPayWorkspaceEl('dialog','lm-pw-dialog');dialog.id='lm-hr-effects-dialog';dialog.style.width='min(1100px,95vw)';dialog.style.maxHeight='90vh';dialog.style.overflow='auto';
- const el=lmPayWorkspaceEl,button=lmPayWorkspaceButton;
- const month=document.createElement('input');month.type='month';month.className='hr-feature-input';month.value=initial||lmActiveCycleMonth()||lmPayCurrentMonth();if(s)month.disabled=true;
- const status=el('p','lm-pw-notice'),body=el('div','space-y-3'),bar=el('div','lm-pw-actions');
+ const existing=document.getElementById('lm-hr-effects-dialog');if(existing?.open)return;if(existing)existing.remove();
+ const dialog=lmPayWorkspaceEl('dialog','lm-tools-dialog');dialog.id='lm-hr-effects-dialog';dialog.dataset.empty='true';dialog.dir=currentLang==='ar'?'rtl':'ltr';
+ const el=lmPayWorkspaceEl,previous=document.activeElement;
+ const button=(label,fn,primary=false)=>{const b=lmPayWorkspaceButton(label,fn,primary);b.className='lm-tool-btn'+(primary?' lm-tool-primary':'');return b;};
+ const header=el('header','lm-tool-header'),title=el('h2','',t('كشف اعتماد التأخيرات والجزاءات','Attendance and sanctions approval')),close=el('button','lm-tool-close','×');
+ title.id='lm-hr-effects-title';dialog.setAttribute('aria-labelledby',title.id);close.type='button';close.setAttribute('aria-label',t('إغلاق','Close'));close.onclick=()=>dialog.close();header.append(title,close);
+ const month=document.createElement('input');month.type='month';month.className='lm-tool-input';month.value=initial||lmActiveCycleMonth()||lmPayCurrentMonth();if(s)month.disabled=true;
+ const dateLabel=el('label','lm-tool-field'),caption=el('span','',t('دورة المرتبات','Payroll cycle'));
+ dateLabel.append(caption,s?el('span','lm-review-month',lmPayWorkspaceMonthLabel(month.value)):month);
+ const status=el('p','lm-tool-status'),body=el('div','lm-review-body'),bar=el('div','lm-review-controls'),main=el('div','lm-tool-main');
+ status.setAttribute('role','status');
  let version=0,working=false;
- const displayError=e=>status.textContent=t('تعذر الإجراء: ','Action failed: ')+(e.message||e.code);
- async function run(fn){if(working)return;working=true;try{await fn();await load();}catch(e){displayError(e);}finally{working=false;}}
+ const setStatus=(value,state='')=>{status.textContent=value;status.dataset.state=state;};
+ const displayError=e=>setStatus(t('تعذر الإجراء: ','Action failed: ')+(e.message||e.code),'error');
+ async function run(fn){
+  if(working)return;working=true;month.disabled=true;
+  const controls=[...body.querySelectorAll('button')].map(b=>[b,b.disabled]);controls.forEach(([b])=>b.disabled=true);
+  try{await fn();if(dialog.open)await load();}catch(e){if(dialog.open)displayError(e);}
+  finally{working=false;month.disabled=!!s;controls.forEach(([b,wasDisabled])=>b.disabled=wasDisabled);}
+ }
  async function load(){
-  const token=++version,selected=month.value,uid=portalAuth.currentUser?.uid;body.replaceChildren();status.textContent=t('جاري التحميل…','Loading…');
+  const token=++version,selected=month.value,uid=portalAuth.currentUser?.uid;body.replaceChildren();setStatus(t('جاري التحميل…','Loading…'),'loading');
   try{
    const who=await currentAccess(),{id,batch}=await read(selected);
    if(token!==version||!dialog.open||portalAuth.currentUser?.uid!==uid)return;
-   status.textContent=batch?batch.returned?t('تم الإرجاع للمراجعة: ','Returned for review: ')+batch.returned.note:isFinal(batch)?t('معتمد — جاهز للتسليم لمسؤول الأجور','Approved — ready for payroll handoff'):t('في انتظار: ','Awaiting: ')+stageLabel(nextStage(batch)):t('لا يوجد كشف لهذه الدورة','No review for this cycle');
-   if(who.admin&&s)body.append(button(t('إعداد كشف جديد من المؤثرات','Prepare new deductions review'),()=>run(async()=>{if(await lmPayrollCycleConfirm(t('إعداد نسخة جديدة يلغي اعتماد النسخة السابقة للدورة. هل تريد المتابعة؟','A new review supersedes previous approvals for this cycle. Continue?')))await prepare(selected,s);}),true));
-   if(!batch)return;
-   body.append(el('p','lm-pw-muted',batch.start+' — '+batch.endExclusive));
-   for(const stage of STAGES){
-    const v=batch[stage];body.append(el('p','',stageLabel(stage)+' — '+(v?t('معتمد بواسطة كود ','Approved by code ')+v.code+' · '+new Date(v.at).toLocaleString()+' · '+v.note:t('بانتظار الاعتماد','Pending'))));
+   dialog.dataset.empty=String(!batch);setStatus(batch?batch.returned?t('تم الإرجاع للمراجعة: ','Returned for review: ')+batch.returned.note:isFinal(batch)?t('معتمد — جاهز للتسليم لمسؤول الأجور','Approved — ready for payroll handoff'):t('في انتظار: ','Awaiting: ')+stageLabel(nextStage(batch)):t('لا يوجد كشف لهذه الدورة','No review for this cycle'),batch?.returned?'returned':isFinal(batch)?'approved':batch?'pending':'empty');
+   const prepareButton=who.admin&&s?button(t('إعداد كشف جديد من المؤثرات','Prepare new deductions review'),()=>run(async()=>{if(await lmPayrollCycleConfirm(t('إعداد نسخة جديدة يلغي اعتماد النسخة السابقة للدورة. هل تريد المتابعة؟','A new review supersedes previous approvals for this cycle. Continue?')))await prepare(selected,s);}),true):null;
+   if(!batch){
+    if(prepareButton){const empty=el('div','lm-tool-card lm-review-empty');empty.append(el('p','lm-tool-muted',t('يمكن إعداد الكشف من مؤثرات الدورة المكتملة.','Prepare the review from the completed cycle inputs.')),prepareButton);body.append(empty);}
+    return;
    }
-   const entries=Object.entries(batch.rows||{}),search=document.createElement('input');search.className='hr-feature-input';search.placeholder=t('بحث بالكود أو الاسم','Search code or name');
-   const table=el('div','overflow-x-auto'),pager=el('div','lm-effects-pager'),pageState={page:1,size:25};
-   const total=el('p','font-bold',t('إجمالي التأخير: ','Total lateness: ')+lmPayMoney(entries.reduce((n,[,r])=>n+r.lateness,0))+' · '+t('إجمالي الجزاءات: ','Total sanctions: ')+lmPayMoney(entries.reduce((n,[,r])=>n+r.penalty,0)));
+   const periodBar=el('div','lm-tool-actions'),period=el('p','lm-tool-muted',t('فترة الحضور: ','Attendance period: ')),dates=el('bdi','',batch.start+' — '+batch.endExclusive);dates.dir='ltr';period.append(dates);periodBar.append(period);if(prepareButton)periodBar.append(prepareButton);body.append(periodBar);
+   const stages=el('div','lm-review-stages'),next=nextStage(batch);
+   for(const stage of STAGES){
+    const v=batch[stage],card=el('section','lm-tool-card lm-review-stage');
+    card.dataset.state=v?'done':stage===next?'current':'pending';
+    card.append(el('h3','',stageLabel(stage)),el('span','lm-review-stage-state',v?t('معتمد','Approved'):stage===next?t('بانتظار الاعتماد','Awaiting approval'):t('لم يعتمد بعد','Not yet approved')));
+    if(v){card.append(el('p','lm-tool-muted',t('كود المعتمد: ','Approver code: ')+v.code+' · '+new Date(v.at).toLocaleString(currentLang==='ar'?'ar-EG':'en-GB')),el('p','lm-tool-muted',v.note));}
+    stages.append(card);
+   }
+   body.append(stages);
+   const entries=Object.entries(batch.rows||{}),search=document.createElement('input');search.type='search';search.className='lm-tool-input';search.placeholder=t('بحث بالكود أو الاسم','Search code or name');search.setAttribute('aria-label',search.placeholder);
+   const table=el('div','lm-review-table'),pager=el('div','lm-effects-pager'),pageState={page:1,size:25},totals=el('div','lm-review-totals');
+   for(const [label,value] of [[t('إجمالي التأخيرات','Total lateness'),entries.reduce((n,[,r])=>n+r.lateness,0)],[t('إجمالي الجزاءات','Total sanctions'),entries.reduce((n,[,r])=>n+r.penalty,0)]]){
+    const card=el('div','lm-tool-card lm-review-total');card.append(el('span','',label),el('strong','',lmPayMoney(value)+' '+t('ج.م','EGP')));totals.append(card);
+   }
    function draw(){
     const filtered=entries.filter(([code,r])=>lmPayEffectsMatch(code,r.name,search.value)),page=lmPayEffectsPage(filtered,pageState);
     lmPayEffectsTable(table,[t('الكود','Code'),t('الموظف','Employee'),t('دقائق التأخير','Late minutes'),t('خصم الوقت','Late deduction'),t('أيام الجزاء','Sanction days'),t('خصم الجزاء','Sanction deduction'),t('الأدلة','Evidence')],page.rows,([code,r])=>{
-     const details=el('details',''),summary=el('summary','cursor-pointer',t('التفاصيل','Details')),content=el('pre','whitespace-pre-wrap text-xs',r.details);details.append(summary,content);
+     const details=el('details',''),summary=el('summary','',t('التفاصيل','Details')),content=el('pre','',r.details);details.append(summary,content);
      return [code,r.name,r.lateVerified?r.lateMinutes:'—',lmPayMoney(r.lateness)+(r.lateness&&!r.lateVerified?' *':''),r.penaltyDays,lmPayMoney(r.penalty)+(!r.penaltyVerified?' *':''),details];
     });lmPayEffectsPager(pager,page,pageState,draw);
    }
-   search.oninput=()=>{pageState.page=1;draw();};body.append(total,search,table,pager,el('p','lm-pw-muted',t('* مدخل يدوي يحتاج مراجعة صريحة.','* Manual input requires explicit review.')));draw();
+   search.oninput=()=>{pageState.page=1;draw();};body.append(totals,search,table,pager);
+   if(entries.some(([,r])=>r.lateness&&!r.lateVerified||!r.penaltyVerified))body.append(el('p','lm-tool-note',t('* مدخل يدوي يحتاج مراجعة صريحة.','* Manual input requires explicit review.')));
+   draw();
    const stage=nextStage(batch);
    if(!who.admin&&stage&&eligible(batch,who.uid,stage,who.access,who.scope)){
-    const note=document.createElement('textarea');note.className='hr-feature-input';note.maxLength=1000;note.placeholder=t('ملاحظة المراجعة أو سبب الإرجاع','Review note or return reason');
-    const buttons=el('div','lm-pw-actions');buttons.append(button(t('اعتماد وإرسال','Approve and forward'),()=>run(()=>sign(selected,id,stage,note.value,false)),true),button(t('إرجاع للمراجعة','Return for review'),()=>run(()=>sign(selected,id,stage,note.value,true))));body.append(note,buttons);
+    const decision=el('section','lm-tool-card lm-review-decision'),note=document.createElement('textarea');note.className='lm-tool-input';note.maxLength=1000;note.placeholder=t('ملاحظة المراجعة أو سبب الإرجاع','Review note or return reason');note.setAttribute('aria-label',note.placeholder);
+    const buttons=el('div','lm-tool-actions'),returnButton=button(t('إرجاع للمراجعة','Return for review'),()=>run(()=>sign(selected,id,stage,note.value,true)));
+    returnButton.classList.add('lm-tool-return');buttons.append(button(t('اعتماد وإرسال','Approve and forward'),()=>run(()=>sign(selected,id,stage,note.value,false)),true),returnButton);
+    decision.append(el('h3','',stageLabel(stage)),note,buttons);body.append(decision);
    }
-  }catch(e){if(token===version)displayError(e);}
+  }catch(e){if(token===version&&dialog.open)displayError(e);}
  }
- bar.append(month,button(t('عرض الكشف','Load review'),load),button(t('إغلاق','Close'),()=>dialog.close()));dialog.append(el('h2','lm-pw-heading',t('كشف اعتماد التأخيرات والجزاءات','Attendance and sanctions approval')),bar,status,body);document.body.append(dialog);dialog.addEventListener('close',()=>{version++;dialog.remove();});dialog.showModal();load();
+ const refresh=button(t('عرض الكشف','Load review'),()=>{if(!working)load();});if(!s)month.onchange=()=>{if(!working)load();};
+ bar.append(dateLabel,refresh);main.append(bar,status,body);dialog.append(header,main);document.body.append(dialog);
+ dialog.addEventListener('close',()=>{version++;dialog.remove();if(previous?.isConnected)previous.focus();},{once:true});dialog.showModal();load();
 }
 function mount(container){
  if(!container||portalIsAdmin()||!lmPortalHasPermission(lmPortalNavigationAccess,MODULE,'view'))return;

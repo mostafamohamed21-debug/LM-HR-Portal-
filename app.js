@@ -5951,23 +5951,58 @@ function lmWageCalculator(mode,target,options,config){
  return result(best);
 }
 function lmOpenWageCalculator(s){
- if(!lmPayWorkspaceCurrent(s))return;
- const t=hrText,E=lmPayWorkspaceEl,dialog=document.createElement('dialog'),previous=document.activeElement;
- dialog.className='lm-sheet-dialog';dialog.dir=currentLang==='ar'?'rtl':'ltr';dialog.style.cssText='position:fixed;inset:0;margin:auto;width:min(820px,94vw);max-height:90vh;overflow:auto;padding:20px;background:#101d35;color:#e2e8f0;border:1px solid #64748b;border-radius:14px;box-sizing:border-box';
- const top=E('div','lm-pw-actions'),title=E('h2','text-xl font-bold',t('حاسبة الأجر','Wage calculator')),close=lmPayWorkspaceButton(t('إغلاق','Close'),()=>dialog.close());top.append(title,close);dialog.append(top);dialog.setAttribute('aria-label',title.textContent);
- const grid=E('div','lm-sheet-detail-grid'),output=E('div','lm-pw-panel'),note=E('p','lm-pw-muted');grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin:16px 0';
- const field=(label,input)=>{const l=E('label','',label);l.append(input);grid.append(l);return l;};
- const select=(label,items)=>{const e=E('select','hr-feature-input block w-full');for(const [v,a,b] of items){const o=E('option','',t(a,b));o.value=v;e.append(o);}e.value=items[0][0];field(label,e);return e;};
- const mode=select(t('طريقة الحساب','Calculation direction'),[['gross','الشامل ← الصافي','Gross to net'],['net','الصافي ← الشامل','Net to gross']]);
- const amount=E('input','hr-feature-input block w-full');amount.type='number';amount.min='0';amount.step='0.01';amount.required=true;const amountLabel=field(t('الأجر الشامل','Gross wage'),amount);
- mode.onchange=()=>{amountLabel.replaceChildren(document.createTextNode(mode.value==='gross'?t('الأجر الشامل','Gross wage'):t('الصافي المطلوب','Target net')),amount);output.replaceChildren();note.textContent='';};
- const nums={};for(const [key,ar,en] of [['insurance','أجر الاشتراك التأميني (اختياري)','Insured wage (optional)'],['phone','بدل الهاتف','Phone allowance'],['transport','بدل الانتقال','Transport allowance'],['glasses','بدل النظارة','Glasses allowance'],['meal','الوجبة','Meal'],['bonus','الحوافز','Incentives'],['overtime','الإضافي','Overtime'],['other','استحقاقات أخرى','Other earnings'],['penalty','الجزاءات','Sanctions'],['loan','السلف','Loans'],['medical','الخصم الطبي','Medical deduction'],['absence','الغياب','Absence'],['lateness','التأخير','Lateness']]){const n=E('input','hr-feature-input block w-full');n.type='number';n.min='0';n.step='0.01';n.value=key==='insurance'?'':'0';field(t(ar,en),n);nums[key]=n;}
- nums.insurance.placeholder=t('تلقائي إذا لم يُحدد','Automatic if blank');
+ if(!lmPayWorkspaceCurrent(s)||document.getElementById('lm-wage-dialog'))return;
+ const t=hrText,E=lmPayWorkspaceEl,dialog=E('dialog','lm-tools-dialog'),previous=document.activeElement;
+ dialog.id='lm-wage-dialog';dialog.dir=currentLang==='ar'?'rtl':'ltr';dialog.style.setProperty('--wage-origin',currentLang==='ar'?'10% 90%':'90% 90%');
+ const header=E('header','lm-tool-header'),titleGroup=E('div','lm-tool-title-group'),icon=E('span','lm-tool-icon'),symbol=E('span','lm-wage-symbol'),title=E('h2','',t('حاسبة الأجر','Wage calculator')),close=E('button','lm-tool-close','×');
+ title.id='lm-wage-title';close.type='button';close.setAttribute('aria-label',t('إغلاق','Close'));close.onclick=()=>dialog.close();icon.setAttribute('aria-hidden','true');icon.append(symbol);titleGroup.append(icon,title);header.append(titleGroup,close);dialog.setAttribute('aria-labelledby',title.id);
+ const content=E('div','lm-tool-main lm-wage-layout'),form=E('form','lm-wage-form'),modes=E('div','lm-wage-modes'),result=E('section','lm-tool-card lm-wage-result'),hero=E('div','lm-wage-hero'),heroLabel=E('span'),heroValue=E('strong','','—'),currency=E('small','',t('جنيه مصري','EGP')),output=E('div','lm-wage-breakdown'),note=E('p','lm-tool-note');
+ form.noValidate=true;modes.setAttribute('role','group');modes.setAttribute('aria-label',t('طريقة الحساب','Calculation direction'));
+ let mode='gross';
+ const modeButtons={};
+ for(const [key,ar,en] of [['gross','من الشامل إلى الصافي','Gross to net'],['net','من الصافي إلى الشامل','Net to gross']]){
+  const b=E('button','lm-wage-mode',t(ar,en));b.type='button';b.setAttribute('aria-pressed',String(key===mode));modes.append(b);modeButtons[key]=b;
+ }
+ form.append(modes);
+ const field=(host,label,input,cls='')=>{const l=E('label','lm-tool-field '+cls),text=E('span','',label);input.setAttribute('aria-label',label);l.append(text,input);host.append(l);return text;};
+ const number=()=>{const n=E('input','lm-tool-input');n.type='number';n.min='0';n.step='0.01';n.inputMode='decimal';return n;};
+ const amount=number();amount.required=true;amount.placeholder='0.00';const amountLabel=field(form,t('الأجر الشامل','Gross wage'),amount,'lm-wage-main-field');
+ const allowanceSection=E('section','lm-wage-section'),allowanceGrid=E('div','lm-wage-fields'),settingsSection=E('section','lm-wage-section'),settingsGrid=E('div','lm-wage-fields');
+ allowanceSection.append(E('h3','',t('البدلات الثابتة','Fixed allowances')),allowanceGrid);settingsSection.append(E('h3','',t('التأمينات وطريقة احتساب الأجر','Insurance and wage settings')),settingsGrid);
+ const nums={};
+ // Only wage components independent of actual attendance and monthly performance.
+ for(const [key,ar,en] of [['phone','بدل الهاتف','Phone allowance'],['transport','بدل الانتقال','Transport allowance'],['glasses','بدل النظارة','Glasses allowance'],['meal','الوجبة','Meal allowance']]){
+  const n=number();n.value='0';field(allowanceGrid,t(ar,en),n);nums[key]=n;
+ }
+ const select=(label,items)=>{const e=E('select','lm-tool-input');for(const [v,ar,en] of items){const o=E('option','',t(ar,en));o.value=v;e.append(o);}e.value=items[0][0];field(settingsGrid,label,e);return e;};
  const included=select(t('البدلات','Allowances'),[['yes','ضمن الشامل','Included in gross'],['no','تضاف على الشامل','Paid in addition']]);
  const insured=select(t('التأمين الاجتماعي','Social insurance'),[['yes','مؤمن عليه','Insured'],['no','غير مؤمن عليه','Uninsured']]);
+ nums.insurance=number();nums.insurance.placeholder=t('تلقائي إن لم يُحدد','Automatic if blank');field(settingsGrid,t('أجر الاشتراك التأميني','Insured wage'),nums.insurance);
  const secondary=select(t('جهة العمل','Employer type'),[['no','جهة العمل الأصلية','Primary employer'],['yes','جهة عمل أخرى','Secondary employer']]);
- const calculate=lmPayWorkspaceButton(t('احسب','Calculate'),()=>{output.replaceChildren();note.textContent='';if(!lmPayWorkspaceCurrent(s)){dialog.close();return;}try{const options={...Object.fromEntries(Object.entries(nums).map(([k,n])=>[k,n.value])),included:included.value==='yes',insured:insured.value==='yes',secondary:secondary.value==='yes'},r=lmWageCalculator(mode.value,amount.value,options,lmPayrollState),c=r.calc;for(const [ar,en,value] of [['الأجر الشامل','Gross wage',r.gross],['إجمالي الاستحقاقات','Total earnings',c.earning],['أجر الاشتراك التأميني','Insured wage',options.insured?c.insuredWage:0],['حصة الموظف في التأمين','Employee insurance',c.insuranceEmployee],['ضريبة الدخل','Income tax',c.tax],['صندوق الشهداء','Martyrs fund',c.martyrs],['إجمالي الاستقطاعات','Total deductions',c.deductions],['صافي المرتب','Net wage',c.net]]){const row=E('div','flex justify-between gap-3 py-1');row.append(E('span','',t(ar,en)),E('strong','',lmPayMoney(value)));output.append(row);}if(mode.value==='net'&&!r.exact)note.textContent=t('أقرب صافي متاح وفق تقريب المحرك: ','Nearest reachable net under engine rounding: ')+lmPayMoney(c.net);}catch(e){note.textContent=t('تحقق من القيم المدخلة: ','Check entered values: ')+(e.code||e.message);}},true);
- note.setAttribute('aria-live','polite');dialog.append(grid,calculate,note,output);dialog.addEventListener('close',()=>{dialog.remove();if(previous?.isConnected)previous.focus();},{once:true});s.shell.append(dialog);dialog.showModal();
+ const calculate=E('button','lm-tool-btn lm-tool-primary lm-wage-calculate',t('احسب الأجر','Calculate wage'));calculate.type='submit';form.append(allowanceSection,settingsSection,calculate,note);
+ const hint=E('p','lm-tool-muted',t('أدخل الأجر والبدلات ثم اضغط على احسب الأجر.','Enter the wage and allowances, then calculate.'));
+ function reset(){
+  heroLabel.textContent=mode==='gross'?t('صافي الأجر','Net wage'):t('الأجر الشامل المطلوب','Required gross wage');
+  heroValue.textContent='—';output.replaceChildren();note.textContent='';hint.hidden=false;
+ }
+ for(const key of Object.keys(modeButtons))modeButtons[key].onclick=()=>{if(mode===key)return;mode=key;for(const [m,b] of Object.entries(modeButtons))b.setAttribute('aria-pressed',String(m===mode));amountLabel.textContent=mode==='gross'?t('الأجر الشامل','Gross wage'):t('الصافي المطلوب','Target net');amount.setAttribute('aria-label',amountLabel.textContent);amount.value='';reset();amount.focus();};
+ form.addEventListener('input',reset);form.addEventListener('change',()=>{nums.insurance.disabled=insured.value==='no';reset();});
+ form.addEventListener('submit',event=>{
+  event.preventDefault();reset();if(!lmPayWorkspaceCurrent(s)){dialog.close();return;}
+  try{
+   const options={...Object.fromEntries(Object.entries(nums).map(([k,n])=>[k,n.disabled?'':n.value])),included:included.value==='yes',insured:insured.value==='yes',secondary:secondary.value==='yes'},r=lmWageCalculator(mode,amount.value,options,lmPayrollState),c=r.calc;
+   heroValue.textContent=lmPayMoney(mode==='gross'?c.net:r.gross);hint.hidden=true;
+   for(const [ar,en,value,total] of [
+    [mode==='gross'?'الأجر الشامل':'صافي الأجر المحسوب',mode==='gross'?'Gross wage':'Calculated net wage',mode==='gross'?r.gross:c.net,true],
+    ['إجمالي الاستحقاقات','Total earnings',c.earning],['أجر الاشتراك التأميني','Insured wage',options.insured?c.insuredWage:0],['حصة الموظف في التأمين','Employee insurance',c.insuranceEmployee],
+    ['ضريبة الدخل','Income tax',c.tax],['صندوق الشهداء','Martyrs fund',c.martyrs],['إجمالي الاستقطاعات','Total deductions',c.deductions,true]
+   ]){const row=E('div','lm-wage-line'+(total?' lm-wage-total':''));row.append(E('span','',t(ar,en)),E('strong','',lmPayMoney(value)));output.append(row);}
+   if(mode==='net'&&!r.exact)note.textContent=t('أقرب صافي متاح وفق تقريب المحرك: ','Nearest reachable net under engine rounding: ')+lmPayMoney(c.net);
+   if(matchMedia('(max-width:760px)').matches)result.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  }catch(e){note.textContent=t('تحقق من القيم المدخلة.','Check the entered values.');}
+ });
+ hero.append(heroLabel,heroValue,currency);result.setAttribute('aria-live','polite');note.setAttribute('role','status');result.append(hero,hint,output);content.append(form,result);dialog.append(header,content);reset();
+ dialog.addEventListener('close',()=>{dialog.remove();if(previous?.isConnected)previous.focus();},{once:true});s.shell.append(dialog);dialog.showModal();amount.focus();
 }
 
 /* Live attendance -> payroll draft: cycle-scoped, read-only, fail closed. */
@@ -9799,13 +9834,13 @@ function lmPayWorkspaceRender(){
  const header=lmPayWorkspaceEl('header','lm-pw-header'),titleBox=lmPayWorkspaceEl('div','');s.subtitle=lmPayWorkspaceEl('p','lm-pw-sub',lmPayWorkspaceCycleInfo(month));titleBox.append(lmPayWorkspaceEl('h1','lm-pw-title',hrText('إدارة المرتبات','Payroll management')),s.subtitle);
  const actions=lmPayWorkspaceEl('div','lm-pw-actions');s.monthButton=lmPayWorkspaceButton(lmPayWorkspaceMonthLabel(month)+' ▾',()=>lmPayMonthPickerOpen(s.monthButton,s.month,v=>void lmPayWorkspaceSelectMonth(s,v)));s.monthButton.id='lm-pw-month';actions.append(s.monthButton);
  if(admin)actions.append(lmPayWorkspaceButton(hrText('⚙ إعدادات الدورة','⚙ Cycle settings'),()=>s.settings?.showModal()));
- actions.append(lmPayWorkspaceButton(hrText('حاسبة الأجر','Wage calculator'),()=>lmOpenWageCalculator(s)));
  if(admin&&typeof FekraHREffects!=='undefined')actions.append(lmPayWorkspaceButton(hrText('كشف اعتماد التأخيرات والجزاءات','Attendance and sanctions approval'),()=>FekraHREffects.open(s.month,s)));
  if(lmPayWorkspaceReportsAllowed(access,admin))actions.append(lmPayWorkspaceButton(hrText('التقارير ↗','Reports ↗'),()=>lmPayWorkspaceOpenReports(s),true));header.append(titleBox,actions);
  const tabbar=lmPayWorkspaceEl('div','lm-pw-tabs');tabbar.setAttribute('role','tablist');tabbar.setAttribute('aria-label',hrText('أقسام المرتبات','Payroll sections'));const body=lmPayWorkspaceEl('div','lm-pw-body');
  for(const [key,ar,en] of LM_PAY_WORKSPACE_TABS){if(!tabs.includes(key))continue;const button=lmPayWorkspaceEl('button','lm-pw-tab',hrText(ar,en));button.type='button';button.id='lm-pw-button-'+key;button.setAttribute('role','tab');button.setAttribute('aria-controls','lm-pay-tab-'+key);button.onclick=()=>lmPayWorkspaceSelectTab(s,key);s.buttons[key]=button;tabbar.append(button);const panel=lmPayWorkspaceEl('section','lm-pw-pane');panel.id='lm-pay-tab-'+key;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',button.id);s.panes[key]=panel;body.append(panel);}
  tabbar.onkeydown=e=>{const i=s.tabs.indexOf(s.active);let n=e.key==='Home'?0:e.key==='End'?s.tabs.length-1:e.key==='ArrowLeft'?(i+(currentLang==='ar'?1:-1)+s.tabs.length)%s.tabs.length:e.key==='ArrowRight'?(i+(currentLang==='ar'?-1:1)+s.tabs.length)%s.tabs.length:null;if(n!==null){e.preventDefault();lmPayWorkspaceSelectTab(s,s.tabs[n]);s.buttons[s.tabs[n]].focus();}};
- shell.append(header,tabbar,body);if(admin)lmPayWorkspaceMoveAdmin(s,legacy);root.replaceChildren(shell);
+ const wageFab=lmPayWorkspaceButton('',()=>lmOpenWageCalculator(s));wageFab.id='lm-wage-fab';wageFab.className='lm-wage-fab';wageFab.title=hrText('حاسبة الأجر','Wage calculator');wageFab.setAttribute('aria-label',wageFab.title);wageFab.setAttribute('aria-haspopup','dialog');const wageSymbol=lmPayWorkspaceEl('span','lm-wage-symbol');wageSymbol.setAttribute('aria-hidden','true');wageFab.append(wageSymbol);
+ shell.append(header,tabbar,body,wageFab);if(admin)lmPayWorkspaceMoveAdmin(s,legacy);root.replaceChildren(shell);
  if(admin){lmPayRenderAttendancePreview();lmOtRadarRender();lmPayRenderRoster();}
  lmPayWorkspaceSelectTab(s,s.active);lmPayWorkspaceRead(s);
 }
