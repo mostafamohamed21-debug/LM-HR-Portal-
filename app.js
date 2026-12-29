@@ -1483,6 +1483,7 @@ function showHRPage(page){
     if(!['dashboard','employees','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','accounts','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions','disciplinary','forms-library','milk-operation','milk-classification','milk-finance'].includes(page))return;
     lmMilkOpMountNavigation();lmMilkClassMountNavigation();
     if(hrActivePage==='attendance'&&page!=='attendance')lmPayAttendanceReviewContext=null;
+    if(hrActivePage==='notifications'&&page!=='notifications')essStopListeners();
     hrActivePage=page;
     if(portalInitialized&&portalAuth.currentUser)sessionStorage.setItem('lm_active_page',page);
     ['dashboard','payroll','notifications','attendance','leave-balances','appraisal','permissions','bradford','service-center','accounts','recruitment','missions','clinic','complaints','chat','reports','administrative-decisions','disciplinary','forms-library','milk-operation','milk-classification','milk-finance'].forEach(p=>document.getElementById('hr-'+p+'-view')?.classList.toggle('hidden',p!==page));
@@ -1515,7 +1516,7 @@ function renderHRWorkspace(){
         const d=document.getElementById('hr-notifications-view');if(!d)return;
         d.innerHTML=`<h1 class="text-2xl font-extrabold mb-5">${hrText('الإشعارات والطلبات','Notifications & Requests')}</h1><div class="glass-card rounded-2xl p-6 mb-5"><h2 class="font-bold text-sky-300 mb-3">${hrText('تنبيهات طلبات ESS','ESS request alerts')}</h2><div id="ess-request-panel" class="text-slate-300 text-sm">${hrText('جاري فحص اتصال ESS...','Checking ESS connection...')}</div></div><div class="glass-card rounded-2xl p-6"><h2 class="font-bold text-sky-300 mb-3">${hrText('إنشاء إشعار إداري','Compose HR notification')}</h2><label class="block text-sm mb-1">${hrText('العنوان','Title')}</label><input id="hr-notify-title" maxlength="120" class="w-full p-3 rounded-xl bg-slate-900 border border-sky-500/30 mb-3" placeholder="${hrText('عنوان الإشعار','Notification title')}"><label class="block text-sm mb-1">${hrText('الرسالة','Message')}</label><textarea id="hr-notify-body" maxlength="1000" class="w-full p-3 rounded-xl bg-slate-900 border border-sky-500/30 mb-3" placeholder="${hrText('نص الرسالة','Message body')}"></textarea><label class="block text-sm mb-1">${hrText('إرسال إلى','Audience')}</label><select id="hr-notify-target" onchange="hrNotificationAudienceChanged()" class="w-full p-3 rounded-xl bg-slate-900 border border-sky-500/30 mb-3"><option value="all">${hrText('الشركة بالكامل','Entire company')}</option><option value="department">${hrText('إدارة كاملة','Department')}</option><option value="employees">${hrText('موظفون محددون','Selected employees')}</option></select><div id="hr-notify-target-fields" class="mb-3"></div><label class="flex items-center gap-3 mb-4 text-sm"><input id="hr-notify-ack" type="checkbox" class="w-5 h-5 accent-sky-500">${hrText('هذا الإشعار يتطلب إقرار الموظف بالاطلاع','Employee acknowledgement required')}</label><button type="button" onclick="hrPreviewNotification()" class="portal-action-btn px-5 py-3 rounded-xl">${hrText('معاينة المستلمين','Preview recipients')}</button> <button type="button" id="hr-notify-send" onclick="hrSendNotification()" class="portal-action-btn px-5 py-3 rounded-xl ml-2" style="background:#0878ad">${hrText('إرسال الإشعار','Send notification')}</button><div id="hr-notify-preview" class="mt-4 text-sm text-slate-300" aria-live="polite"></div><p class="text-xs text-amber-300 mt-3">${hrText('الإشعارات الداخلية تعمل من قاعدة Portal المشتركة؛ لا يلزم حساب ESS إداري منفصل.','Internal notifications use the shared Portal database; no separate ESS admin account is needed.')}</p></div>`;
         hrNotificationMount();
-        if(portalIsAdmin())setTimeout(()=>{essRenderRequestPanel();essPilotSweep().catch(e=>console.warn('Pilot sweep',e));},0);
+        if(portalIsAdmin())setTimeout(()=>{if(hrActivePage!=='notifications'||!d.isConnected||!portalIsAdmin())return;essRenderRequestPanel();essPilotSweep().catch(e=>console.warn('Pilot sweep',e));},0);
     }
     if(typeof lmRenewalMountVisible==='function')lmRenewalMountVisible();
 }
@@ -1725,8 +1726,9 @@ const essPaths = [
 let essRequestUnsubscribers=[];
 let essRequestState={};
 let essRequestErrors={};
+let essRequestGeneration=0,essRequestPending=new Set();
 function essEscape(v){return escapeHtml(String(v??''));}
-function essStopListeners(){essRequestUnsubscribers.forEach(f=>f());essRequestUnsubscribers=[];}
+function essStopListeners(){essRequestGeneration++;essRequestUnsubscribers.forEach(f=>f());essRequestUnsubscribers=[];essRequestState={};essRequestErrors={};essRequestPending.clear();}
 function essRenderRequestPanel(){
  const panel=document.getElementById('ess-request-panel');if(!panel)return;
  if(!portalIsAdmin()) {essStopListeners();panel.textContent=hrText('هذه الصفحة متاحة للإدارة فقط','Admin only');return;}
@@ -1875,12 +1877,13 @@ document.addEventListener('invalid',e=>{if(!e.target?.matches?.('input,select,te
 // Internal notification composer: authorized Portal account and general employee scope.
 let hrSelectedNotificationCodes=new Set();
 let hrNotificationRows=[],hrNotificationUid='',hrNotificationMountSequence=0;
-async function hrNotificationRecipients(access){
- if(portalIsAdmin())return allEmployees.filter(e=>/^\d+$/.test(getEmployeeCode(e)));
+function hrNotificationActive(e){return !!e&&e.portalActive!==false&&!lm23IsArchived(e)&&/^\d+$/.test(getEmployeeCode(e));}
+async function hrNotificationRecipients(access,fresh=false){
+ if(portalIsAdmin())return (fresh?await readEmployeeSources():allEmployees).filter(hrNotificationActive);
  const scope=await lmPortalReadScope(access);
  if(!scope||scope.legacy)throw Error('SCOPE_NOT_ENABLED');
  const rows=await lmPortalReadDirectory(access,scope);
- return Object.entries(rows).map(([code,e])=>({...e,code}));
+ return Object.entries(rows).map(([code,e])=>({...e,code})).filter(e=>e.portalActive===true&&hrNotificationActive(e));
 }
 async function hrNotificationMount(){
  const seq=++hrNotificationMountSequence,uid=portalAuth.currentUser?.uid;
@@ -1920,7 +1923,8 @@ function hrFilterNotificationEmployees(){
  area.querySelectorAll('.hr-recipient-checkbox').forEach(el=>el.addEventListener('change',()=>{if(el.checked)hrSelectedNotificationCodes.add(el.value);else hrSelectedNotificationCodes.delete(el.value);}));
 }
 function hrNotificationCodes(rows,target,department,selected){
- const recipients=target==='all'?rows:target==='department'&&department?rows.filter(e=>String(getEmployeeDept(e)||'').trim()===department):target==='employees'?rows.filter(e=>selected.has(getEmployeeCode(e))):[];
+ const active=rows.filter(hrNotificationActive);
+ const recipients=target==='all'?active:target==='department'&&department?active.filter(e=>String(getEmployeeDept(e)||'').trim()===department):target==='employees'?active.filter(e=>selected.has(getEmployeeCode(e))):[];
  return [...new Set(recipients.map(getEmployeeCode).filter(c=>/^\d+$/.test(c)))];
 }
 function hrNotificationSelection(){
@@ -1951,7 +1955,7 @@ async function hrSendNotification(){
   const ok=await lmDialog(hrText('تأكيد إرسال إشعار داخلي إلى ','Confirm internal notification to ')+codes.length+hrText(' موظف؟',' employees?'),true);
   if(!ok)return;
   const access=await lmPortalRequirePermission('notifications','create');
-  const live=hrNotificationCodes(await hrNotificationRecipients(access),target,department,selected);
+  const live=hrNotificationCodes(await hrNotificationRecipients(access,true),target,department,selected);
   if(portalAuth.currentUser?.uid!==uid||!btn.isConnected||hrActivePage!=='notifications'||live.length!==codes.length||codes.some(c=>!live.includes(c)))throw Error('RECIPIENT_SCOPE_CHANGED');
   const batchId=essDb.ref('notification_audit').push().key;
   const msg={title,body,requiresAcknowledgement:ack,createdAt:firebase.database.ServerValue.TIMESTAMP,senderUid:uid,portalSenderUid:uid,batchId,source:'PORTAL_MANUAL'};
@@ -1959,7 +1963,16 @@ async function hrSendNotification(){
   for(const code of codes)updates['notifications/'+code+'/'+batchId]=msg;
   updates['notification_audit/'+batchId]={...msg,recipientMap:Object.fromEntries(codes.map(code=>[code,true])),recipientCount:codes.length};
   await essDb.ref().update(updates);
-  await lmDialog(hrText('تم حفظ الإشعار داخل ESS لـ ','Internal ESS message saved for ')+codes.length+hrText(' موظف.',' employees.'));
+  // Clear only the successfully sent draft, never a newer draft or a different session.
+  if(portalAuth.currentUser?.uid===uid&&btn.isConnected&&hrActivePage==='notifications'){
+   const titleInput=document.getElementById('hr-notify-title'),bodyInput=document.getElementById('hr-notify-body');
+   if(titleInput?.value.trim()===title&&bodyInput?.value.trim()===body){
+    titleInput.value='';bodyInput.value='';const required=document.getElementById('hr-notify-ack');if(required)required.checked=false;
+    hrSelectedNotificationCodes.clear();hrFilterNotificationEmployees();
+    const preview=document.getElementById('hr-notify-preview');if(preview)preview.textContent='';
+   }
+   await lmDialog(hrText('تم حفظ الإشعار داخل ESS لـ ','Internal ESS message saved for ')+codes.length+hrText(' موظف.',' employees.'));
+  }
  }catch(e){
   const error=String(e.code||e.message||'');
   await lmDialog(error==='RECIPIENT_SCOPE_CHANGED'?hrText('تغير نطاق المستلمين. حدّث الصفحة وراجع الاختيار.','Recipient scope changed. Refresh and review your selection.'):lmPortalPermissionDenied(e)||error==='ACCESS_DENIED'?hrText('تعذر الإرسال: راجع صلاحية إنشاء الإشعارات ونشر أحدث قواعد Firebase. لم تُحفظ أي نسخة من هذه الدفعة.','Sending denied: verify notification create permission and deploy the latest Firebase rules. No copy of this batch was saved.'):hrText('فشل الإرسال: ','Sending failed: ')+error);
@@ -2717,7 +2730,7 @@ function renderRichDashboard(){
 }
 
 // Read-only ESS pending request badge; no new Firebase writes or authentication bypass.
-let lmEssBadgeRefs=[];let lmEssBadgeValues={};let lmEssBadgeErrors=new Set();
+let lmEssBadgeRefs=[];let lmEssBadgeValues={};let lmEssBadgeErrors=new Set();let lmEssBadgeGeneration=0;
 function lmPendingStatus(path,req){const s=String(req?.verificationStatus??req?.status??'').toUpperCase();return path==='attendance_requests'?(s==='PENDING_REVIEW'||s==='HELD'):(s==='PENDING'||s==='PENDING_REVIEW');}
 function lmRefreshNotificationUI(){
  const connected=typeof essPilotReady==='function'&&essPilotReady();
@@ -2769,9 +2782,11 @@ function lmRefreshNotificationUI(){
  if(typeof lmRenewalBell==='function')lmRenewalBell();
 }
 function lmStartESSBadge(){
+ const generation=++lmEssBadgeGeneration,uid=portalAuth.currentUser?.uid;
  lmEssBadgeRefs.forEach(([ref,cb])=>ref.off('value',cb));lmEssBadgeRefs=[];lmEssBadgeValues={};lmEssBadgeErrors.clear();
  if(typeof essPilotReady!=='function'||!essPilotReady()){lmRefreshNotificationUI();return;}
- for(const [path] of essPaths){const ref=essDb.ref(path);const cb=s=>{lmEssBadgeValues[path]=s.val()||{};lmEssBadgeErrors.delete(path);lmRefreshNotificationUI()};ref.on('value',cb,()=>{lmEssBadgeErrors.add(path);lmRefreshNotificationUI()});lmEssBadgeRefs.push([ref,cb]);}
+ const current=()=>generation===lmEssBadgeGeneration&&portalAuth.currentUser?.uid===uid&&essPilotReady();
+ for(const [path] of essPaths){const ref=essDb.ref(path);const cb=s=>{if(!current())return;lmEssBadgeValues[path]=s.val()||{};lmEssBadgeErrors.delete(path);lmRefreshNotificationUI();};ref.on('value',cb,()=>{if(!current())return;delete lmEssBadgeValues[path];lmEssBadgeErrors.add(path);lmRefreshNotificationUI();});lmEssBadgeRefs.push([ref,cb]);}
 }
 essAuth.onAuthStateChanged(()=>lmStartESSBadge());
 
@@ -4483,49 +4498,71 @@ const lmOriginalRenderHRFeature=renderHRFeature;
 renderHRFeature=function(page){lmOriginalRenderHRFeature(page);lmGpsDetach();};
 // Alerts: link to the attendance tab; other ESS requests remain visible here.
 essRenderRequestPanel=function(){
- const panel=document.getElementById('ess-request-panel');if(!panel)return;
+ const panel=document.getElementById('ess-request-panel');if(!panel||hrActivePage!=='notifications'){essStopListeners();return;}
  essStopListeners();
  if(!portalIsAdmin()){panel.textContent=hrText('هذه الصفحة متاحة لمسؤول Portal فقط','Portal admin only');return;}
- panel.innerHTML=`<p class="mb-4 text-sm text-slate-300">${hrText('الطلبات مرتبة من الأقدم للأحدث حسب وقت تقديمها الأصلي. الاعتمادات من نفس السجل، دون نسخ الطلبات.','Requests are ordered oldest first by original submission time. Approvals use the original records.')}</p><div class="flex flex-wrap gap-3 mb-4"><label class="text-sm">${hrText('نوع الطلب','Request type')}<select id="lm-alert-kind" class="hr-feature-input mt-1" onchange="lmUnifiedAlertsDraw()"><option value="">${hrText('جميع الأنواع','All types')}</option>${essPaths.map(([path,ar,en])=>`<option value="${path}">${hrText(ar,en)}</option>`).join('')}</select></label><label class="text-sm">${hrText('الحالة','Status')}<select id="lm-alert-status" class="hr-feature-input mt-1" onchange="lmUnifiedAlertsDraw()"><option value="pending">${hrText('المعلقة','Pending')}</option><option value="all">${hrText('كل الحالات','All statuses')}</option><option value="closed">${hrText('المنتهية','Resolved')}</option></select></label><label class="text-sm">${hrText('بحث بالكود','Search by code')}<input id="lm-alert-code" class="hr-feature-input mt-1" oninput="lmUnifiedAlertsDraw()" placeholder="2"></label></div><div id="ess-requests-content" aria-live="polite"></div>`;
- essRequestState={};essRequestErrors={};
+ panel.innerHTML=`<p class="mb-4 text-sm text-slate-300">${hrText('الطلبات مرتبة من الأقدم للأحدث حسب وقت تقديمها الأصلي. الاعتمادات من نفس السجل، دون نسخ الطلبات.','Requests are ordered oldest first by original submission time. Approvals use the original records.')}</p><div class="flex flex-wrap gap-3 mb-4"><label class="text-sm">${hrText('نوع الطلب','Request type')}<select id="lm-alert-kind" class="hr-feature-input mt-1" onchange="lmUnifiedAlertsDraw(true)"><option value="">${hrText('جميع الأنواع','All types')}</option>${essPaths.map(([path,ar,en])=>`<option value="${path}">${hrText(ar,en)}</option>`).join('')}</select></label><label class="text-sm">${hrText('الحالة','Status')}<select id="lm-alert-status" class="hr-feature-input mt-1" onchange="lmUnifiedAlertsDraw(true)"><option value="pending">${hrText('المعلقة','Pending')}</option><option value="all">${hrText('كل الحالات','All statuses')}</option><option value="closed">${hrText('المنتهية','Resolved')}</option></select></label><label class="text-sm">${hrText('بحث بالاسم أو الكود','Search name or code')}<input id="lm-alert-code" class="hr-feature-input mt-1" oninput="lmUnifiedAlertsDraw(true)" placeholder="—"></label></div><div id="ess-requests-content" aria-live="polite"></div>`;
+ const generation=essRequestGeneration,uid=portalAuth.currentUser?.uid;
+ essRequestPending=new Set(essPaths.map(([path])=>path));
+ const current=()=>generation===essRequestGeneration&&portalIsAdmin()&&portalAuth.currentUser?.uid===uid&&hrActivePage==='notifications'&&panel.isConnected;
  for(const [path] of essPaths){
-  const ref=db.ref(path);const cb=s=>{essRequestState[path]=s.val()||{};delete essRequestErrors[path];lmUnifiedAlertsDraw();};
-  const err=e=>{essRequestErrors[path]=e.code||e.message;lmUnifiedAlertsDraw();};
+  const ref=db.ref(path);const cb=s=>{if(!current())return;essRequestState[path]=s.val()||{};delete essRequestErrors[path];essRequestPending.delete(path);lmUnifiedAlertsDraw();};
+  const err=e=>{if(!current())return;delete essRequestState[path];essRequestErrors[path]=e.code||e.message;essRequestPending.delete(path);lmUnifiedAlertsDraw();};
   ref.on('value',cb,err);essRequestUnsubscribers.push(()=>ref.off('value',cb));
  }
+ lmUnifiedAlertsDraw();
 };
 function lmOpenGpsApproval(id){const section=document.getElementById('lm-gps-review-section');if(!section){showHRPage('attendance');setTimeout(()=>lmOpenGpsApproval(id),180);return;}const attendanceTabs=document.getElementById('hr-attendance-view')?._lmAttendanceTabs;if(attendanceTabs?.shell.isConnected)attendanceTabs.select('gps');section.hidden=false;lmGpsRender();section.scrollIntoView({behavior:'smooth',block:'start'});section.style.scrollMarginTop='20px';const button=[...section.querySelectorAll('button')].find(b=>b.getAttribute('onclick')?.includes("'"+id+"'"));if(button)setTimeout(()=>button.focus({preventScroll:true}),250);}
-function lmUnifiedAlertsDraw(){
- const el=document.getElementById('ess-requests-content');if(!el)return;
- const kind=document.getElementById('lm-alert-kind')?.value||'';
- const codeFilter=(document.getElementById('lm-alert-code')?.value||'').trim();
- const statusFilter=document.getElementById('lm-alert-status')?.value||'pending';
- const alerts=[];
+// Notification requests are a read-only index; decisions stay in their existing modules.
+function lmUnifiedAlertRows(state,kind,query,statusFilter,employees){
+ const q=String(query||'').trim().toLowerCase(),alerts=[],names=new Map((employees||[]).map(e=>[getEmployeeCode(e),getEmployeeName(e)]));
  for(const [path,ar,en] of essPaths){
   if(kind&&kind!==path)continue;
-  for(const [code,byId] of Object.entries(essRequestState[path]||{})){
-   if(codeFilter&&!String(code).includes(codeFilter))continue;
-   for(const [id,r] of Object.entries(byId||{})){
+  for(const [code,byId] of Object.entries(state[path]||{})){
+   if(!byId||typeof byId!=='object')continue;
+   const name=names.get(code)||'';
+   if(q&&!(code+' '+name).toLowerCase().includes(q))continue;
+   for(const [id,r] of Object.entries(byId)){
     if(!r||typeof r!=='object')continue;
     const pending=lmPendingStatus(path,r);
     if(statusFilter==='pending'&&!pending||statusFilter==='closed'&&pending)continue;
+    const raw=Number(r.createdAt||r.timestamp||0),time=Number.isFinite(raw)&&raw>0&&Number.isFinite(new Date(raw).getTime())?raw:0;
     const status=String(r.verificationStatus||r.status||'—');
-    alerts.push({path,code,id,r,pending,status,label:hrText(ar,en),time:Number(r.createdAt||r.timestamp||0)});
+    alerts.push({path,code,id,name,pending,status,label:hrText(ar,en),time});
    }
   }
  }
- alerts.sort((a,b)=>a.time-b.time||a.code.localeCompare(b.code)||a.id.localeCompare(b.id));
- const errors=Object.entries(essRequestErrors);
- const warning=errors.length?`<p class="text-amber-300 mb-3">${hrText('تعذر قراءة بعض المسارات','Some paths could not be read')}: ${errors.map(([p,e])=>escapeHtml(p+': '+e)).join('، ')}</p>`:'';
+ return alerts.sort((a,b)=>a.time-b.time||a.code.localeCompare(b.code)||a.id.localeCompare(b.id));
+}
+function lmUnifiedAlertsPage(rows,page,size=100){
+ const pages=Math.max(1,Math.ceil(rows.length/size)),n=Math.min(pages,Math.max(1,Math.trunc(Number(page)||1))),start=(n-1)*size;
+ return {n,pages,start,end:Math.min(start+size,rows.length),rows:rows.slice(start,start+size)};
+}
+function lmUnifiedAlertsDraw(reset=false){
+ const el=document.getElementById('ess-requests-content');if(!el||!portalIsAdmin()||hrActivePage!=='notifications')return;
+ const kind=document.getElementById('lm-alert-kind')?.value||'',query=document.getElementById('lm-alert-code')?.value||'',statusFilter=document.getElementById('lm-alert-status')?.value||'pending';
+ const alerts=lmUnifiedAlertRows(essRequestState,kind,query,statusFilter,allEmployees),page=lmUnifiedAlertsPage(alerts,reset?1:el.dataset.page);el.dataset.page=String(page.n);
+ const errors=Object.entries(essRequestErrors),loading=essRequestPending.size>0;
+ const warning=errors.length?`<p class="text-amber-300 mb-3">${hrText('تعذر قراءة بعض المسارات؛ القائمة غير مكتملة','Some paths failed; list is incomplete')}: ${errors.map(([p,e])=>escapeHtml(p+': '+e)).join('، ')} <button type="button" class="portal-ghost-btn" data-alert-retry>${hrText('إعادة المحاولة','Retry')}</button></p>`:'';
+ const wait=loading?`<p class="text-slate-300 mb-3">${hrText('جاري تحميل الطلبات...','Loading requests...')}</p>`:'';
  const pageFor={permission_requests:'permissions',leave_requests:'leave-balances',loan_requests:'service-center',mission_requests:'missions',suggestions_and_complaints:'complaints',attendance_requests:'attendance'};
- const dateFormat=new Intl.DateTimeFormat(currentLang==='ar'?'ar-EG':'en-GB',{dateStyle:'medium',timeStyle:'short'});
- const rows=alerts.slice(0,100).map((a,i)=>{
+ const dateFormat=new Intl.DateTimeFormat(currentLang==='ar'?'ar-EG':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Cairo'});
+ const rows=page.rows.map((a,i)=>{
   const date=a.time>0?dateFormat.format(new Date(a.time)):hrText('وقت غير مسجل','No timestamp');
-  const destination=pageFor[a.path]||'notifications';
-  const action=a.path==='attendance_requests'?`<button type="button" class="portal-action-btn px-3 py-1" onclick="lmOpenGpsApproval('${escapeHtml(a.id)}')">${a.pending?hrText('مراجعة واعتماد','Review & approve'):hrText('فتح سجل البصمة','Open punch record')}</button>`:`<button type="button" class="portal-ghost-btn px-3 py-1" onclick="showHRPage('${destination}')">${hrText('فتح التاب المختص','Open module')}</button>`;
-  return `<tr class="border-b border-slate-700/40"><td class="p-3">${i+1}</td><td class="p-3">${escapeHtml(a.label)}</td><td class="p-3">${escapeHtml(a.code)}</td><td class="p-3" dir="auto">${escapeHtml(date)}</td><td class="p-3">${escapeHtml(a.status)}</td><td class="p-3">${action}</td></tr>`;
+  const title=a.path==='attendance_requests'?(a.pending?hrText('مراجعة واعتماد','Review & approve'):hrText('فتح سجل البصمة','Open punch record')):hrText('فتح التاب المختص','Open module');
+  const action=`<button type="button" class="portal-ghost-btn px-3 py-1" data-alert-open="${i}">${title}</button>`;
+  return `<tr class="border-b border-slate-700/40"><td class="p-3">${page.start+i+1}</td><td class="p-3">${escapeHtml(a.label)}</td><td class="p-3">${escapeHtml(a.name?a.name+' — '+a.code:a.code)}</td><td class="p-3" dir="auto">${escapeHtml(date)}</td><td class="p-3">${escapeHtml(a.status)}</td><td class="p-3">${action}</td></tr>`;
  }).join('');
- el.innerHTML=warning+`<p class="text-sm mb-3">${statusFilter==='pending'?hrText('طلبات معلقة','Pending requests'):hrText('السجلات المطابقة','Matching records')}: <strong>${alerts.length}</strong>${alerts.length>100?' — '+hrText('عرض أول 100','Showing first 100'):''}</p>`+(alerts.length?`<div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr>${[hrText('الترتيب','Order'),hrText('النوع','Type'),hrText('الموظف','Employee'),hrText('وقت التقديم','Submitted at'),hrText('الحالة','Status'),hrText('الإجراء','Action')].map(x=>`<th class="p-3 text-start border-b border-slate-600">${x}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`:`<p class="text-slate-400">${hrText('لا توجد سجلات مطابقة','No matching records')}</p>`);
+ const pagination=page.pages>1?`<div class="flex flex-wrap items-center justify-center gap-3 mt-4"><button type="button" class="portal-ghost-btn" data-alert-prev ${page.n===1?'disabled':''}>${hrText('السابق','Previous')}</button><span>${page.n} / ${page.pages}</span><button type="button" class="portal-ghost-btn" data-alert-next ${page.n===page.pages?'disabled':''}>${hrText('التالي','Next')}</button></div>`:'';
+ el.innerHTML=warning+wait+`<p class="text-sm mb-3">${statusFilter==='pending'?hrText('طلبات معلقة','Pending requests'):hrText('السجلات المطابقة','Matching records')}: <strong>${alerts.length}</strong>${alerts.length?' — '+hrText('عرض','Showing')+' '+(page.start+1)+'–'+page.end:''}</p>`+(alerts.length?`<div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr>${[hrText('الترتيب','Order'),hrText('النوع','Type'),hrText('الموظف','Employee'),hrText('وقت التقديم','Submitted at'),hrText('الحالة','Status'),hrText('الإجراء','Action')].map(x=>`<th class="p-3 text-start border-b border-slate-600">${x}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`+pagination:(!loading&&!errors.length?`<p class="text-slate-400">${hrText('لا توجد سجلات مطابقة','No matching records')}</p>`:''));
+ el.querySelector('[data-alert-retry]')?.addEventListener('click',()=>essRenderRequestPanel());
+ el.querySelector('[data-alert-prev]')?.addEventListener('click',()=>{el.dataset.page=String(page.n-1);lmUnifiedAlertsDraw();});
+ el.querySelector('[data-alert-next]')?.addEventListener('click',()=>{el.dataset.page=String(page.n+1);lmUnifiedAlertsDraw();});
+ for(const button of el.querySelectorAll('[data-alert-open]'))button.onclick=()=>{
+  if(!portalIsAdmin()||hrActivePage!=='notifications'||!button.isConnected)return;
+  const a=page.rows[Number(button.dataset.alertOpen)];if(!a)return;
+  if(a.path==='attendance_requests')lmOpenGpsApproval(a.id);else showHRPage(pageFor[a.path]||'notifications');
+ };
 }
 
 
