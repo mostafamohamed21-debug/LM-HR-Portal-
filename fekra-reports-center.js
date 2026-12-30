@@ -10,6 +10,46 @@
  const status=(card)=>{const p=element('p','text-sm mt-3');p.setAttribute('role','status');card.append(p);return p;};
  const note=(card,ar,en)=>card.append(element('p','text-sm text-slate-400 mb-3',t(ar,en)));
  const select=(page,key)=>document.querySelector('#hr-'+page+'-view > .lm-ut-shell')?._lmUnifiedTabs?.select(key);
+ // Return navigation is session-bound and exists only for visits started by the report center.
+ let returnContext=null,returnObserver=null;
+ function clearReturn(){
+  returnContext=null;returnObserver?.disconnect();returnObserver=null;
+  document.querySelectorAll('[data-fekra-report-return]').forEach(n=>n.remove());
+ }
+ function mountReturn(){
+  const c=returnContext;if(!c)return;
+  if(hrActivePage!==c.page||portalAuth.currentUser?.uid!==c.uid){clearReturn();return;}
+  const hosts=c.page==='employees'?['employees-list-view','employee-profile-view'].map(id=>document.getElementById(id)):[document.getElementById('hr-'+c.page+'-view')];
+  if(c.page==='leave-balances')hosts.push(document.querySelector('#lm12-settlement-report .lm12-actions'));
+  for(const host of hosts){
+   if(!host||host.querySelector(':scope > [data-fekra-report-return]'))continue;
+   const back=button(t('العودة إلى مركز التقارير','Back to reports center'),async()=>{
+    if(returnContext!==c||hrActivePage!==c.page||portalAuth.currentUser?.uid!==c.uid)return;
+    back.disabled=true;
+    try{
+     if((await lmPortalRequirePermission('reports','view')).uid!==c.uid||returnContext!==c||hrActivePage!==c.page||portalAuth.currentUser?.uid!==c.uid)throw Error('ACCESS_DENIED');
+     // Preserve the existing navigation and unsaved-changes guard.
+     showHRPage('reports');
+     if(hrActivePage==='reports'&&portalAuth.currentUser?.uid===c.uid){
+      if(c.page==='leave-balances'&&document.getElementById('lm12-settlement-report'))lm12Close();
+      clearReturn();select('reports',c.key);
+     }
+    }catch(_){if(returnContext===c&&portalAuth.currentUser?.uid===c.uid)void lmDialog(t('لم يعد مركز التقارير متاحًا ضمن صلاحيات الحساب.','Reports center is no longer available to this account.'));}
+    finally{if(back.isConnected)back.disabled=false;}
+   });
+   const bar=element('div','flex flex-wrap gap-2'+(host.matches('.lm12-actions')?'':' mb-3'));bar.dataset.fekraReportReturn='';bar.append(back);host.prepend(bar);
+  }
+ }
+ function rememberReturn(page,uid,key){
+  clearReturn();returnContext={page,uid,key};mountReturn();
+  // Some operational reports render asynchronously or replace their own popup.
+  // Watch only while the originating report visit is active.
+  if(returnContext){returnObserver=new MutationObserver(mountReturn);returnObserver.observe(document.body,{childList:true,subtree:true});}
+ }
+ if(typeof renderHRWorkspace==='function'){
+  const render=renderHRWorkspace;
+  renderHRWorkspace=function(){const result=render();mountReturn();return result;};
+ }
  async function permission(module,uid,action='view'){
   if((await lmPortalRequirePermission('reports',action)).uid!==uid||(await lmPortalRequirePermission(module,'view')).uid!==uid)throw Error('ACCESS_DENIED');
  }
@@ -23,7 +63,8 @@
     if(!current(card,uid,lang)||admin&&!portalIsAdmin())return;
     showHRPage(page);
     if(hrActivePage!==page||portalAuth.currentUser?.uid!==uid)return;
-    onOpen?.();
+    rememberReturn(page,uid,'report-'+card.dataset.lmReportGroup);
+    onOpen?.();mountReturn();
    }catch(_){if(current(card,uid,lang))msg.textContent=t('تعذر فتح التقرير أو تغيرت الصلاحيات.','Unable to open report or permissions changed.');}
    finally{if(b.isConnected)b.disabled=false;}
   });box.append(b);return true;

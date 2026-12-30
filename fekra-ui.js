@@ -2,7 +2,7 @@
 (function(global){
  'use strict';
  const doc=global.document;
- const closed='#hr-dashboard-view,#employees-list-view,#employee-profile-view,#hr-payroll-view,#hr-notifications-view,#hr-attendance-view,#hr-administrative-decisions-view,#hr-disciplinary-view,#hr-reports-view,#gate,#add-employee-modal,#confirm-modal,#fahd-dialog,.fahd-create-workspace,.lm-tools-dialog,.lm-disc-dialog,.fekra-sr,.lm25-modal,[role="dialog"],dialog';
+ const closed='#hr-dashboard-view,#employees-list-view,#employee-profile-view,#hr-payroll-view,#hr-notifications-view,#hr-attendance-view,#hr-administrative-decisions-view,#hr-disciplinary-view,#hr-reports-view,#hr-leave-balances-view,#lm12-settlement-report,.lm15-legacy-overlay,#gate,#add-employee-modal,#confirm-modal,#fahd-dialog,.fahd-create-workspace,.lm-tools-dialog,.lm-disc-dialog,.fekra-sr,.lm25-modal,[role="dialog"],dialog';
  const standard='.portal-action-btn,.portal-ghost-btn,.portal-danger-btn,.lm-disc-btn,.lm-pw-btn,.lm-tool-btn,.fekra-sr-primary';
  const clean=s=>String(s||'').normalize('NFKC').replace(/[\u064b-\u065f\u0670\u0640]/g,'').replace(/^[\s✓✔✕×+−•]+/,'').trim().toLowerCase();
  // Intentionally use action verbs, not colors or status badges; never infer from "pending approval".
