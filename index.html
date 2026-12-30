@@ -392,6 +392,36 @@ body > div.flex.flex-1.overflow-hidden > main { box-sizing:border-box; overflow-
 .hr-feature-table{width:100%;border-collapse:collapse;font-size:13px}
 .hr-feature-table th,.hr-feature-table td{padding:12px;text-align:start;border-bottom:1px solid rgba(56,189,248,.14)}
 .hr-feature-input{width:100%;background:#081529;border:1px solid #24607d;border-radius:10px;padding:12px;color:#e2e8f0}
+
+/* Disciplinary review controls: shared across the HR register and payroll. */
+.lm-disc-btn,.lm-disc-incidents .lm-pw-btn{appearance:none;box-sizing:border-box;display:inline-flex;justify-content:center;align-items:center;gap:7px;min-height:40px;padding:9px 15px;border:1px solid #386a87;border-radius:11px;background:#142a40;color:#d5efff;font:inherit;font-size:13px;font-weight:700;line-height:1.35;white-space:nowrap;cursor:pointer;transition:background .16s,box-shadow .16s,transform .16s}
+.lm-disc-btn--primary{background:linear-gradient(135deg,#167aa8,#096b9c);border-color:#47bbef;color:#fff;box-shadow:0 5px 16px #0284c72b}
+.lm-disc-btn--danger{background:#46232d;border-color:#a84d58;color:#ffd4d8}
+.lm-disc-btn:hover:not(:disabled),.lm-disc-incidents .lm-pw-btn:hover:not(:disabled){filter:brightness(1.17);transform:translateY(-1px)}
+.lm-disc-btn:disabled,.lm-disc-incidents .lm-pw-btn:disabled{opacity:.48;cursor:not-allowed}
+.lm-disc-btn:focus-visible,.lm-disc-dialog :is(input,select,textarea):focus-visible{outline:2px solid #7dd3fc;outline-offset:2px}
+.lm-disc-incidents{display:grid;gap:12px;min-width:0}.lm-disc-incidents h3{margin:0;color:#7dd3fc;font-size:16px}.lm-disc-toolbar,.lm-disc-incidents .lm-effects-pager,.lm-disc-incidents .lm-pw-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;justify-content:space-between}
+.lm-disc-toolbar input[type=search]{width:min(320px,100%)}.lm-disc-incidents .lm-effects-check,.lm-disc-incidents .lm-effects-size{display:flex;align-items:center;gap:8px;white-space:nowrap}.lm-disc-incidents .lm-effects-size select{width:auto;padding:7px 10px}.lm-disc-table{overflow:auto;border:1px solid #294a62;border-radius:12px}.lm-disc-table th{background:#122a42;color:#bde8ff}.lm-disc-table td:last-child{text-align:center;white-space:nowrap}
+.lm-disc-dialog{--disc-bg:#102034;--disc-border:#315571;--disc-card:#132c45;--disc-muted:#a7c5da;position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(680px,calc(100vw - 28px));max-width:calc(100vw - 28px);max-height:calc(100vh - 28px);max-height:calc(100dvh - 28px);padding:0!important;border:1px solid #34789c;border-radius:20px;background:var(--disc-bg);color:#e6f4ff;box-shadow:0 24px 85px #000a;font-family:inherit;text-align:start;overflow:hidden}
+.lm-disc-dialog[open]{display:flex;flex-direction:column;animation:lmDiscIn .18s ease-out}.lm-disc-dialog::backdrop{background:#020916b8;backdrop-filter:blur(4px)}
+@keyframes lmDiscIn{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:none}}
+.lm-disc-dialog-head,.lm-disc-dialog-foot{padding:17px 22px;flex:none;background:var(--disc-bg)}.lm-disc-dialog-head{border-bottom:1px solid var(--disc-border);background:linear-gradient(110deg,var(--disc-card),var(--disc-bg))}.lm-disc-dialog-head h2{margin:0;color:#75d5ff;font-size:19px;font-weight:800;line-height:1.5}
+.lm-disc-dialog-body{padding:20px 22px;display:flex;flex-direction:column;gap:16px;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.lm-disc-summary,.lm-disc-history,.lm-disc-metric{padding:14px;border:1px solid var(--disc-border);border-radius:13px;background:var(--disc-card);min-width:0;overflow-wrap:anywhere}
+.lm-disc-summary{display:grid;gap:8px}.lm-disc-summary>strong{font-size:16px;color:inherit}.lm-disc-dialog p{margin:0;line-height:1.65}.lm-disc-muted,.lm-disc-metric>span{color:var(--disc-muted);font-size:13px}.lm-disc-note{white-space:pre-wrap;font-size:13px}.lm-disc-history{font-size:13px;line-height:1.75}
+.lm-disc-metrics,.lm-disc-review-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.lm-disc-review-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}.lm-disc-metric{display:flex;flex-direction:column;justify-content:center;gap:5px}.lm-disc-metric>strong{font-size:20px;color:#79d9ff;line-height:1.3}.lm-disc-field{display:flex;flex-direction:column;gap:8px;min-width:0;font-size:13px;font-weight:650;line-height:1.65}
+.lm-disc-dialog .hr-feature-input{box-sizing:border-box!important;width:100%!important;margin:0!important;min-height:46px;padding:11px 13px!important;background:#09192b;border:1px solid var(--disc-border);border-radius:10px;color:inherit;font:inherit;line-height:1.5}.lm-disc-dialog textarea.hr-feature-input{min-height:104px;resize:vertical}.lm-disc-dialog select.hr-feature-input{max-width:100%;text-overflow:ellipsis}.lm-disc-dialog .hr-feature-input:disabled{opacity:.75}
+.lm-disc-dialog-foot{border-top:1px solid var(--disc-border)}.lm-disc-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end}.lm-disc-actions .lm-disc-btn{min-height:44px}.lm-disc-feedback{font-size:13px;color:#fbbf70;overflow-wrap:anywhere}.lm-disc-feedback:not(:empty){margin-bottom:10px}
+body.light-theme .lm-disc-dialog,body[data-theme="light"] .lm-disc-dialog{--disc-bg:#fff;--disc-card:#edf6fc;--disc-border:#c2dcea;--disc-muted:#44627b;color:#14334b}
+body.light-theme .lm-disc-dialog :is(h2,.lm-disc-metric>strong),body[data-theme="light"] .lm-disc-dialog :is(h2,.lm-disc-metric>strong){color:#076b9f}
+body.light-theme .lm-disc-dialog .hr-feature-input,body[data-theme="light"] .lm-disc-dialog .hr-feature-input{background:#fff;color:#14334b}
+body.light-theme .lm-disc-dialog .lm-disc-feedback,body[data-theme="light"] .lm-disc-dialog .lm-disc-feedback{color:#964c14}
+body.light-theme .lm-disc-btn--secondary,body[data-theme="light"] .lm-disc-btn--secondary{background:#eaf4fa;color:#1b5678;border-color:#a8cbde}
+body.light-theme .lm-disc-btn--danger,body[data-theme="light"] .lm-disc-btn--danger{background:#fff0f0;color:#9b2834;border-color:#d99ba0}
+body.light-theme .lm-disc-incidents h3,body[data-theme="light"] .lm-disc-incidents h3{color:#126d9d}body.light-theme .lm-disc-table th,body[data-theme="light"] .lm-disc-table th{background:#eaf4fa;color:#185477}
+@media(max-width:520px){.lm-disc-dialog-head,.lm-disc-dialog-foot{padding:14px}.lm-disc-dialog-body{padding:14px;gap:12px}.lm-disc-actions .lm-disc-btn{flex:1 1 auto}.lm-disc-metric{padding:10px}.lm-disc-metric>strong{font-size:17px}.lm-disc-metric>span{font-size:11px}.lm-disc-toolbar input[type=search]{width:100%}.lm-disc-dialog-head h2{font-size:17px}}
+@media(prefers-reduced-motion:reduce){.lm-disc-dialog[open]{animation:none}.lm-disc-btn{transition:none}}
+
     
 /* FAHD1 v8 unified native employee profile */
 #employee-profile-view{display:none}
@@ -1407,7 +1437,7 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
     <link rel="stylesheet" href="fekra-personnel.css?v=20261229-v1">
     <script src="fekra-renewals.js?v=20261229-v2"></script>
     <script src="fekra-personnel.js?v=20261229-v1"></script>
-    <script src="fekra-security-report.js?v=20261229-v1"></script><script src="fekra-decision-delivery.js?v=20261230-v1"></script><script src="app.js?v=20261230-discipline-labels-v1"></script>
+    <script src="fekra-security-report.js?v=20261229-v1"></script><script src="fekra-decision-delivery.js?v=20261230-v1"></script><script src="app.js?v=20261230-discipline-ui-v2"></script>
     <script src="payroll-closing-reports.js?v=20261224-auto-reports-v1"></script>
     <script src="hr-effects-review.js?v=20261229-tools-v2"></script>
     <script src="payroll-reports.js?v=20261229-report-clean-v4"></script>
