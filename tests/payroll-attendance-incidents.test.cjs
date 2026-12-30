@@ -51,8 +51,8 @@ test('manual, rejected or approved matching incidents suppress duplicate creatio
  assert.equal(data(c,31,[],{'129':{manual:{date:day,clause:'2-أ',group:1,status:'Approved'}}}).state,'PROPOSED');
  assert.equal(data(c,31,[],{'128':{manual:{date:day,clause:'6',group:1,status:'Approved'}}}).state,'PROPOSED');
 });
-function submissionFixture({frozen=false,stale=false,existing=false,committed=true,admin=true}={}){
- const c=make(),x=data(c,31);let writes=[],refresh=0,reads=[];
+function submissionFixture({frozen=false,stale=false,existing=false,committed=true,admin=true,minutes=31}={}){
+ const c=make(),x=data(c,minutes);let writes=[],refresh=0,reads=[];
  const stored=existing?{manual:{date:day,group:1,clause:'2-أ',status:'Approved'}}:{};
  Object.assign(c,{lmPortalRequirePermission:async()=>({uid:'u'}),portalIsAdmin:()=>admin,portalAuth:{currentUser:{uid:'u'}},lmPayrollState:{month:'2027-01'},
   lmPayLinkAttendance:async()=>({attendanceIncidents:[stale?{...x,minutes:32}:x]}),lmPayAutoSchedule:()=>refresh++,firebase:{database:{ServerValue:{TIMESTAMP:123}}},
@@ -134,4 +134,34 @@ test('HR register reuses existing detector and writes only pending after live ve
  assert.equal(await a.c.lmPaySubmitAttendanceIncident(period.id,a.x,'2-أ','Verified',{fromDiscipline:true}),true);
  assert.equal(a.writes[0].v.status,'Pending');
  assert.match(app,/lmPayRenderAttendanceIncidents\(auto,link,names,\{fromDiscipline:true/);
+});
+
+test('long delay can request all three exceptions; no invented sanction, no immediate waiver',async()=>{
+ for(const exceptionKind of ['manager','humanitarian','force_majeure']){
+  const h=submissionFixture({minutes:75});
+  assert.equal(h.x.state,'ATTENDANCE_REVIEW');
+  await h.c.lmPaySubmitAttendanceIncident(period.id,h.x,'EXCEPTION','Manager reference / documented excuse',{exceptionKind});
+  const v=h.writes[0].v;
+  assert.equal(v.status,'Pending');assert.equal(v.clause,'EXCEPTION');assert.equal(v.sanction,undefined);assert.equal(h.c.lmDiscExceptionRequest(v),exceptionKind);
+  const r=data(h.c,75,[],{128:{[h.x.id]:v}});assert.equal(r.state,'EXISTING');assert.equal(r.waiveLate,false);
+ }
+ for(const opts of [{frozen:true},{stale:true},{existing:true},{admin:false}]){
+  const h=submissionFixture({minutes:75,...opts});await assert.rejects(h.c.lmPaySubmitAttendanceIncident(period.id,h.x,'EXCEPTION','Reason',{exceptionKind:'manager'}));assert.equal(h.writes.length,0);
+ }
+ const h=submissionFixture({minutes:75});await assert.rejects(h.c.lmPaySubmitAttendanceIncident(period.id,h.x,'EXCEPTION','',{exceptionKind:'manager'}));await assert.rejects(h.c.lmPaySubmitAttendanceIncident(period.id,h.x,'EXCEPTION','Reason',{exceptionKind:'bogus'}));
+});
+test('reviewed exception scope preserves actual evidence and only explicit verified late-time waiver changes deduction',()=>{
+ const c=make(),id='attendance_'+day+'_late_arrival',ev=new Map([[key(),75]]);
+ const v={code:'128',date:day,clause:'EXCEPTION',group:1,status:'Rejected',reviewUid:'reviewer',reviewAt:123,notes:'ATTENDANCE_EXCEPTION_V1:manager\nAttendance / الحضور: فعلي 75 د؛ مأذون 0 د؛ مدة المخالفة 75 د. manager reference'};
+ for(const scope of ['discipline','late_time']){
+  const record={...v,reviewReason:'ATTENDANCE_EXCEPTION_APPROVED_V1:manager:'+scope+'\nDocumented'};
+  const records={128:{[id]:record}},r=data(c,75,[],records);
+  assert.equal(r.state,'EXCEPTION_APPROVED');assert.equal(r.actual,75);assert.equal(r.minutes,75);assert.equal(r.waiveLate,scope==='late_time');
+  assert.equal(c.lmPayAttendanceLateness(ev,[r],{})['128'].minutes,scope==='late_time'?0:75);
+  const changed=data(c,76,[],records);assert.equal(changed.state,'EXCEPTION_REVIEW');assert.equal(changed.waiveLate,false);
+  assert.equal(data(c,75,[permit({status:'Pending'})],records).waiveLate,false);
+  assert.equal(data(c,75,[],{128:{[id]:record,manual:{date:day,group:1,clause:'2-أ',status:'Approved'}}}).waiveLate,false);
+  assert.equal(data(c,75,[],{128:{[id]:{...record,reviewUid:''}}}).waiveLate,false);
+  assert.equal(data(c,75,[],{129:{[id]:record}}).waiveLate,false);
+ }
 });
