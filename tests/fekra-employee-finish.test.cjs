@@ -5,7 +5,7 @@ const cut=(a,b)=>app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a)+a.length)
 const rows=[{code:'1',name:'One',hr_five_percent:{enabled:true}},{code:'2',name:'Manager',hr_five_percent:{enabled:true}},{code:'3',name:'Three',hr_five_percent:{enabled:false}},{code:'4',name:'Four'},{code:'5',name:'Director',hr_five_percent:{enabled:true}},{code:'6',name:'Archived',archived:true,hr_five_percent:{enabled:true}}];
 function harness(){
  let mode='',chosen,exported,printed,err=[],deny=false,access={role:'admin',uid:'u'},writeCalls=0;
- const context={Set,allEmployees:rows,currentLang:'en',hrActivePage:'employees',activeEmployeeCode:null,portalAuth:{currentUser:{uid:'u'}},portalIsAdmin:()=>true,lmPortalIsDirector:a=>a.role==='commercial_technical_director'&&a.status==='Active',getEmployeeCode:e=>e.code,getEmployeeName:e=>e.name,getField:()=>'',lm23IsArchived:e=>!!e.archived,document:{getElementById:id=>id==='lm-filter-disability'?{value:mode}:null},lmFilterSpecs:[],lmFilteredEmployeeRows:null,lm23ShowArchive:false,lmAppliedSearchQuery:'',lmPrintAccess:async()=>access,lmPrintSameAccess:(a,b)=>a===b,lmPrintView:()=>true,readEmployeeSources:async()=>rows,lmPrintColumns:()=>[{id:'code',label:'Code',read:e=>e.code},{id:'name',label:'Name',read:e=>e.name}],lmPrintPicker:(a,b,c,d,fn,opts)=>{chosen={fn,opts}},lmPrintOpen:()=>({}),lmPrintShow:(w,t,p)=>{printed=p[0]},
+ const context={Set,allEmployees:rows,currentLang:'en',hrActivePage:'employees',activeEmployeeCode:null,portalAuth:{currentUser:{uid:'u'}},portalIsAdmin:()=>true,lmPortalIsDirector:a=>a.role==='commercial_technical_director'&&a.status==='Active',getEmployeeCode:e=>e.code,getEmployeeName:e=>e.name,getField:()=>'',lm23IsArchived:e=>!!e.archived,document:{getElementById:id=>id==='lm-filter-disability'?{value:mode}:null},lmFilterSpecs:[],lmFilteredEmployeeRows:null,lm23ShowArchive:false,lmAppliedSearchQuery:'',lmPrintAccess:async()=>access,lmPrintSameAccess:(a,b)=>a===b,lmPrintView:()=>true,readEmployeeSources:async()=>rows,lmPrintColumns:()=>[{id:'code',label:'Code',read:e=>e.code},{id:'name',label:'Name',read:e=>e.name},{id:'five-percent',label:'Disability',read:e=>e.hr_five_percent?.enabled===true?'Yes':'No'}],lmPrintPicker:(a,b,c,d,fn,opts)=>{chosen={fn,opts}},lmPrintOpen:()=>({}),lmPrintShow:(w,t,p)=>{printed=p[0]},
  lmPrintColumnGroups:c=>[c],lmPrintError:(w,e)=>err.push(e.message),hrText:(a,b)=>b,lmDialog:async x=>err.push(x),showToast:()=>{},db:{ref:path=>({once:async()=>{if(deny)throw Error('DENIED');return {val:()=>path==='director_manager_roster'?{'2':true}:path==='portal_access'?{d:{role:'commercial_technical_director',status:'Active',code:'5'}}:null}},set:()=>writeCalls++})},window:{XLSX:true},XLSX:{utils:{aoa_to_sheet:g=>({g}),book_new:()=>({}),book_append_sheet:(b,s)=>b.sheet=s},writeFile:(b,n)=>exported={b,n}}};
  vm.createContext(context);
  vm.runInContext(cut('function lmFilteredEmployeeRows(records)','function filterEmployees()')+cut('function lmExportCell(value)','function lmExportFilteredEmployees()')+cut('function lmExportFilteredEmployees()','/* Employee reports:')+cut('function lmEmployeeReportRows(','function renderTable('),context);
@@ -19,6 +19,21 @@ test('print and Excel share selected columns, scope, disability filter and appro
  const h=harness();h.mode('yes');h.open('excel');assert.equal(h.result().chosen.opts.allowExclude,true);await h.run(['name'],true);
  assert.equal(h.result().exported.n.endsWith('.xlsx'),true);assert.equal(JSON.stringify(h.result().exported.b.sheet.g),JSON.stringify([['Name'],['One']]));
  h.open('print');await h.run(['code','name'],true);assert.equal(JSON.stringify(h.result().printed.rows),JSON.stringify([['1','One']]));assert.equal(h.result().writeCalls,0);
+});
+test('selecting disability in report picker filters both Excel and print without using the page filter',async()=>{
+ const h=harness();h.open('excel');await h.run(['name','five-percent'],false);
+ assert.equal(JSON.stringify(h.result().exported.b.sheet.g),JSON.stringify([['Name','Disability'],['One','Yes'],['Manager','Yes'],['Director','Yes']]));
+ h.open('print');await h.run(['name','five-percent'],true);
+ assert.equal(JSON.stringify(h.result().printed.rows),JSON.stringify([['One','Yes']]));
+ h.open('print');await h.run(['code'],false);
+ assert.equal(JSON.stringify(h.result().printed.rows),JSON.stringify([['1'],['2'],['3'],['4'],['5']]));
+ assert.equal(h.result().writeCalls,0);
+});
+test('disability selection intersects existing filters and never falls back to unregistered employees',async()=>{
+ const h=harness();h.mode('no');h.open('excel');await h.run(['name','five-percent'],false);
+ assert.equal(h.result().exported,undefined);assert.match(h.result().err.join(),/No results/);
+ const j=harness();j.ctx.lm23ShowArchive=true;j.open('print');await j.run(['code','five-percent'],false);
+ assert.equal(JSON.stringify(j.result().printed.rows),JSON.stringify([['6','Yes']]));
 });
 test('denied roster or changed account fails without exporting unfiltered rows',async()=>{
  const h=harness();h.open('excel');h.deny();await h.run(['name'],true);assert.equal(h.result().exported,undefined);assert.match(h.result().err.join(),/DENIED/);

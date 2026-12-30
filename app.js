@@ -1083,8 +1083,8 @@ function lmPrintEmployeeStatus(emp){
  });
 }
 // Same scope, filters and selectable columns for Excel and print; manager roster is authoritative.
-function lmEmployeeReportRows(records,codes,excluded=new Set()){
- return lmFilteredEmployeeRows(records).filter(e=>codes.has(String(getEmployeeCode(e)))&&!excluded.has(String(getEmployeeCode(e))));
+function lmEmployeeReportRows(records,codes,excluded=new Set(),disabilityOnly=false){
+ return lmFilteredEmployeeRows(records).filter(e=>codes.has(String(getEmployeeCode(e)))&&!excluded.has(String(getEmployeeCode(e)))&&(!disabilityOnly||e.hr_five_percent?.enabled===true));
 }
 async function lmEmployeeReportManagerCodes(records,access){
  if(access.role==='admin'){
@@ -1112,13 +1112,13 @@ function lmOpenEmployeeReportPicker(mode='print'){
  if(!lmPrintView(current,'employees'))return;
  const lang=currentLang,options=lmPrintColumns(initial,current,lang),uid=portalAuth.currentUser?.uid,codes=new Set(initial.map(e=>String(getEmployeeCode(e))));
  const valid=()=>portalAuth.currentUser?.uid===uid&&currentLang===lang&&hrActivePage==='employees'&&activeEmployeeCode===null;
- lmPrintPicker(excel?hrText('تصدير تقرير الموظفين إلى Excel','Export employee report to Excel'):hrText('طباعة تقرير الموظفين','Print employee report'),hrText('اختر الأعمدة المطلوبة من نتائج الفلتر الحالية. عدد الموظفين: ','Select columns from the current filtered results. Employees: ')+initial.length,options,options.slice(0,5).map(c=>c.id),async(ids,save,close,exclude)=>{
+ lmPrintPicker(excel?hrText('تصدير تقرير الموظفين إلى Excel','Export employee report to Excel'):hrText('طباعة تقرير الموظفين','Print employee report'),hrText('اختر الأعمدة المطلوبة من نتائج الفلتر الحالية. عدد الموظفين: ','Select columns from the current filtered results. Employees: ')+initial.length+' — '+hrText('اختيار ذوي الإعاقة (نسبة 5%) يعرض المسجلين فقط.','Selecting Disability (5% category) includes registered employees only.'),options,options.slice(0,5).map(c=>c.id),async(ids,save,close,exclude)=>{
   if(!valid()){await lmDialog(hrText('تغيرت الصفحة أو اللغة أو الحساب؛ أعد فتح التقرير','Page, language or account changed; reopen the report'));return;}
   const w=excel?null:lmPrintOpen();if(!excel&&!w)return;save.disabled=true;
   try{
    const before=await lmPrintAccess(),source=await readEmployeeSources(),candidates=lmEmployeeReportRows(source,codes);
    const excluded=exclude?await lmEmployeeReportManagerCodes(candidates,before):new Set();
-   const fresh=lmEmployeeReportRows(source,codes,excluded);
+   const disabilityOnly=ids.includes('five-percent'),fresh=lmEmployeeReportRows(source,codes,excluded,disabilityOnly);
    if(!fresh.length)throw Error(hrText('لا توجد نتائج بعد تطبيق الفلتر والاستثناءات','No results after filters and exclusions'));
    const latest=lmPrintColumns(candidates,before,lang),cols=ids.map(id=>latest.find(o=>o.id===id));
    if(cols.some(x=>!x))throw Error(hrText('تغير نطاق البيانات أو الحقول المتاحة؛ أعد اختيار التقرير','Available fields or scope changed; reopen the report'));
@@ -1126,7 +1126,7 @@ function lmOpenEmployeeReportPicker(mode='print'){
    if(excel)lmEmployeeExportWorkbook(cols,fresh);
    else{
     const groups=lmPrintColumnGroups(cols),parts=groups.map((g,i)=>({headers:g.map(c=>c.label),subtitle:hrText('عدد الموظفين: ','Employees: ')+fresh.length+(exclude?' — '+hrText('باستثناء المديرين','Excluding managers'):'')+(groups.length>1?' — '+hrText('مجموعة الأعمدة ','Column group ')+(i+1)+' / '+groups.length:''),rows:fresh.map(e=>g.map(c=>c.read(e)))}));
-    lmPrintShow(w,hrText('تقرير الموظفين','Employee report'),parts,after,cols.length>4);
+    lmPrintShow(w,disabilityOnly?hrText('تقرير ذوي الاحتياجات الخاصة','Employees with registered disabilities'):hrText('تقرير الموظفين','Employee report'),parts,after,cols.length>4);
    }close();
   }catch(e){if(w)lmPrintError(w,e);else await lmDialog(hrText('تعذر تجهيز التقرير: ','Unable to prepare report: ')+(e?.message||e));save.disabled=false;}
  },{allowExclude:true,confirmLabel:excel?hrText('تصدير Excel','Export Excel'):hrText('معاينة للطباعة','Print preview')});
