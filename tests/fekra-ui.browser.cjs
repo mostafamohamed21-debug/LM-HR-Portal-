@@ -3,7 +3,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),path=require('n
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 const app=read('app.js'),html=read('index.html'),gate=read('security-gate.html'),js=read('fekra-ui.js'),css=read('fekra-ui.css');
-const ids=['hr-dashboard-view','employees-list-view','employee-profile-view','hr-payroll-view','hr-notifications-view','hr-attendance-view','hr-administrative-decisions-view','hr-disciplinary-view','gate'];
+const ids=['hr-dashboard-view','employees-list-view','employee-profile-view','hr-payroll-view','hr-notifications-view','hr-attendance-view','hr-administrative-decisions-view','hr-disciplinary-view','hr-reports-view','gate'];
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE||undefined,headless:true,args:['--no-sandbox']});
  try{
@@ -34,6 +34,6 @@ const ids=['hr-dashboard-view','employees-list-view','employee-profile-view','hr
  await page.evaluate(()=>showToast('تم الحفظ'));assert.equal(await page.locator('#toast-notification').getAttribute('role'),'status');
  await page.setViewportSize({width:390,height:560});await page.evaluate(()=>{window.answer=FekraUI.confirm('اختبار الهاتف','ar');});await dialog.waitFor();let r=await dialog.boundingBox();assert.ok(r.width<=390&&r.y>=0&&r.y+r.height<=560);await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>answer),false);
  assert.deepEqual(errors,[]);assert.match(html,/fekra-ui\.css\?v=/);assert.match(gate,/fekra-ui\.css\?v=/);assert.doesNotMatch(gate,/window\.confirm\(/);assert.doesNotMatch(read('fekra-security-report.js'),/defaultView\.confirm\(/);
- console.log('PASS: Nine closed-area fixtures, shared colors/shape, dynamic bilingual actions, hidden controls, native values and bounds, system messages, toast, phone viewport, security confirmation.');
+ console.log('PASS: Ten closed-area fixtures, shared colors/shape, dynamic bilingual actions, hidden controls, native values and bounds, system messages, toast, phone viewport, security confirmation.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
