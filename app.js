@@ -1220,7 +1220,7 @@ async function executeSave(){
 
 function uploadEmployeePhoto(event){const file=event.target.files?.[0];if(!file||activeEmployeeCode===null)return;const reader=new FileReader();reader.onload=async e=>{const base64=e.target.result;document.getElementById('profile-img').src=base64;try{const emp=allEmployees.find(x=>String(getEmployeeCode(x))===String(activeEmployeeCode));const savePath=emp?emp._firebasePath:`${PORTAL_EMPLOYEE_COLLECTION}/${activeEmployeeCode}`;await lmPortalRequirePermission('employees','edit');await db.ref(savePath).update({photoUrl:base64});if(emp)emp.photoUrl=base64;showToast();}catch(err){}};reader.readAsDataURL(file);}
 
-function showToast(message=null,isError=false){const toast=document.getElementById('toast-notification');const msg=document.getElementById('toast-message');if(!toast||!msg)return;msg.innerText=message||tr('toast_success');msg.classList.toggle('text-red-300',isError);msg.classList.toggle('text-white',!isError);toast.classList.remove('translate-y-32','opacity-0');setTimeout(()=>toast.classList.add('translate-y-32','opacity-0'),3200);}
+function showToast(message=null,isError=false){const toast=document.getElementById('toast-notification');const msg=document.getElementById('toast-message');if(!toast||!msg)return;msg.innerText=message||tr('toast_success');toast.dataset.error=String(!!isError);toast.setAttribute('role',isError?'alert':'status');toast.querySelector('[data-fekra-toast-icon]')?.replaceChildren(document.createTextNode(isError?'!':'✓'));msg.classList.toggle('text-red-300',isError);msg.classList.toggle('text-white',!isError);toast.classList.remove('translate-y-32','opacity-0');setTimeout(()=>toast.classList.add('translate-y-32','opacity-0'),3200);}
 function lm27ActiveEmployees(){return (allEmployees||[]).filter(e=>!lm23IsArchived(e));}
 function updateDashboardStats(){const employees=lm27ActiveEmployees();const el=document.getElementById('total-employees-count');if(el)el.innerText=employees.length;const dept=document.querySelector('[data-translate="active_depts"]')?.nextElementSibling;if(dept)dept.textContent=new Set(employees.map(e=>String(getField(e,'الإدارة ','الإدارة','department ','department')||'').trim()).filter(Boolean)).size;}
 
@@ -1848,28 +1848,7 @@ async function essSendNotification(){
 
 // Branded dark dialog; avoids browser alert/confirm windows.
 function lmDialog(message,ask=false,field=null){
- return new Promise(resolve=>{
-  const lang=currentLang==='en'?'en':'ar';
-  const overlay=document.createElement('dialog');const previous=document.activeElement;
-  overlay.style.cssText='position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;background:rgba(2,6,23,.84);display:grid;place-items:center;padding:20px';
-  const card=document.createElement('div');
-  card.setAttribute('role','dialog');card.setAttribute('aria-modal','true');
-  card.setAttribute('aria-label',lang==='ar'?'رسالة النظام':'System message');
-  card.dir=lang==='ar'?'rtl':'ltr';
-  card.style.cssText='width:min(420px,95vw);padding:24px;border-radius:20px;background:#101d35;color:#e2e8f0;border:1px solid #24547c;box-shadow:0 20px 60px #0009;text-align:center;font-family:inherit';
-  const msg=document.createElement('div');msg.style.cssText='line-height:1.8;white-space:pre-wrap;margin-bottom:22px;overflow-wrap:anywhere';
-  msg.textContent=message;
-  const row=document.createElement('div');row.style.cssText='display:flex;justify-content:center;gap:12px';
-  let input=null,feedback=null,finished=false;
-  if(field){input=document.createElement('input');input.type='text';input.className='hr-feature-input';input.style.cssText='width:100%;margin-bottom:10px';input.maxLength=field.max;input.setAttribute('aria-label',message);input.autocomplete='off';feedback=document.createElement('p');feedback.style.cssText='color:#fca5a5;font-size:13px;min-height:20px;margin-bottom:12px';feedback.setAttribute('role','status');}
-  const close=(result)=>{if(finished)return;finished=true;document.removeEventListener('keydown',onKey,true);overlay.close();overlay.remove();if(previous?.isConnected)previous.focus();resolve(result)};
-  const onKey=(event)=>{if(event.key==='Escape'){if(document.querySelector('dialog[open]:last-of-type')!==overlay)return;event.preventDefault();event.stopImmediatePropagation();close(false)}};
-  document.addEventListener('keydown',onKey,true);
-  function add(label,result,color){const button=document.createElement('button');button.type='button';button.textContent=label;button.style.cssText='padding:11px 22px;border-radius:12px;border:0;background:'+color+';color:white;font-weight:700;cursor:pointer';button.onclick=()=>{if(result&&field){const value=input.value.trim();if(value.length<field.min||value.length>field.max){feedback.textContent=lang==='ar'?'اكتب من '+field.min+' إلى '+field.max+' حرفًا':'Enter '+field.min+'–'+field.max+' characters';input.focus();return;}close(value);}else close(result);};row.append(button);return button}
-  if(ask)add(lang==='ar'?'إلغاء':'Cancel',false,'#475569');
-  const primary=add(ask?(lang==='ar'?'تأكيد':'Confirm'):(lang==='ar'?'حسنًا':'OK'),true,'#167bb7');
-  card.append(msg);if(input){card.append(input,feedback);input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();primary.click();}});}card.append(row);overlay.append(card);document.body.append(overlay);overlay.addEventListener('cancel',event=>{event.preventDefault();close(false)});overlay.showModal();(input||primary).focus();
- });
+ return window.FekraUI.message(message,{ask,field,lang:currentLang});
 }
 
 // Shared input dialog: no browser prompt, blank/invalid references cannot be confirmed.
@@ -2552,7 +2531,10 @@ async function fahdCancelEdit(){
  }
  document.querySelectorAll('#fahd-fields [data-fahd-key]').forEach(el=>el.value=fahdEditing?.original[el.dataset.fahdKey]??'');document.querySelectorAll('#fahd-fields [data-lm-custom-key]').forEach(el=>el.value=el.dataset.initialValue||'');fahdSetEditing(false);
 }
-function fahdDialog(title,message,mode='confirm',fields=[]){return new Promise(resolve=>{const dialog=document.getElementById('fahd-dialog'),box=document.getElementById('fahd-dialog-inputs'),yes=document.getElementById('fahd-dialog-yes'),no=document.getElementById('fahd-dialog-no');document.getElementById('fahd-dialog-title').textContent=title;document.getElementById('fahd-dialog-message').textContent=message;box.replaceChildren();const inputs=fields.map(f=>{const el=document.createElement('input');el.placeholder=f;el.maxLength=1000;box.append(el);return el});no.hidden=mode==='notice';yes.textContent=mode==='notice'?fahdLang('حسنًا','OK'):fahdLang('تأكيد','Confirm');no.textContent=fahdLang('إلغاء','Cancel');dialog.hidden=false;const finish=ok=>{dialog.hidden=true;yes.onclick=null;no.onclick=null;document.removeEventListener('keydown',esc);resolve(ok?(inputs.length?inputs.map(x=>x.value):true):null)};const esc=e=>{if(e.key==='Escape')finish(false)};yes.onclick=()=>finish(true);no.onclick=()=>finish(false);document.addEventListener('keydown',esc);(inputs[0]||yes).focus()})}
+async function fahdDialog(title,message,mode='confirm',fields=[]){
+ const result=await window.FekraUI.message(message,{title,ask:mode!=='notice',fields,lang:currentLang});
+ return result===false?null:result;
+}
 function lmCustomSlug(label){
  const normalized=String(label||'').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');
  return normalized ? 'cf_'+normalized.slice(0,42) : 'cf_'+Date.now().toString(36);
@@ -2841,71 +2823,7 @@ function lmUpdateQualGauge(value){
 }
 
 
-/* Portal calendar: custom day/month/year chooser. Native values and form constraints stay intact. */
-(function(){
- let active=null,trigger=null;
- const nativeMode=input=>input.dataset.lmCalendar==='year'||input.hasAttribute('data-year')||input.id==='lm-raise-year'?'year':input.type==='month'?'month':input.type==='date'||input.classList.contains('lm25-calendar-value')?'date':null;
- const iso=v=>/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(String(v||''));
- const dateCandidate=key=>/(?:تاريخ|date|dob|birth|hire|joining|expiry|expiration)/i.test(key)&&!/(?:تاريخ.*(رقم|عدد)|update|created|modified|timestamp)/i.test(key);
- const modeOf=input=>nativeMode(input)||(input.closest('#fahd-fields')&&dateCandidate(input.dataset.fahdKey||input.name||input.id||'')&&(!input.value||iso(input.value))?'date':null);
- const editable=input=>!input.disabled&&(!input.readOnly||input.classList.contains('lm25-calendar-value'));
- const permitted=(input,val,mode)=>{const valid=mode==='year'?/^\d{4}$/.test(val):mode==='month'?/^\d{4}-(0[1-9]|1[0-2])$/.test(val):iso(val);return valid&&(!input.min||val>=input.min)&&(!input.max||val<=input.max);};
- function close(restore=false){if(active){active.remove();active=null;}if(trigger){trigger.setAttribute('aria-expanded','false');if(restore&&trigger.isConnected)trigger.focus();trigger=null;}}
- function show(input,button){
-  if(!editable(input))return;const mode=modeOf(input);if(!mode)return;
-  if(active&&trigger===button){close(true);return;}close();
-  const ar=currentLang!=='en',t=(a,b)=>ar?a:b,pop=document.createElement('div');pop.className='lm-date-pop';pop.dir=ar?'rtl':'ltr';pop.setAttribute('role','dialog');pop.setAttribute('aria-label',mode==='year'?t('اختيار السنة','Choose year'):mode==='month'?t('اختيار الشهر','Choose month'):t('اختيار التاريخ','Choose date'));
-  const now=new Date(),chosen=String(input.value||''),bound=v=>/^\d{4}/.test(v||'')?Number(String(v).slice(0,4)):null;
-  const min=bound(input.min)??1900,max=bound(input.max)??2200;
-  let year=Math.max(min,Math.min(max,bound(chosen)??now.getFullYear())),month=mode!=='year'&&/^\d{4}-\d{2}/.test(chosen)?Math.max(0,Math.min(11,+chosen.slice(5,7)-1)):now.getMonth(),yearPage=year-((year-min)%12);
-  const months=ar?['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر']:['January','February','March','April','May','June','July','August','September','October','November','December'];
-  const week=ar?['ح','ن','ث','ر','خ','ج','س']:['Su','Mo','Tu','We','Th','Fr','Sa'];
-  const pad=n=>String(n).padStart(2,'0'),ym=()=>String(year)+'-'+pad(month+1),value=day=>mode==='year'?String(year):mode==='month'?ym():ym()+'-'+pad(day);
-  function select(val){if(val!==''&&!permitted(input,val,mode)||val===''&&input.required||!editable(input))return;input.value=val;close(true);input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));}
-  function buttonOf(label,fn,cls='',aria=''){const b=document.createElement('button');b.type='button';b.textContent=label;b.className=cls;if(aria)b.setAttribute('aria-label',aria);b.onclick=fn;return b;}
-  function draw(){
-   pop.replaceChildren();const top=document.createElement('div');top.className='lm-date-top';
-   const move=n=>{if(mode==='year')yearPage+=n*12;else if(mode==='month')year+=n;else{month+=n;if(month<0){month=11;year--;}if(month>11){month=0;year++;}}draw();};
-   const prev=buttonOf('‹',()=>move(-1),'',t('السابق','Previous')),next=buttonOf('›',()=>move(1),'',t('التالي','Next'));
-   prev.disabled=mode==='year'?yearPage<=min:mode==='month'?year<=min:year<=min&&month===0;next.disabled=mode==='year'?yearPage+12>max:mode==='month'?year>=max:year>=max&&month===11;
-   if(mode==='year'){const title=document.createElement('strong');title.textContent=yearPage+' – '+Math.min(yearPage+11,max);top.append(prev,title,next);}
-   else{
-    const y=document.createElement('select');y.setAttribute('aria-label',t('السنة','Year'));for(let n=min;n<=max;n++){const o=document.createElement('option');o.value=n;o.textContent=n;o.selected=n===year;y.append(o);}y.onchange=()=>{year=+y.value;draw();};
-    if(mode==='date'){const m=document.createElement('select');m.setAttribute('aria-label',t('الشهر','Month'));months.forEach((name,i)=>{const o=document.createElement('option');o.value=i;o.textContent=name;o.selected=i===month;m.append(o);});m.onchange=()=>{month=+m.value;draw();};top.append(prev,m,y,next);}else top.append(prev,y,next);
-   }
-   pop.append(top);const grid=document.createElement('div');grid.className='lm-date-grid'+(mode==='date'?'':' lm-date-period-grid');
-   function cell(name,val,isToday){const b=buttonOf(name,()=>select(val),'lm-date-day');b.disabled=!permitted(input,val,mode);if(val===chosen){b.classList.add('is-selected');b.setAttribute('aria-pressed','true');}else b.setAttribute('aria-pressed','false');if(isToday)b.classList.add('is-today');grid.append(b);}
-   if(mode==='year'){for(let n=yearPage;n<=Math.min(yearPage+11,max);n++)cell(n,String(n),n===now.getFullYear());}
-   else if(mode==='month'){months.forEach((name,i)=>cell(name,year+'-'+pad(i+1),year===now.getFullYear()&&i===now.getMonth()));}
-   else{
-    week.forEach(w=>{const el=document.createElement('span');el.className='lm-date-weekday';el.textContent=w;grid.append(el);});
-    const first=new Date(year,month,1).getDay(),total=new Date(year,month+1,0).getDate();for(let i=0;i<first;i++)grid.append(document.createElement('span'));
-    for(let day=1;day<=total;day++)cell(day,value(day),year===now.getFullYear()&&month===now.getMonth()&&day===now.getDate());
-   }
-   pop.append(grid);const footer=document.createElement('div');footer.className='lm-date-footer';
-   const today=mode==='year'?String(now.getFullYear()):now.getFullYear()+'-'+pad(now.getMonth()+1)+(mode==='date'?'-'+pad(now.getDate()):'');
-   const clear=buttonOf(t('مسح','Clear'),()=>select('')),current=buttonOf(mode==='year'?t('السنة الحالية','Current year'):mode==='month'?t('الشهر الحالي','Current month'):t('اليوم','Today'),()=>select(today)),cancel=buttonOf(t('إغلاق','Close'),()=>close(true));
-   clear.disabled=input.required;current.disabled=!permitted(input,today,mode);footer.append(clear,current,cancel);pop.append(footer);
-  }
-  draw();const modal=input.closest('dialog[open]');if(modal){modal.append(pop);if(typeof pop.showPopover==='function'){pop.setAttribute('popover','manual');pop.style.margin='0';pop.style.inset='auto';pop.showPopover();}}else document.body.append(pop);
-  active=pop;trigger=button;button.setAttribute('aria-expanded','true');const r=button.parentElement.getBoundingClientRect(),left=Math.min(Math.max(12,r.left),Math.max(12,window.innerWidth-pop.offsetWidth-12));let top=r.bottom+6;if(top+pop.offsetHeight>window.innerHeight-8)top=Math.max(8,r.top-pop.offsetHeight-6);pop.style.left=left+'px';pop.style.top=top+'px';(pop.querySelector('.is-selected:not(:disabled)')||pop.querySelector('button:not(:disabled)'))?.focus();
- }
- const attached=new WeakMap();
- function attach(input){
-  const mode=modeOf(input);if(!mode)return;let state=attached.get(input);
-  if(state&&input.parentElement===state.wrap){if(state.btn.disabled===editable(input))state.btn.disabled=!editable(input);state.btn.setAttribute('aria-label',mode==='year'?'Choose year / اختيار السنة':mode==='month'?'Choose month / اختيار الشهر':'Choose date / اختيار التاريخ');return;}
-  const wrap=document.createElement('span');wrap.className='lm-date-shell';input.parentNode.insertBefore(wrap,input);wrap.append(input);const btn=document.createElement('button');btn.type='button';btn.className='lm-date-trigger';btn.textContent='▦';btn.setAttribute('aria-haspopup','dialog');btn.setAttribute('aria-expanded','false');btn.onclick=e=>{e.preventDefault();show(input,btn);};wrap.append(btn);attached.set(input,{wrap,btn});
-  btn.disabled=!editable(input);btn.setAttribute('aria-label',mode==='year'?'Choose year / اختيار السنة':mode==='month'?'Choose month / اختيار الشهر':'Choose date / اختيار التاريخ');
-  input.setAttribute('tabindex','-1');wrap.addEventListener('click',e=>{if(e.target===wrap){e.preventDefault();show(input,btn);}});
-  if(!state){input.addEventListener('click',e=>{e.preventDefault();const b=attached.get(input)?.btn;if(b&&!b.disabled)show(input,b);});input.addEventListener('focus',()=>{const b=attached.get(input)?.btn;if(b&&!b.disabled)b.focus();});input.addEventListener('keydown',e=>{e.preventDefault();if(['Enter',' ','ArrowDown'].includes(e.key)){const b=attached.get(input)?.btn;if(b&&!b.disabled)show(input,b);}});}
- }
- function scan(){document.querySelectorAll('input[type="date"],input[type="month"],input[data-lm-calendar="year"],input[data-year],#lm-raise-year,input.lm25-calendar-value,#fahd-fields input[data-fahd-key]').forEach(attach);if(active&&!trigger?.isConnected)close();}
- document.addEventListener('click',e=>{if(active&&!active.contains(e.target)&&!e.target.closest('.lm-date-shell'))close();},true);
- document.addEventListener('keydown',e=>{if(active&&e.key==='Escape'){e.preventDefault();e.stopPropagation();close(true);}},true);window.addEventListener('resize',()=>close());window.addEventListener('scroll',e=>{if(active&&!active.contains(e.target))close();},true);
- function start(){scan();new MutationObserver(scan).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['type','data-lm-calendar','disabled','readonly']});}
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
-})();
-
+// Shared date controls are installed by fekra-ui.js (Portal and Security Gate).
 
 // MASS HIRING phase 1: employee-only, schema-aligned, create-only with row-level audit.
 const lmMass={rows:[],errors:[],file:'',busy:false,valid:false};
@@ -6741,7 +6659,7 @@ function lmPayMonthPickerMarkup(){
 }
 function lmPayMonthPickerOpen(anchorOverride,selectedOverride,onSelect){
  document.getElementById('lm-pay-month-dialog')?.remove();
- const d=document.createElement('dialog');d.id='lm-pay-month-dialog';d.dir=currentLang==='ar'?'rtl':'ltr';d.style.cssText='position:fixed;inset:0;margin:auto;width:min(340px,92vw);max-height:90vh;padding:20px;border:1px solid #38bdf8;border-radius:16px;background:#101d35;color:#e2e8f0;box-shadow:0 12px 48px #0008';
+ const d=document.createElement('dialog');d.id='lm-pay-month-dialog';d.className='fekra-ui-period-dialog';d.dir=currentLang==='ar'?'rtl':'ltr';d.style.cssText='position:fixed;inset:0;margin:auto;width:min(340px,92vw);max-height:90vh;padding:20px;border:1px solid #38bdf8;border-radius:16px;background:#101d35;color:#e2e8f0;box-shadow:0 12px 48px #0008';
  d.addEventListener('close',()=>d.remove());d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();}});
  d.lmSelected=selectedOverride||lmPayrollState.month;d.lmOnSelect=onSelect;document.body.append(d);lmPayMonthPickerYear(Number(d.lmSelected.slice(0,4)));d.showModal();const anchor=anchorOverride||document.querySelector('#lm-pay-month-picker button');
  const place=()=>{
@@ -6754,7 +6672,7 @@ function lmPayMonthPickerOpen(anchorOverride,selectedOverride,onSelect){
   d.style.setProperty('max-width','calc(100vw - 16px)','important');
   const w=d.getBoundingClientRect().width;
   const left=Math.max(8,Math.min(window.innerWidth-w-8,r.left+(r.width-w)/2));
-  const top=r.bottom+6;
+  const below=window.innerHeight-r.bottom-14,above=r.top-14;const top=below<180&&above>below?Math.max(8,r.top-Math.min(d.scrollHeight,above)-6):r.bottom+6;
   d.style.setProperty('left',left+'px','important');
   d.style.setProperty('top',top+'px','important');
   d.style.setProperty('max-height',Math.max(80,window.innerHeight-top-8)+'px','important');

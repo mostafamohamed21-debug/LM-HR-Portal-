@@ -10,7 +10,8 @@ const cut=(a,b)=>{const i=app.indexOf(a),j=app.indexOf(b,i);assert.ok(i>=0&&j>i)
  const page=await browser.newPage({viewport:{width:1366,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(7000);
  await page.setContent('<html dir="rtl"><body style="background:#0b1423;color:#dceeff;font-family:Arial"><section id="hr-disciplinary-view"></section><section id="queue"></section></body></html>');
  const css=html.slice(html.indexOf('/* Disciplinary review controls:'),html.indexOf('/* FAHD1 v8 unified native employee profile */'));
- await page.addStyleTag({content:css});
+ await page.addStyleTag({content:css+fs.readFileSync(path.join(__dirname,"../fekra-ui.css"),"utf8")});
+ await page.addScriptTag({content:fs.readFileSync(path.join(__dirname,"../fekra-ui.js"),"utf8")});
  await page.addScriptTag({content:`
  let currentLang='ar',hrActivePage='disciplinary',sent=[],reviewed=[],refresh=0,lmPayEffectsSession=null;
  const hrText=(a,b)=>currentLang==='ar'?a:b,portalIsAdmin=()=>true,portalAuth={currentUser:{uid:'test'}},lmPayWorkspace=null,lmPayrollState={month:'2027-01'},lmBilingualStatus=v=>v,showToast=()=>{};
@@ -26,7 +27,7 @@ const cut=(a,b)=>{const i=app.indexOf(a),j=app.indexOf(b,i);assert.ok(i>=0&&j>i)
  await page.addScriptTag({content:cut('function lmDiscExceptionKinds(','function lmPayAttendanceIncidentMatches(')+cut('function lmDiscButton(','async function lmPayLinkAttendance(')+cut('function lmPayEffectsState(','function lmPayEffectsSelect(')+cut('async function lmOpenDisciplinaryReview(','function lmPayDisciplinaryInventory(')+cut('function lmDisciplinaryPage(','// Deployment retry:')});
  await page.evaluate(()=>lmPayRenderAttendanceIncidents(document.querySelector('#queue'),{month:'2027-01',attendanceIncidents:[candidate]},new Map([['101','موظف للاختبار']]),{fromDiscipline:true,refresh:()=>refresh++}));
  const btn=page.getByRole('button',{name:'مراجعة وتسجيل',exact:true});await btn.waitFor();
- const style=await btn.evaluate(e=>({height:e.offsetHeight,border:getComputedStyle(e).borderTopWidth,background:getComputedStyle(e).backgroundImage,padding:getComputedStyle(e).padding}));assert.ok(style.height>=40);assert.equal(style.border,'1px');assert.match(style.background,/gradient/);
+ const style=await btn.evaluate(e=>({height:e.offsetHeight,border:getComputedStyle(e).borderTopWidth,background:getComputedStyle(e).backgroundImage,padding:getComputedStyle(e).padding}));assert.ok(style.height>=40);assert.equal(style.border,'1px');assert.match(style.background,/56, 189, 248/);
  await btn.click();let dialog=page.locator('dialog[open]');await dialog.waitFor();assert.equal(await dialog.locator('select').nth(1).inputValue(),'10');
  await dialog.getByRole('button',{name:'إرسال للاعتماد'}).click();await dialog.getByText('اختر البند وأدخل سبب الواقعة').waitFor();assert.equal(await page.evaluate(()=>sent.length),0);
  await dialog.locator('textarea').fill('Test evidence');await dialog.getByRole('button',{name:'إرسال للاعتماد'}).click();await dialog.waitFor({state:'detached'});assert.equal(await page.evaluate(()=>sent.length),1);
