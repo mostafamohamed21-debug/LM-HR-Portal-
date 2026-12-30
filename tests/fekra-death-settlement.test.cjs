@@ -21,6 +21,6 @@ test('funeral legal minimum and missing evidence do not yield invented totals',(
 test('actual settlement preview uses death reason, existing engine for base net and no database writes',()=>{
  const a=app.slice(app.indexOf('function lmFinalSettlementOpen('),app.indexOf('function lmPayServiceWindow('));
  assert.match(a,/lm22Lifecycle\(r.e\).reason==='death'/);assert.match(a,/lmDeathSettlementPreview\('death',values,net\)/);assert.match(a,/const c=lmPayCalc\(\{\.\.\.base,\.\.\.v,gross,insurance,other:v.other\}\)/);
- assert.match(a,/data-death-field/);assert.match(a,/death\?'<p>'\+esc\(deathNote\)/);assert.doesNotMatch(a,/db\.ref|\.update\(|\.set\(/);
- assert.match(html,/app\.js\?v=20261230-death-settlement-v1/);
+ assert.match(a,/data-death-field/);assert.match(a,/if\(death\)rows.push/);assert.doesNotMatch(a,/db\.ref|\.update\(|\.set\(/);
+ assert.match(html,/app\.js\?v=20261230-employee-finish-v2/);
 });

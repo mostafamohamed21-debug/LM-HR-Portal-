@@ -1137,10 +1137,11 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
                         <label><span data-ar="النوع" data-en="Gender">النوع</span><select id="lm-filter-gender" multiple size="4" onchange="filterEmployees()"></select></label>
                         <label><span data-ar="المحافظة" data-en="Governorate">المحافظة</span><select id="lm-filter-gov" multiple size="4" onchange="filterEmployees()"></select></label>
                         <label><span data-ar="الحالة الاجتماعية" data-en="Marital status">الحالة الاجتماعية</span><select id="lm-filter-marital" multiple size="4" onchange="filterEmployees()"></select></label>
+                        <label><span data-ar="ذوو الاحتياجات الخاصة" data-en="Employees with disabilities">ذوو الاحتياجات الخاصة</span><select id="lm-filter-disability" onchange="filterEmployees()"><option value="" data-ar="الكل" data-en="All">الكل</option><option value="yes" data-ar="ضمن نسبة 5%" data-en="5% category">ضمن نسبة 5%</option><option value="no" data-ar="غير مصنف ضمن النسبة" data-en="Not in category">غير مصنف ضمن النسبة</option><option value="unknown" data-ar="غير مسجل" data-en="Not recorded">غير مسجل</option></select></label>
                         <label><span data-ar="تعيين من" data-en="Hired from">تعيين من</span><input type="date" id="lm-filter-hire-from" onchange="filterEmployees()"></label>
                         <label><span data-ar="تعيين حتى" data-en="Hired to">تعيين حتى</span><input type="date" id="lm-filter-hire-to" onchange="filterEmployees()"></label>
                       </div>
-                      <div class="lm-filter-actions"><button type="button" onclick="lmClearEmployeeFilters()" data-ar="مسح الفلاتر" data-en="Clear filters">مسح الفلاتر</button><button type="button" onclick="lmExportFilteredEmployees()" data-ar="تصدير جميع بيانات النتائج (Excel CSV)" data-en="Export all matching fields (Excel CSV)">تصدير جميع بيانات النتائج (Excel CSV)</button><button type="button" onclick="lmOpenEmployeeReportPicker()" data-ar="طباعة تقرير حسب الفلتر" data-en="Print filtered report">طباعة تقرير حسب الفلتر</button></div>
+                      <div class="lm-filter-actions"><button type="button" onclick="lmClearEmployeeFilters()" data-ar="مسح الفلاتر" data-en="Clear filters">مسح الفلاتر</button><button type="button" onclick="lmExportFilteredEmployees()" data-ar="تصدير Excel حسب الفلتر" data-en="Export filtered Excel">تصدير Excel حسب الفلتر</button><button type="button" onclick="lmOpenEmployeeReportPicker()" data-ar="طباعة تقرير حسب الفلتر" data-en="Print filtered report">طباعة تقرير حسب الفلتر</button></div>
                     </section>
                     <div class="overflow-x-auto">
                         <table id="main-employees-table" class="w-full border-collapse glass-table">
@@ -1414,7 +1415,7 @@ html[dir="rtl"] [data-five-block]{direction:rtl;text-align:right}
     <link rel="stylesheet" href="fekra-personnel.css?v=20261229-v1">
     <script src="fekra-renewals.js?v=20261229-v2"></script>
     <script src="fekra-personnel.js?v=20261229-v1"></script>
-    <script src="fekra-ui.js?v=20261230-4"></script><script src="fekra-security-report.js?v=20261230-ui-v1"></script><script src="fekra-decision-delivery.js?v=20261230-v1"></script><script src="app.js?v=20261230-death-settlement-v1"></script>
+    <script src="fekra-ui.js?v=20261230-4"></script><script src="fekra-security-report.js?v=20261230-ui-v1"></script><script src="fekra-decision-delivery.js?v=20261230-v1"></script><script src="app.js?v=20261230-employee-finish-v2"></script>
     <script src="payroll-closing-reports.js?v=20261224-auto-reports-v1"></script>
     <script src="hr-effects-review.js?v=20261229-tools-v2"></script>
     <script src="payroll-reports.js?v=20261229-report-clean-v4"></script>
