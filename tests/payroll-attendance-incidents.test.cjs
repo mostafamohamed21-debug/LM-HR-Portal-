@@ -17,8 +17,14 @@ test('company grace: 9:29 and 9:30 do not create sanction; 9:31 is full 31 minut
  assert.deepEqual(data(c,60).clauses,['2-أ','2-ب']);assert.equal(data(c,61).state,'ATTENDANCE_REVIEW');
  assert.throws(()=>c.lmPayAttendanceGrace(-1),/INVALID/);
 });
-test('early leave has no late-arrival grace; disruption is never guessed',()=>{
- const r=data(make(),1,[],{},'early_leave');assert.equal(r.minutes,1);assert.deepEqual(r.clauses,['6','7']);assert.equal(r.state,'PROPOSED');
+test('early leave has its own inclusive 20-minute grace; 21 retains full minutes, disruption is never guessed',()=>{
+ const c=make();
+ for(const minutes of [1,19,20]){const r=data(c,minutes,[],{},'early_leave');assert.equal(r.minutes,0);assert.equal(r.state,'EXCUSED');assert.deepEqual(r.clauses,[]);}
+ const r=data(c,21,[],{},'early_leave');assert.equal(r.minutes,21);assert.deepEqual(r.clauses,['6','7']);assert.equal(r.state,'PROPOSED');
+ const permit=(consumed,status='Approved')=>({code:'128',date:day,type:'early_leave',status,consumed,review:'PROVISIONAL_USAGE'});
+ assert.equal(data(c,40,[permit(20)],{},'early_leave').minutes,0);
+ assert.equal(data(c,41,[permit(20)],{},'early_leave').minutes,21);
+ assert.equal(data(c,21,[permit(0,'Pending')],{},'early_leave').state,'PERMISSION_REVIEW');
 });
 const permit=(override={})=>({code:'128',date:day,type:'late_arrival',status:'Approved',consumed:31,covered:31,review:'PROVISIONAL_USAGE',...override});
 test('approved permission applied first; balance excess is not misconduct, unresolved permissions block proposal',()=>{
@@ -67,6 +73,7 @@ test('integration consumes only closed validated regular-shift evidence; mission
  assert.match(p,/if\(lmSecurityPlan\(plan\)\)continue/);assert.match(p,/new Set\(times\)\.size<2/);assert.match(p,/if\(!mission&&/);
  assert.match(p,/cairoHour<9/);assert.match(p,/SHIFT_EXCEPTION/);assert.match(p,/ADMINISTRATIVE_DECISION/);
  assert.match(p,/lmPayAttendanceIncidents\(disciplineEvidence,linkedResult\.permissions,disciplinary,policies,period\)/);
+ assert.match(p,/const verifiedDates=new Set\(daily\.filter/);assert.match(p,/lmPayAddAbsenceEvidence\(disciplineEvidence,\{plans,exceptions,windows,observed,verifiedDates,/);
  assert.doesNotMatch(p,/disciplinary_incidents[^\n]+\.set\(/);
  assert.match(app,/lmPayRenderAttendanceIncidents\(host,link,/);
 });
@@ -110,4 +117,21 @@ test('approved auto incident cannot freeze after corrected evidence or duplicate
  }
  const duplicate={'128':{[id]:v,manual:v}};
  assert.equal(c.lmPayAttendanceSanctionIssues(c.lmPayAttendanceIncidents(evidence,[],duplicate,{},period),duplicate,period).length,1);
+});
+
+test('potential absence requires scheduled ordinary work, closed dates and credible imports, no work evidence or excuse',()=>{
+ const c=make(),date=day,code='128',plan={code,date,shift:'A',pattern:'short',kind:'WORK'},k=code+'|'+date;
+ Object.assign(c,{lmV5ShiftAdd:(d,n)=>new Date(Date.parse(d)+n*86400000).toISOString().slice(0,10),lmV5ShiftKey:(c,d)=>c+'|'+d,lmIsHoliday:(d,h)=>h.includes(d)});
+ function scan(overrides={}){const ev=new Map();c.lmPayAddAbsenceEvidence(ev,{plans:{[k]:plan},exceptions:{},windows:new Map([[code,{start:period.start,last:day}]]),observed:new Set(),verifiedDates:new Set([day]),leaves:{},missions:{},permissions:[],policies:{},holidayRanges:[],temporaryRules:[],today:'2026-12-30',cairoHour:10,...overrides});return ev;}
+ const evidence=scan();assert.equal(evidence.size,1);const r=c.lmPayAttendanceIncidents(evidence,[],{}, {},period)[0];assert.equal(r.type,'absence');assert.equal(r.state,'PROPOSED');assert.deepEqual([...r.clauses],['10']);
+ for(const override of [{verifiedDates:new Set()},{cairoHour:8},{observed:new Set([k])},{holidayRanges:[date]},{temporaryRules:[{from:date,to:date}]},{exceptions:{[k]:{kind:'CANCEL'}}},{plans:{[k]:{...plan,kind:'REST'}}},{plans:{[k]:{...plan,kind:'LEAVE'}}},{plans:{[k]:{...plan,shift:'D',pattern:'security'}}},{leaves:{[code]:{one:{status:'Pending',startDate:date,endDate:date}}}},{missions:{[code]:{one:{status:'Approved',date}}}},{permissions:[{code,date,status:'Pending'}]}])assert.equal(scan(override).size,0);
+ const existing={128:{one:{date,group:1,clause:'10',status:'Pending'}}};
+ assert.equal(c.lmPayAttendanceIncidents(evidence,[],existing,{},period)[0].state,'EXISTING');
+ assert.equal(c.lmPayAttendanceLateness(evidence,[r],{})[code],undefined);
+});
+test('HR register reuses existing detector and writes only pending after live verification',async()=>{
+ const a=submissionFixture();Object.assign(a.c,{hrActivePage:'disciplinary',lmActiveCycleMonth:()=>period.id});
+ assert.equal(await a.c.lmPaySubmitAttendanceIncident(period.id,a.x,'2-أ','Verified',{fromDiscipline:true}),true);
+ assert.equal(a.writes[0].v.status,'Pending');
+ assert.match(app,/lmPayRenderAttendanceIncidents\(auto,link,names,\{fromDiscipline:true/);
 });
