@@ -3897,7 +3897,7 @@ function lm22RenderLifecycle(emp){
  else detail.textContent=lm22Text('السجل نشط. الضغط على الزر يفتح إجراءات إنهاء الخدمة.','Record is active. Select the switch to start service-end procedure.');
  panel.append(detail);
  const statement=lm24El('button','lm24-secondary',lm22Text('طباعة بيان الحالة الوظيفية','Print employment status statement'));statement.type='button';statement.id='lm24-print-employee-status';statement.onclick=()=>lmPrintEmployeeStatus(emp);panel.append(statement);
- if(ended&&emp.hr_leave_end_service_snapshot){const ss=emp.hr_leave_end_service_snapshot,box=lm24El('div','lm24-details');box.style.cssText='white-space:pre-line;margin-top:12px;border:1px solid #64748b;padding:12px;border-radius:12px';box.textContent=lm22Text('تقرير إنهاء الخدمة (اختباري فقط)','Service-end report (TEST ONLY)')+'\n'+lm22Text('رصيد افتتاحي: ','Opening days: ')+(ss.opening2025_2026??'—')+' | '+lm22Text('مستحق 2027: ','2027 accrual: ')+(ss.earned2027??'—')+' | '+lm22Text('إجازات معتمدة: ','Approved leave: ')+(ss.approvedLeaveDays??'—')+'\n'+lm22Text('الرصيد عند الخروج: ','Balance at exit: ')+(ss.remainingDays??'—')+' | '+lm22Text('المقابل التقديري: ','Estimated amount: ')+(ss.estimatedAmount??'—')+' EGP\n'+lm22Text('لا يوجد صرف أو خصم تسوية 15 يومًا','No payout or 15-day settlement deduction');panel.append(box);}
+ if(ended&&emp.hr_leave_end_service_snapshot){const ss=emp.hr_leave_end_service_snapshot,box=lm24El('div','lm24-details');box.style.cssText='white-space:pre-line;margin-top:12px;border:1px solid #64748b;padding:12px;border-radius:12px';box.textContent=lm22Text('ملخص رصيد الإجازات عند انتهاء الخدمة','Leave balance at service end')+'\n'+lm22Text('رصيد افتتاحي: ','Opening days: ')+(ss.opening2025_2026??'—')+' | '+lm22Text('مستحق 2027: ','2027 accrual: ')+(ss.earned2027??'—')+' | '+lm22Text('إجازات معتمدة: ','Approved leave: ')+(ss.approvedLeaveDays??'—')+'\n'+lm22Text('الرصيد عند الخروج: ','Balance at exit: ')+(ss.remainingDays??'—')+' | '+lm22Text('مقابل الرصيد: ','Leave balance payout: ')+(ss.estimatedAmount??'—')+' EGP\n'+lm22Text('لا يوجد صرف أو خصم تسوية 15 يومًا','No payout or 15-day settlement deduction');panel.append(box);}
  if(ended&&portalIsAdmin()){const settlement=lm24El('button','lm24-secondary',lm22Text('التسوية المالية النهائية — معاينة وطباعة','Final financial settlement — preview and print'));settlement.type='button';settlement.id='lm24-final-settlement';settlement.onclick=()=>lmOpenProfileFinalSettlement(emp);panel.append(settlement);}
  if(lm23AlertNeeded(emp)){
   const alert=lm24El('div','lm24-warning',lm22Text('تنبيه سن التقاعد: بلغ الموظف الستين في ','Retirement alert: Employee reached age 60 on ')+lm23SixtyDate(emp)+lm22Text('. يرجى اختيار إنهاء الخدمة أو تجديد العمل.','. Choose service end or renewal.'));
@@ -6765,27 +6765,19 @@ function lmFinalGratuity(hire,end,gross){
  const years=ey-hy-((em<hm||(em===hm&&ed<hd))?1:0);
  return {years,amount:lmPayRound(Math.max(0,gross)*(Math.min(years,5)*.5+Math.max(0,years-5)))};
 }
-/* Article 169 / Social Insurance Article 33 and implementing regulation Article 119.
- * Review-only: no payroll inputs, archive records, taxes, approvals or payment writes. */
+/* Company settlement worksheet. No payroll, archive, approval or payment writes. */
 function lmDeathSettlementPreview(reason,values,baseNet){
  if(reason!=='death')return null;
  const amount=(v,positive=false)=>{if(v==null||typeof v==='boolean'||String(v).trim()==='')return null;const n=Number(v);return Number.isFinite(n)&&n>=0&&(!positive||n>0)&&n<=1e9?lmPayRound(n):null;};
  const lastWage=amount(values.lastWage,true),grantWage=amount(values.grantWage,true),insuredWage=amount(values.insuredWage,true),transport=amount(values.transport),paid=amount(values.paid);
  const funeral=lastWage===null?null:lmPayRound(Math.max(1000,2*lastWage));
- const deathMonth=grantWage,nextTwo=grantWage===null?null:lmPayRound(2*grantWage);
- const grantTotal=grantWage===null?null:lmPayRound(deathMonth+nextTwo);
- const companyExtra=funeral===null||transport===null?null:lmPayRound(funeral+transport);
- const additional=companyExtra===null||grantTotal===null?null:lmPayRound(companyExtra+grantTotal);
+ const deathMonth=grantWage,nextTwo=insuredWage===null?null:lmPayRound(2*insuredWage);
+ const grantTotal=deathMonth===null||nextTwo===null?null:lmPayRound(deathMonth+nextTwo);
+ const additional=funeral===null||grantTotal===null||transport===null?null:lmPayRound(funeral+grantTotal+transport);
  const net=typeof baseNet==='number'&&Number.isFinite(baseNet)?baseNet:null;
- const companyBeforeGrant=net===null||companyExtra===null?null:lmPayRound(net+companyExtra);
  const combined=net===null||additional===null?null:lmPayRound(net+additional);
- // The proposed split is a comparison only, never included in statutory or payable totals.
- const proposedMonth=lastWage,proposedNextTwo=insuredWage===null?null:lmPayRound(2*insuredWage);
- const proposedGrant=proposedMonth===null||proposedNextTwo===null?null:lmPayRound(proposedMonth+proposedNextTwo);
- const proposedAdditional=funeral===null||proposedGrant===null||transport===null?null:lmPayRound(funeral+proposedGrant+transport);
- const proposedCombined=net===null||proposedAdditional===null?null:lmPayRound(net+proposedAdditional);
- const remaining=total=>total===null||paid===null?null:lmPayRound(total-paid);
- return {funeral,deathMonth,nextTwo,grantTotal,transport,companyExtra,companyBeforeGrant,additional,combined,paid,remaining:remaining(combined),proposedMonth,proposedNextTwo,proposedGrant,proposedAdditional,proposedCombined,proposedRemaining:remaining(proposedCombined),grantDifference:grantTotal===null||proposedGrant===null?null:lmPayRound(grantTotal-proposedGrant)};
+ const remaining=combined===null||paid===null?null:lmPayRound(combined-paid);
+ return {lastWage,insuredWage,funeral,deathMonth,nextTwo,grantTotal,transport,additional,combined,paid,remaining};
 }
 function lmSettlementPeriodForEnd(end,settings){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(end||'')))return null;
@@ -6817,49 +6809,45 @@ function lmFinalSettlementOpen(code,profile=null){
  const t=hrText,esc=escapeHtml,death=lm22Lifecycle(r.e).reason==='death';
  const deathFields=death?[
   ['lastWage',t('آخر أجر شامل تقاضاه العامل','Last paid gross wage'),fullGross>0?fullGross:''],
-  ['grantWage',t('أجر شهر الوفاة المعتمد كأساس للمنحة','Death-month wage basis for grant'),fullGross>0?fullGross:''],
-  ['insuredWage',t('أجر الاشتراك التأميني الفعلي — لتقدير الشركة','Actual insured wage — company estimate'),base.insurance>0?base.insurance:''],
+  ['grantWage',t('الأجر الشامل لشهر الوفاة','Death-month gross wage'),fullGross>0?fullGross:''],
+  ['insuredWage',t('أجر الاشتراك التأميني','Insurance contribution wage'),base.insurance>0?base.insurance:''],
   ['transport',t('نفقات تجهيز ونقل الجثمان (صفر فقط إذا لا توجد نفقات)','Preparation and transport expenses (zero only if none)'),''],
-  ['paid',t('إجمالي ما سبق صرفه من هذه الحقوق من أي جهة (صفر إذا لم يصرف شيء)','Previously paid against these entitlements by any payer (zero if none)'),'']
+  ['paid',t('ما سبق صرفه من الشركة عن بنود التسوية (صفر إذا لم يصرف شيء)','Previously paid by the company against these settlement items (zero if none)'),'']
  ]:[];
- const deathNote=t('المادة 169 من قانون العمل 14/2025، والمادة 33 من قانون التأمينات 148/2019 والمادة 119 من لائحته: المنحة عن ثلاثة أشهر على أساس أجر شهر الوفاة، بخلاف الأجر المستحق عن العمل. القيم المعبأة من بيانات الدورة مبدئية وتحتاج مطابقة المستندات. تقدير الشركة (شهر شامل وشهران اشتراك) منفصل عن الحساب المرجعي؛ لا اعتماد أو صرف لأي منهما. حقوق الشركة قبل المنحة معروضة منفصلة؛ طبقاً للمادة 119 جهة صرف أجر المؤمن عليه هي الملتزمة بالمنحة، وتحدد جهة الصرف الفعلية والمستحقون بعد مراجعة المختص والمستندات. لا تخصم مستحقات التأمينات الأخرى تلقائياً من التزامات الشركة. لا يستبعد بند النقل حسب الجنسية.','Labour Law 14/2025 Art. 169, Insurance Law 148/2019 Art. 33 and Regulation Art. 119: three-month grant on death-month wage, separate from earned wages. Prefilled cycle values require evidence. Company estimate (one gross month and two insured months) is separate from the statutory reference; neither is approved for payment. Company obligations before the grant are shown separately; Art. 119 assigns the grant obligation to the insured worker’s wage payer. Actual payer and beneficiaries require documented specialist review. Other insurance entitlements do not automatically offset employer obligations. Transport is not excluded by nationality.');
- const profileNote=profile?t('تم اختيار الدورة من تاريخ انتهاء الخدمة؛ الأجر من الملف الحالي، وأي مؤثرات غير موثقة تُراجع وتُدخل يدويًا من مستندات الدورة قبل الاعتماد.','Cycle selected from end date; wage from current profile; verify and enter unverified effects from cycle documents before approval.'):'';
- const deathForm=death?'<section class="hr-panel mt-4"><h3 class="font-bold text-sky-300">'+t('حقوق إضافية في حالة الوفاة','Additional death-related entitlements')+'</h3><p class="text-sm text-slate-400 mb-3">'+esc(deathNote)+'</p><div class="grid grid-cols-1 md:grid-cols-2 gap-3">'+deathFields.map(([k,label,v])=>'<label>'+esc(label)+'<input data-death-field="'+k+'" type="number" min="0" max="1000000000" step="0.01" class="hr-feature-input w-full" value="'+esc(v)+'"></label>').join('')+'</div></section>':'';
+ const profileNote=profile?t('راجع الأجر والمؤثرات وفق مستندات دورة انتهاء الخدمة.','Review wages and payroll items against the service-end cycle documents.'):'';
+ const deathForm=death?'<section class="hr-panel mt-4"><h3 class="font-bold text-sky-300">'+t('حقوق إضافية في حالة الوفاة','Additional death-related entitlements')+'</h3><div class="grid grid-cols-1 md:grid-cols-2 gap-3">'+deathFields.map(([k,label,v])=>'<label>'+esc(label)+'<input data-death-field="'+k+'" type="number" min="0" max="1000000000" step="0.01" class="hr-feature-input w-full" value="'+esc(v)+'"></label>').join('')+'</div></section>':'';
  const hire=lm8Date(lmPayField(r.e,['تاريخ التعيين','date_of_hiring','hireDate','hire date'])),end=lm8Date(lm22Lifecycle(r.e).endDate),proposal=lmFinalGratuity(hire,end,fullGross);
  document.getElementById('lm-final-settlement')?.remove();
  const uid=portalAuth.currentUser?.uid,lang=currentLang;
  const modal=document.createElement('div');modal.id='lm-final-settlement';modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');
  modal.style.cssText='position:fixed;inset:0;z-index:100000;background:#020617dd;display:grid;place-items:center;padding:12px';
- const fields=[['overtime',t('الإضافي','Overtime'),base.overtime],['other',t('استحقاقات أخرى خاضعة','Other taxable earnings'),base.other],['leave',t('مقابل الإجازات — معفى من ضريبة الدخل','Leave payout — income tax exempt'),leaveDays===null?0:lmPayRound(leaveDays*fullGross/30)],['phone',t('بدل اتصال مستحق','Phone allowance'),lmPayRound(lmPayNum(base.phone)*days/30)],['transport',t('بدل انتقال مستحق','Transport allowance'),lmPayRound(lmPayNum(base.transport)*days/30)],['glasses',t('بدل نظارة مستحق','Glasses allowance'),lmPayRound(lmPayNum(base.glasses)*days/30)],['bonus',t('حافز مستحق','Bonus'),lmPayRound(lmPayNum(base.bonus)*days/30)],['meal',t('وجبة مستحقة','Meal'),lmPayRound(lmPayNum(base.meal)*days/30)],['penalty',t('جزاء','Penalty'),base.penalty],['loan',t('سلف وأقساط','Loans'),base.loan],['medical',t('طبي','Medical'),base.medical],['absence',t('غياب','Absence'),base.absence],['lateness',t('تأخير','Lateness'),base.lateness]];
- modal.innerHTML='<section dir="'+(currentLang==='ar'?'rtl':'ltr')+'" style="width:min(850px,98vw);max-height:94vh;overflow:auto;background:#101d35;color:#e2e8f0;padding:24px;border-radius:16px"><h2 class="font-bold text-xl">'+t('مسودة التسوية النهائية','Final settlement draft')+'</h2><p>'+esc(getEmployeeName(r.e))+' — '+esc(code)+'</p><p>'+esc(w.start)+' — '+esc(w.last)+' | '+days+' '+t('يوم خدمة','service days')+'</p><p class="text-amber-300">'+t('غير معتمد للصرف؛ راجع المؤثرات والبدلات ومبالغ التسوية.','Not approved for payment; verify effects, allowances and settlement amounts.')+'</p><p>'+t('رصيد الإجازات المسجل عند الخروج: ','Recorded exit leave balance: ')+(leaveDays===null?t('غير متاح — يلزم مراجعة','Missing — review required'):leaveDays)+'</p><p class="text-amber-300">'+t('مكافأة نهاية الخدمة المقترحة: ','Proposed gratuity: ')+(proposal?'<strong dir="ltr" style="display:inline-block">'+lmPayMoney(proposal.amount)+' EGP</strong></p><p>'+t('سنوات الخدمة المكتملة: ','Completed service years: ')+proposal.years+'</p><p class="text-amber-300">'+t('بانتظار اعتماد المدير التجاري','Awaiting commercial director approval'):t('تاريخ الخدمة غير متاح — يلزم مراجعة','Missing service dates — review required'))+'</p>'+(profile?'<p class="text-amber-300">'+esc(profileNote)+'</p>':'')+'<div class="grid grid-cols-1 md:grid-cols-2 gap-2">'+fields.map(([k,label,v])=>'<label>'+esc(label)+'<input data-field="'+k+'" type="number" min="0" step="0.01" class="hr-feature-input w-full" value="'+Math.max(0,lmPayNum(v))+'"></label>').join('')+'</div>'+deathForm+'<div data-result class="my-4"></div><div class="flex flex-wrap gap-2"><button data-preview class="portal-action-btn">'+t('معاينة','Preview')+'</button><button data-print class="portal-ghost-btn">'+t('طباعة','Print')+'</button><button data-close class="portal-ghost-btn">'+t('إغلاق','Close')+'</button></div></section>';
+ const fields=[['overtime',t('الإضافي','Overtime'),base.overtime],['other',t('استحقاقات أخرى خاضعة','Other taxable earnings'),base.other],['leave',t('مقابل الإجازات — معفى من ضريبة الدخل','Leave payout — income tax exempt'),leaveDays===null?0:lmPayRound(leaveDays*fullGross/30)],['phone',t('بدل اتصال مستحق','Phone allowance'),lmPayRound(lmPayNum(base.phone)*days/30)],['transport',t('بدل انتقال مستحق','Transport allowance'),lmPayRound(lmPayNum(base.transport)*days/30)],['glasses',t('بدل نظارة مستحق','Glasses allowance'),lmPayRound(lmPayNum(base.glasses)*days/30)],['bonus',t('حافز مستحق','Bonus'),lmPayRound(lmPayNum(base.bonus)*days/30)],['meal',t('وجبة مستحقة','Meal'),lmPayRound(lmPayNum(base.meal)*days/30)],['penalty',t('جزاء','Penalty'),base.penalty],['loan',t('سلف وأقساط','Loans'),base.loan],['medical',t('طبي','Medical'),base.medical],['absence',t('غياب','Absence'),base.absence],['lateness',t('تأخير','Lateness'),base.lateness],['gratuity',t('مكافأة نهاية الخدمة (حسب الاستحقاق)','End-of-service gratuity (if applicable)'),proposal?.amount??0]];
+ modal.innerHTML='<section dir="'+(currentLang==='ar'?'rtl':'ltr')+'" style="width:min(850px,98vw);max-height:94vh;overflow:auto;background:#101d35;color:#e2e8f0;padding:24px;border-radius:16px"><h2 class="font-bold text-xl">'+t('التسوية المالية النهائية','Final financial settlement')+'</h2><p>'+esc(getEmployeeName(r.e))+' — '+esc(code)+'</p><p>'+esc(w.start)+' — '+esc(w.last)+' | '+days+' '+t('يوم خدمة','service days')+'</p><p>'+t('رصيد الإجازات المسجل عند الخروج: ','Recorded exit leave balance: ')+(leaveDays===null?t('غير متاح — يلزم مراجعة','Missing — review required'):leaveDays)+'</p><p>'+t('سنوات الخدمة المكتملة: ','Completed service years: ')+(proposal?proposal.years:t('غير متاح','Unavailable'))+'</p>'+(profile?'<p class="text-amber-300">'+esc(profileNote)+'</p>':'')+'<div class="grid grid-cols-1 md:grid-cols-2 gap-2">'+fields.map(([k,label,v])=>'<label>'+esc(label)+'<input data-field="'+k+'" type="number" min="0" step="0.01" class="hr-feature-input w-full" value="'+Math.max(0,lmPayNum(v))+'"></label>').join('')+'</div>'+deathForm+'<div data-result class="my-4"></div><div class="flex flex-wrap gap-2"><button data-preview class="portal-action-btn">'+t('معاينة','Preview')+'</button><button data-print class="portal-ghost-btn">'+t('طباعة','Print')+'</button><button data-close class="portal-ghost-btn">'+t('إغلاق','Close')+'</button></div></section>';
  document.body.append(modal);
  function calculate(){
  const v=Object.fromEntries([...modal.querySelectorAll('[data-field]')].map(el=>[el.dataset.field,Math.max(0,lmPayNum(el.value))]));
  const exempt=lmPayRound(v.leave);
- const c=lmPayCalc({...base,...v,gross,insurance,other:v.other});
+ const {gratuity,...payrollFields}=v;
+ const c=lmPayCalc({...base,...payrollFields,gross,insurance,other:v.other});
  const totalEarnings=lmPayRound(c.earning+exempt),net=lmPayRound(c.net+exempt);
- const rows=[[t('الأجر الشهري الشامل','Monthly gross'),fullGross],[t('الأجر المستحق','Earned gross'),gross],[t('أجر الاشتراك التأميني','Insured wage'),insurance],...fields.map(([k,label])=>[label,v[k]]),[t('المكافأة المقترحة — غير مدرجة بالصافي','Proposed gratuity — excluded from net'),proposal?.amount??0],[t('إجمالي الاستحقاقات المعفاة من ضريبة الدخل','Income-tax exempt settlement earnings'),exempt],[t('إجمالي الاستحقاقات','Total earnings'),totalEarnings],[t('حصة الموظف التأمينية','Employee insurance'),c.insuranceEmployee],[t('ضريبة الدخل','Income tax'),c.tax],[t('صندوق الشهداء','Martyrs fund'),c.martyrs],[t('إجمالي الاستقطاعات','Total deductions'),c.deductions],[t('صافي التسوية قبل المكافأة','Net settlement before gratuity'),net],[t('صافي التسوية شامل المكافأة المقترحة — تقديري غير معتمد','Estimated net including proposed gratuity — not approved'),proposal?lmPayRound(net+proposal.amount):null]];
+ const rows=[[t('الأجر الشهري الشامل','Monthly gross'),fullGross],[t('الأجر المستحق','Earned gross'),gross],[t('أجر الاشتراك التأميني','Insured wage'),insurance],...fields.map(([k,label])=>[label,v[k]]),[t('إجمالي الاستحقاقات المعفاة من ضريبة الدخل','Income-tax exempt settlement earnings'),exempt],[t('إجمالي الاستحقاقات','Total earnings'),totalEarnings],[t('حصة الموظف التأمينية','Employee insurance'),c.insuranceEmployee],[t('ضريبة الدخل','Income tax'),c.tax],[t('صندوق الشهداء','Martyrs fund'),c.martyrs],[t('إجمالي الاستقطاعات','Total deductions'),c.deductions],[t('صافي الحقوق الأساسية قبل المكافأة','Net ordinary entitlements before gratuity'),net],[t('صافي الحقوق الأساسية شامل المكافأة','Net ordinary entitlements including gratuity'),lmPayRound(net+gratuity)]];
  if(death){
   const values=Object.fromEntries([...modal.querySelectorAll('[data-death-field]')].map(el=>[el.dataset.deathField,el.value]));
   const d=lmDeathSettlementPreview('death',values,net);
   rows.push(
-   [t('مصاريف الجنازة — أجر شهرين (حد أدنى 1,000)','Funeral expenses — two months (minimum EGP 1,000)'),d.funeral],
-   [t('منحة شهر الوفاة — مستقلة عن أجر العمل','Death-month grant — separate from earned wage'),d.deathMonth],
-   [t('منحة الشهرين التاليين','Grant for following two months'),d.nextTwo],
+   [t('آخر أجر شامل','Last gross wage'),d.lastWage],
+   [t('أجر الاشتراك التأميني لحقوق الوفاة','Insurance contribution wage for death benefits'),d.insuredWage],
+   [t('مصاريف الجنازة — شهران على الأجر الشامل','Funeral expenses — two months of gross wage'),d.funeral],
+   [t('منحة شهر الوفاة — الأجر الشامل','Death-month grant — gross wage'),d.deathMonth],
+   [t('منحة الشهرين التاليين — أجر الاشتراك التأميني','Grant for following two months — insurance contribution wage'),d.nextTwo],
    [t('إجمالي منحة الوفاة','Total death grant'),d.grantTotal],
    [t('نفقات تجهيز ونقل الجثمان','Preparation and transport expenses'),d.transport],
-   [t('إجمالي التزامات الشركة قبل منحة الوفاة والمكافأة المقترحة','Company settlement before death grant and proposed gratuity'),d.companyBeforeGrant],
-   [t('إجمالي حقوق الوفاة الإضافية — حساب مرجعي','Additional death entitlements — statutory reference estimate'),d.additional],
-   [t('إجمالي التسوية بالحساب المرجعي قبل المكافأة المقترحة','Reference settlement estimate before proposed gratuity'),d.combined],
-   [t('ما سبق صرفه من هذه الحقوق','Previously paid against these entitlements'),d.paid],
-   [t('المتبقي بالحساب المرجعي قبل المكافأة المقترحة — ليس أمر صرف','Reference remaining before proposed gratuity — not payment instruction'),d.remaining],
-   [t('تقدير الشركة: منحة شهر الوفاة على الشامل','Company estimate: death-month grant on gross wage'),d.proposedMonth],
-   [t('تقدير الشركة: شهران على أجر الاشتراك','Company estimate: two months on insured wage'),d.proposedNextTwo],
-   [t('تقدير الشركة: إجمالي المنحة','Company estimate: total grant'),d.proposedGrant],
-   [t('تقدير الشركة: إجمالي حقوق الوفاة الإضافية','Company estimate: additional death entitlements'),d.proposedAdditional],
-   [t('تقدير الشركة: إجمالي التسوية قبل المكافأة المقترحة — للمراجعة','Company estimate: combined settlement before gratuity — review only'),d.proposedCombined],
-   [t('تقدير الشركة: المتبقي قبل المكافأة — للمراجعة فقط','Company estimate: remaining before gratuity — review only'),d.proposedRemaining],
-   [t('فرق المنحة بين الحساب المرجعي وتقدير الشركة','Grant difference: reference less company estimate'),d.grantDifference]);
+   [t('إجمالي حقوق الوفاة الإضافية','Additional death entitlements'),d.additional],
+   [t('إجمالي التسوية قبل المكافأة','Settlement total before gratuity'),d.combined],
+   [t('إجمالي التسوية شامل المكافأة','Settlement total including gratuity'),d.combined===null?null:lmPayRound(d.combined+gratuity)],
+   [t('ما سبق صرفه من الشركة','Previously paid by company'),d.paid],
+   [t('صافي التسوية المتبقي','Remaining settlement balance'),d.remaining===null?null:lmPayRound(d.remaining+gratuity)]);
+
  }
  return rows;
  }
@@ -6868,9 +6856,8 @@ function lmFinalSettlementOpen(code,profile=null){
  const canPrint=()=>modal.isConnected&&portalIsAdmin()&&portalAuth.currentUser?.uid===uid&&currentLang===lang&&(profile?profile.valid():hrActivePage==='payroll');
  function preview(print){
   if(!canPrint())return;const win=lmPrintOpen();if(!win)return;
-  const rows=[[t('سبب انتهاء الخدمة','Service end reason'),LM23_REASONS[lm22Lifecycle(r.e).reason]?.[lang==='ar'?0:1]||'—'],[t('تاريخ انتهاء الخدمة','Service end date'),lm22Lifecycle(r.e).endDate||w.last],[t('الدورة','Cycle'),period.id],[t('فترة التسوية','Settlement period'),w.start+' — '+w.last],[t('حالة الاعتماد','Approval status'),t('مسودة للمراجعة والاعتماد؛ ليست أمر صرف','Draft for review and approval; not a payment order')],...calculate().map(([k,v])=>[k,v===null?t('غير متاح','Unavailable'):lmPayMoney(v)+' EGP'])];
-  if(profile)rows.push([t('مصدر التقدير','Estimate source'),profileNote]);
-  if(death)rows.push({section:t('بيان احتساب حقوق الوفاة','Death entitlement calculation note')},[t('المرجع والتقديرات','Reference and estimates'),deathNote]);
+  const rows=[[t('سبب انتهاء الخدمة','Service end reason'),LM23_REASONS[lm22Lifecycle(r.e).reason]?.[lang==='ar'?0:1]||'—'],[t('تاريخ انتهاء الخدمة','Service end date'),lm22Lifecycle(r.e).endDate||w.last],[t('الدورة','Cycle'),period.id],[t('فترة التسوية','Settlement period'),w.start+' — '+w.last],...calculate().map(([k,v])=>[k,v===null?t('غير متاح','Unavailable'):lmPayMoney(v)+' EGP'])];
+  rows.push({section:t('التوقيعات','Signatures')},[t('إعداد','Prepared by'),'________________'],[t('مراجعة','Reviewed by'),'________________']);
   lmPrintShow(win,t('التسوية المالية النهائية','Final financial settlement'),[{status:true,subtitle:code+' — '+getEmployeeName(r.e),rows}],{role:'admin',uid,code:currentUserData?.code});
   const button=win.document.getElementById('lm-report-print'),original=button?.onclick;
   if(button)button.onclick=async()=>{if(canPrint())await original?.();else win.close();};

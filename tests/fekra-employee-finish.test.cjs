@@ -47,7 +47,7 @@ test('actual profile final settlement modal uses death inputs, prints all rows w
  c.lmFinalSettlementOpen('10',{period:{id:'2027-01'},employee,valid:()=>valid});
  assert.equal(modal.querySelectorAll('[data-death-field]').length,5);
  for(const e of modal.querySelectorAll('[data-death-field]'))if(e.dataset.deathField==='transport')e.value='500';else if(e.dataset.deathField==='paid')e.value='0';
- modal.change();assert.match(modal.nodes['[data-result]'].innerHTML,/30000\.00/);
- modal.nodes['[data-print]'].onclick();assert.equal(printCount,1);assert.equal(printed.rows.find(r=>Array.isArray(r)&&r[0]==='Total death grant')[1],'30000.00 EGP');assert.equal(printed.rows.find(r=>Array.isArray(r)&&r[0]==='Service end date')[1],'2026-12-24');
+ modal.change();assert.match(modal.nodes['[data-result]'].innerHTML,/23000\.00/);
+ modal.nodes['[data-print]'].onclick();assert.equal(printCount,1);assert.equal(printed.rows.find(r=>Array.isArray(r)&&r[0]==='Total death grant')[1],'23000.00 EGP');assert.equal(printed.rows.find(r=>Array.isArray(r)&&r[0]==='Service end date')[1],'2026-12-24');assert.equal(printed.rows.find(r=>Array.isArray(r)&&r[0]==='Grant for following two months — insurance contribution wage')[1],'13000.00 EGP');assert.doesNotMatch(JSON.stringify(printed),/statutory reference|company estimate|not approved|draft|Art\. 169/i);
  valid=false;printed=null;modal.nodes['[data-preview]'].onclick();assert.equal(printed,null);
 });
