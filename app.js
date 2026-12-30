@@ -3618,7 +3618,7 @@ async function lm15SaveLegacy(code){
 
 
 /* Phase 24: bilingual status switch, reversible employee archive, verified date controls. */
-const LM23_REASONS={resignation:['استقالة','Resignation'],retirement:['بلوغ سن التقاعد','Retirement'],abandonment:['انقطاع عن العمل','Work abandonment'],dismissal:['فصل','Dismissal'],contract_expiry:['انتهاء العقد دون تجديد','Contract expired without renewal']};
+const LM23_REASONS={resignation:['استقالة','Resignation'],retirement:['بلوغ سن التقاعد','Retirement'],abandonment:['انقطاع عن العمل','Work abandonment'],dismissal:['فصل','Dismissal'],contract_expiry:['انتهاء العقد دون تجديد','Contract expired without renewal'],death:['الوفاة','Death']};
 function lm22Text(ar,en){return currentLang==='en'?en:ar;}
 function lm22Lifecycle(e){const v=e?.hr_service_lifecycle;return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}
 function lm23Now(){const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const x=Object.fromEntries(p.map(z=>[z.type,z.value]));return `${x.year}-${x.month}-${x.day}`;}
