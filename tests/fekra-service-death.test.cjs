@@ -8,11 +8,11 @@ function fixture({lang='ar',confirm=true,admin=true}={}){
  const emp={code:'9001',_firebasePath:'employees_v2/9001',gross:9500,hr_service_lifecycle:{status:'active'}};
  let options,save,reason,end,writes=[],dialogs=[],closed=false;
  const c=vm.createContext({currentLang:lang,allEmployees:[emp],getEmployeeCode:e=>e.code,portalAuth:{currentUser:{uid:'test-admin'}},portalIsAdmin:()=>admin,
-  PORTAL_EMPLOYEE_COLLECTION:'employees_v2',db:{ref:path=>({push:()=>({key:'event1'}),update:async changes=>writes.push({path,changes:plain(changes)})})},firebase:{database:{ServerValue:{TIMESTAMP:123}}},
+  PORTAL_EMPLOYEE_COLLECTION:'employees_v2',db:{ref:path=>({push:()=>({key:'event1'}),once:async()=>({val:()=>({})}),update:async changes=>writes.push({path,changes:plain(changes)})})},firebase:{database:{ServerValue:{TIMESTAMP:123}}},
   lm23Now:()=> '2026-12-30',lm23SixtyDate:()=>null,lm23AlertNeeded:()=>false,
   lm24Modal:(title,build)=>build({append(){}},()=>{closed=true}),lm24Field:(card,label,opts)=>{options=plain(opts);return reason={value:''}},lm24Date:(card,label,value)=>end={value},lm24El:()=>({}),lm24Actions:(card,close,fn)=>{save=fn},
   lmDialog:async(msg,ask)=>{dialogs.push(msg);return ask?confirm:true},
-  lm3Num:Number,lmBField:()=>12,lm3Hire:()=> '2020-01-01',LM13:{date:x=>x},lmLeaveUsed:()=>2,lm3Salary:e=>e.gross,
+  lm3Num:Number,lmBField:()=>12,lm3Hire:()=> '2020-01-01',LM13:{date:x=>x},lmLeaveUsed:()=>2,lmLeaveBalanceState:()=>({opening:12,earned:3.5,used:2,remaining:13.5}),lm3Salary:e=>e.gross,
   lm22RenderLifecycle(){},filterEmployees(){},updateDashboardStats(){}
  });
  vm.runInContext(app.match(/^const LM23_REASONS=.*$/m)[0]+'\n'+extract('function lm22Text(','function lm23Now(')+extract('function lmLeaveEndSnapshot(','async function lm24Restore(')+extract('function lm22EditLifecycle(','function lm24Renew('),c);
