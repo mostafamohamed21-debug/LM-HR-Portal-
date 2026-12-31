@@ -21,5 +21,5 @@ test('actual settlement preview uses death reason, existing engine for base net 
  const a=app.slice(app.indexOf('function lmFinalSettlementOpen('),app.indexOf('function lmPayServiceWindow('));
  assert.match(a,/lm22Lifecycle\(r.e\).reason==='death'/);assert.match(a,/lmDeathSettlementPreview\('death',values,net\)/);assert.match(a,/const c=lmPayCalc\(\{\.\.\.base,\.\.\.payrollFields,gross,insurance,other:v.other\}\)/);
  assert.match(a,/data-death-field/);assert.doesNotMatch(a,/المادة 169|الحساب المرجعي|تقديري|غير معتمد|قانون العمل|statutory reference|company estimate|Not approved for payment|Final settlement draft/i);assert.doesNotMatch(a,/db\.ref|\.update\(|\.set\(/);
- assert.match(html,/app\.js\?v=20261231-leave-monthly-v1/);
+ assert.match(html,/app\.js\?v=20261231-leave-tabs-v2/);
 });
