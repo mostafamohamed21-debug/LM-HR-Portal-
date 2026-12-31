@@ -3152,6 +3152,9 @@ function lm3UI(){
 }
 /* Phase 10: projected usable balance is distinct from accrued entitlement and opening balance. */
 function lm10Balance(r,calc){
+ // Outside-workforce classification has no operational leave balance or advance.
+ // Ineligibility here is not the six-month onboarding waiting period.
+ if(r.e?.hr_five_percent?.enabled===true&&r.e.hr_five_percent.workStatus==='outside')return {display:'0',eligible:false,outside:true,recorded:0};
  if(!calc.ok)return {display:'—',eligible:null,warning:true};
  if(!calc.eligible){
   const advance=lm10Emergency(r.e);
@@ -3160,6 +3163,7 @@ function lm10Balance(r,calc){
  return {display:r.balance===null?'—':String(r.balance),eligible:true,recorded:r.balance};
 }
 function lm10Emergency(e){
+ if(e?.hr_five_percent?.enabled===true&&e.hr_five_percent.workStatus==='outside')return {remaining:0,verified:true};
  const ledger=e.hr_leave_advance_summary,hire=lm8Date(lm3Hire(e));
  const ready=lmPilotLeavesReady&&lmPilotLeavesUid===portalAuth.currentUser?.uid;
  const recorded=ledger?.verified===true&&Number.isFinite(Number(ledger.approvedDays))&&Number(ledger.approvedDays)>=0?Number(ledger.approvedDays):0;
@@ -3167,7 +3171,7 @@ function lm10Emergency(e){
  return {remaining:Math.max(0,3-Math.max(recorded,used)),verified:ready||ledger?.verified===true};
 }
 function lm10BalanceHtml(r,calc){
- const state=lm10Balance(r,calc);if(state.eligible!==false)return lm3Escape(state.display);
+ const state=lm10Balance(r,calc);if(state.outside||state.eligible!==false)return lm3Escape(state.display);
  const t=lm3T;
  return `<span class="lm10-hover" tabindex="0" role="button" aria-label="${t('تفاصيل الإجازة الطارئة','Emergency leave information')}"><span class="lm10-zero">0 <span aria-hidden="true">ⓘ</span></span><span class="lm10-pop" role="tooltip"><strong>${t('المتبقي من العارضة: ','Emergency advance remaining: ')}${state.advance.verified?state.advance.remaining:'—'}</strong><span>${t('يتم خصمها عند إتمام 6 أشهر ونزول الرصيد الفعلي.','They will be deducted once six months are completed and the actual leave balance becomes available.')}</span></span></span>`;
 }
@@ -3262,7 +3266,7 @@ const LM_LEAVE_ENGINE_V2 = Object.freeze({
     const accrued=monthly.reduce((a,b)=>a+b/12,0);
     const eligible=!outside&&this.completedMonths(hire,asOf)>=6;
     return {ok:true,eligible,annual:rateAt(asOf),monthsInYear:endMonth-firstMonth+1,accrued:Math.round(accrued*100)/100,
-      monthRate,advanceUsed:used,advanceApproved:approved,remaining:Math.round((accrued-used)*100)/100,normalAdvanceLimit:3,
+      monthRate,advanceUsed:used,advanceApproved:approved,remaining:Math.round((accrued-used)*100)/100,normalAdvanceLimit:outside?0:3,
       extraAdvanceRequiresAdminApproval:true,availableStandardAdvance:eligible||outside?0:Math.max(0,3-used),
       provisional:insured===null,serviceYears:this.years(hire,asOf),age:this.years(birth,asOf)};
   }

@@ -3,8 +3,8 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const app=fs.readFileSync('app.js','utf8');
 const cut=(a,b)=>{const i=app.indexOf(a),j=app.indexOf(b,i+a.length);assert(i>=0&&j>i);return app.slice(i,j)};
 const close=(actual,expected)=>assert.ok(Math.abs(actual-expected)<0.0001,`${actual} != ${expected}`);
-const c=vm.createContext({getEmployeeCode:e=>e.code,lmBField:(e,keys)=>keys.map(k=>e[k]).find(v=>v!=null)??null,lm3Hire:e=>e.hireDate,fahdEmployeeBirth:e=>e.birthDate,lm3Salary:()=>9000,lmArchiveToday:()=> '2026-12-31',lm19SettlementYear:()=>true,lm19PreviousBoundary:()=>2026,portalAuth:{currentUser:{uid:'test'}},lmSecurityBlockCount:m=>[1,2,4].filter(n=>m&n).length});
-vm.runInContext(cut('function lm3Num(','function lm3Hire(')+cut('const LM_LEAVE_ENGINE_V2 =','/* Phase 8: read-only appraisal')+cut('function lm8Date(','function lm8Format(')+cut('const LM13=Object.freeze','/* Archive recovery: retirement')+cut('let lmPilotLeaves={},','async function lm23Save(')+cut('function lmDirectorBalance(','async function lmDirectorReviewPage(')+cut('function lm10Balance(','function lm10BalanceHtml(')+'\nthis.testLM13=LM13;',c);
+const c=vm.createContext({lm3T:(ar,en)=>ar,lm3Escape:String,getEmployeeCode:e=>e.code,lmBField:(e,keys)=>keys.map(k=>e[k]).find(v=>v!=null)??null,lm3Hire:e=>e.hireDate,fahdEmployeeBirth:e=>e.birthDate,lm3Salary:()=>9000,lmArchiveToday:()=> '2026-12-31',lm19SettlementYear:()=>true,lm19PreviousBoundary:()=>2026,portalAuth:{currentUser:{uid:'test'}},lmSecurityBlockCount:m=>[1,2,4].filter(n=>m&n).length});
+vm.runInContext(cut('function lm3Num(','function lm3Hire(')+cut('const LM_LEAVE_ENGINE_V2 =','/* Phase 8: read-only appraisal')+cut('function lm8Date(','function lm8Format(')+cut('const LM13=Object.freeze','/* Archive recovery: retirement')+cut('let lmPilotLeaves={},','async function lm23Save(')+cut('function lmDirectorBalance(','async function lmDirectorReviewPage(')+cut('function lm10Balance(','function lm3Apply(')+'\nthis.testLM13=LM13;',c);
 const worker=(data={})=>({code:'100',hireDate:'2026-10-15',birthDate:'1990-01-01','رصيد الاجازات':1.25,...data});
 const project=(e,d)=>c.lm8LeaveProjection(e,d);
 const b=(e,r,d,reserve=true,ready=true)=>c.lmLeaveBalanceState(e,r,d,reserve,ready);
@@ -92,4 +92,22 @@ test('legacy credit retains prospective rate increases and new/transition hires 
  close(b(transition,{},'2026-12-31').earned,3.5);
  const dated=worker({hireDate:'2017-01-01','رصيد الاجازات':31,hr_leave_balance_anchor:{effectiveDate:'2026-11-15',opening:31}});
  close(b(dated,{},'2026-12-31').earned,1.75);
+});
+
+test('outside workforce has zero operational leave and advance without onboarding tooltip at any tenure',()=>{
+ for(const hireDate of ['2026-10-15','2010-01-01']){
+  const e=worker({hireDate,hr_five_percent:{enabled:true,workStatus:'outside'},'رصيد الاجازات':20});
+  const calc=project(e,'2026-12-31');
+  assert.equal(calc.annual,0);assert.equal(calc.accrued,0);
+  assert.equal(calc.normalAdvanceLimit,0);assert.equal(calc.availableStandardAdvance,0);
+  assert.equal(b(e,{},'2026-12-31').remaining,0);
+  assert.equal(c.lm10Emergency(e).remaining,0);
+  assert.equal(c.lm10BalanceHtml({e,balance:0},calc),'0');
+  assert.equal(c.lm10BalanceHtml({e,balance:0},{ok:false}),'0');
+ }
+ const fresh=worker(),calc=project(fresh,'2026-12-31');
+ assert.equal(calc.normalAdvanceLimit,3);assert.equal(calc.availableStandardAdvance,3);
+ assert.match(c.lm10BalanceHtml({e:fresh,balance:3.75},calc),/lm10-hover/);
+ const working=worker({hr_five_percent:{enabled:true,workStatus:'working'}});
+ assert.match(c.lm10BalanceHtml({e:working,balance:11.25},project(working,'2026-12-31')), /lm10-hover/);
 });
