@@ -3941,7 +3941,29 @@ function lmLeaveBalanceState(e,records,date=lmArchiveToday(),reserveFuture=true,
  const from=newHire?hire:anchor?lmLeaveNextDay(anchorDate):LM_LEAVE_OPENING_DATE;
  const accrualFrom=newHire?hire:lmLeaveNextMonth(anchorDate);
  if(!ledgerReady||e._leaveAnchorUnavailable||(anchor&&anchor.opening!=null&&Number(anchor.opening)!==opening)||!calc.ok||!from||!accrualFrom||opening===null||date<anchorDate)return {opening,earned:null,used:null,remaining:null,available:null};
- const earned=lmLeaveAccruedRange(e,hire>accrualFrom?hire:accrualFrom,date);
+ // The legacy October 2026 import already holds the full annual credit for
+ // established employees (first service year completed before 2026).
+ // Never post November/December 2026 again over that actual opening balance.
+ // First-year / transition-year hires and later explicit dated imports keep
+ // the normal month-by-month treatment. An independently qualified rate
+ // increase after the legacy import still earns its difference prospectively.
+ const legacyAnnualIncluded=anchorDate===LM_LEAVE_OPENING_DATE&&recorded!==null&&hire<='2025-01-01';
+ let earned;
+ if(legacyAnnualIncluded){
+  const originalRate=lm8LeaveProjection(e,anchorDate);
+  if(!originalRate.ok)return {opening,earned:null,used:null,remaining:null,available:null};
+  const cutoff=date<'2027-01-01'?date:'2026-12-31';
+  const current2026=lm8LeaveProjection(e,cutoff);
+  if(!current2026.ok)return {opening,earned:null,used:null,remaining:null,available:null};
+  let difference=0;
+  for(let m=10;m<=Number(cutoff.slice(5,7));m++){
+   const rate=current2026.monthRate(2026,m);
+   if(rate===null)return {opening,earned:null,used:null,remaining:null,available:null};
+   difference+=Math.max(0,rate-originalRate.annual)/12;
+  }
+  const subsequent=lmLeaveAccruedRange(e,'2027-01-01',date);
+  earned=subsequent===null?null:Math.round((difference+subsequent)*10000)/10000;
+ }else earned=lmLeaveAccruedRange(e,hire>accrualFrom?hire:accrualFrom,date);
  if(earned===null)return {opening,earned:null,used:null,remaining:null,available:null};
  const used=lmLeaveDebit(records,hire>from?hire:from,reserveFuture?null:date);
  const remaining=Math.round((opening+earned-used)*100)/100;

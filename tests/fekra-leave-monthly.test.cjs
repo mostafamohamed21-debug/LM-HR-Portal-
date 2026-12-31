@@ -70,3 +70,26 @@ test('legacy unverified total insurance cannot silently increase or reduce an in
  assert.equal(project(worker({hireDate:'2010-01-01',insuredYears:15}),'2026-12-31').annual,30);
  assert.equal(project(worker({insuredYears:12}),'2026-12-31').ok,false);
 });
+
+test('established employees already credited full 2026 annual leave: no duplicate months or rounding of actual opening',()=>{
+ const e=worker({hireDate:'2017-01-01','رصيد الاجازات':31});
+ const ledger={old:leave('annual','2026-09-30'),approved:leave('annual','2026-11-04'),pending:leave('annual','2026-12-04','2026-12-04','Pending')};
+ close(b(e,{},'2026-12-31').remaining,31);
+ close(b(e,ledger,'2026-12-31').earned,0);
+ close(b(e,ledger,'2026-12-31').remaining,30);
+ close(b({...e,'رصيد الاجازات':2}, {},'2026-12-31').remaining,2);
+ close(b({...e,hireDate:'2010-01-01','رصيد الاجازات':39}, {},'2026-12-31').remaining,39);
+ close(b({...e,'رصيد الاجازات':31.25}, {},'2026-12-31').remaining,31.25);
+ close(b(e,ledger,'2027-01-01').remaining,32.5);
+ close(b({...e,hr_leave_balance_anchor:{effectiveDate:'2026-10-01',opening:31}}, {},'2026-12-31').remaining,31);
+ close(c.lmDirectorBalance(e,ledger).remaining,30);
+});
+test('legacy credit retains prospective rate increases and new/transition hires keep actual monthly accrual',()=>{
+ const e=worker({hireDate:'2017-01-01',birthDate:'1976-11-15','رصيد الاجازات':31});
+ close(b(e,{},'2026-12-31').earned,1.5);
+ close(b(worker(),{},'2026-12-31').remaining,3.75);
+ const transition=worker({hireDate:'2025-10-15','رصيد الاجازات':10});
+ close(b(transition,{},'2026-12-31').earned,3.5);
+ const dated=worker({hireDate:'2017-01-01','رصيد الاجازات':31,hr_leave_balance_anchor:{effectiveDate:'2026-11-15',opening:31}});
+ close(b(dated,{},'2026-12-31').earned,1.75);
+});
